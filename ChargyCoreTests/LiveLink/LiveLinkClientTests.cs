@@ -520,7 +520,7 @@ namespace cloud.charging.open.chargy.tests.LiveLink
             {
 
                 listener.Start();
-                Port = (UInt16) ((IPEndPoint) listener.LocalEndpoint).Port;
+                Port = IPPort.Parse(((IPEndPoint) listener.LocalEndpoint).Port);
 
                 _ = Task.Run(async () => {
 
@@ -854,7 +854,7 @@ namespace cloud.charging.open.chargy.tests.LiveLink
 
                 server   = new WebSocketServer(
                                IPv4Address.Localhost,
-                               IPPort.Parse(port),
+                               port,
                                RequireAuthentication:  false,
                                AutoStart:              true
                            );

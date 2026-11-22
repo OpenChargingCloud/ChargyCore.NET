@@ -19,6 +19,8 @@
 
 using System.Net;
 
+using org.GraphDefined.Vanaheimr.Hermod;
+
 #endregion
 
 namespace cloud.charging.open.chargy.tests
@@ -42,7 +44,7 @@ namespace cloud.charging.open.chargy.tests
         public void A_port_taken_before_the_listener_binds_it_is_given_up()
         {
 
-            var taken  = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+            var taken  = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
             taken.Start();
 
             try

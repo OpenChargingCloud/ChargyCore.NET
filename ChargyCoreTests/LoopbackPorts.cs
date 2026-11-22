@@ -19,6 +19,8 @@
 
 using System.Net;
 
+using org.GraphDefined.Vanaheimr.Hermod;
+
 #endregion
 
 namespace cloud.charging.open.chargy.tests
@@ -39,7 +41,7 @@ namespace cloud.charging.open.chargy.tests
         public static IPPort FreePort()
         {
 
-            var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+            var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
 
             probe.Start();
 
@@ -72,7 +74,7 @@ namespace cloud.charging.open.chargy.tests
         /// </summary>
         /// <param name="PortSource">Where the ports to try come from.</param>
         /// <param name="Port">The port the listener listens on.</param>
-        internal static HttpListener StartHTTPListener(Func<Int32>  PortSource,
+        internal static HttpListener StartHTTPListener(Func<IPPort>  PortSource,
                                                        out IPPort    Port)
         {
 
