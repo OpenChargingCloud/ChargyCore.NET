@@ -36,14 +36,14 @@ namespace cloud.charging.open.chargy.tests
         /// A loopback TCP port nobody is using, asked of the operating system.
         /// It is free when asked; nothing keeps it free afterwards.
         /// </summary>
-        public static Int32 FreePort()
+        public static IPPort FreePort()
         {
 
             var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
 
             probe.Start();
 
-            var port = ((IPEndPoint) probe.LocalEndpoint).Port;
+            var port = IPPort.Parse(((IPEndPoint) probe.LocalEndpoint).Port);
 
             probe.Stop();
 
@@ -61,7 +61,7 @@ namespace cloud.charging.open.chargy.tests
         /// turns out to be taken is given up for another one.
         /// </summary>
         /// <param name="Port">The port the listener listens on.</param>
-        public static HttpListener StartHTTPListener(out Int32 Port)
+        public static HttpListener StartHTTPListener(out IPPort Port)
 
             => StartHTTPListener(FreePort, out Port);
 
@@ -73,7 +73,7 @@ namespace cloud.charging.open.chargy.tests
         /// <param name="PortSource">Where the ports to try come from.</param>
         /// <param name="Port">The port the listener listens on.</param>
         internal static HttpListener StartHTTPListener(Func<Int32>  PortSource,
-                                                       out Int32    Port)
+                                                       out IPPort    Port)
         {
 
             for (var attempt = 1; ; attempt++)

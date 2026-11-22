@@ -48,7 +48,7 @@ namespace cloud.charging.open.chargy.tests
             try
             {
 
-                var takenPort  = ((IPEndPoint) taken.LocalEndpoint).Port;
+                var takenPort  = IPPort.Parse(((IPEndPoint) taken.LocalEndpoint).Port);
                 var asked      = 0;
 
                 using var listener = LoopbackPorts.StartHTTPListener(

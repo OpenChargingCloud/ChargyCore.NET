@@ -511,7 +511,7 @@ namespace cloud.charging.open.chargy.tests.LiveLink
             private readonly CancellationTokenSource  stopped   = new ();
             private readonly TaskCompletionSource<String> head  = new (TaskCreationOptions.RunContinuationsAsynchronously);
 
-            public UInt16  Port         { get; }
+            public IPPort  Port         { get; }
 
             public String  RequestHead
                 => head.Task.IsCompletedSuccessfully ? head.Task.Result : "";
