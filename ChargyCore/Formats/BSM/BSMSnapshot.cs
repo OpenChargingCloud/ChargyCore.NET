@@ -41,14 +41,20 @@ namespace cloud.charging.open.chargy.Formats.BSM
         /// <summary>The short name the meter gives it, e.g. "RCR" or "Meta1".</summary>
         public String?   Name                { get; init; }
 
-        /// <summary>The power of ten the value is scaled by.</summary>
+        /// <summary>The power of ten the value is scaled by, when it is a whole number that fits.</summary>
         public Int32?    Scale               { get; init; }
+
+        /// <summary>The scale exactly as the JSON states it, which may be anything or nothing.</summary>
+        public JToken?   ScaleJSON           { get; init; }
 
         /// <summary>The unit of the value, e.g. "WATT_HOUR".</summary>
         public String?   Unit                { get; init; }
 
-        /// <summary>The unit as a DLMS/COSEM code.</summary>
+        /// <summary>The unit as a DLMS/COSEM code, when it is a whole number that fits.</summary>
         public Int32?    UnitEncoded         { get; init; }
+
+        /// <summary>The unit code exactly as the JSON states it, which may be anything or nothing.</summary>
+        public JToken?   UnitEncodedJSON     { get; init; }
 
         /// <summary>The value itself, which is a number for most quantities and a string for the metadata.</summary>
         public JToken?   Value               { get; init; }
@@ -114,9 +120,11 @@ namespace cloud.charging.open.chargy.Formats.BSM
             return new BSMAdditionalValue {
                        OBIS              = BSMFormat.Text  (measurand,       "id"),
                        Name              = BSMFormat.Text  (measurand,       "name"),
-                       Scale             = (Int32?) BSMFormat.Number(measuredValue,   "scale"),
+                       Scale             = BSMFormat.Int32Of(measuredValue?["scale"]),
+                       ScaleJSON         = measuredValue?["scale"],
                        Unit              = BSMFormat.Text  (measuredValue,   "unit"),
-                       UnitEncoded       = (Int32?) BSMFormat.Number(measuredValue,   "unitEncoded"),
+                       UnitEncoded       = BSMFormat.Int32Of(measuredValue?["unitEncoded"]),
+                       UnitEncodedJSON   = measuredValue?["unitEncoded"],
                        Value             = measuredValue?["value"],
                        ValueType         = BSMFormat.Text  (measuredValue,   "valueType"),
                        DisplayPrefix     = BSMFormat.Text  (displayedFormat, "prefix"),
@@ -370,9 +378,23 @@ namespace cloud.charging.open.chargy.Formats.BSM
                     throw new BSMValidationException($"Invalid additional value #{additionalValues.Count + 1} within signed meter value #{SnapshotNumber}!");
                 }
 
-                additionalValues.Add(BSMAdditionalValue.Parse(elementObject));
+                var additionalValue = BSMAdditionalValue.Parse(elementObject);
+
+                // A scale that is there but is no number is wrong whatever it
+                // says, and it must not quietly become no scale at all.
+                if (additionalValue.Name is not null &&
+                    NumericUnitCodes.ContainsKey(additionalValue.Name) &&
+                    additionalValue.ScaleJSON is not null &&
+                    additionalValue.ScaleJSON.Type is not JTokenType.Integer and not JTokenType.Float)
+                {
+                    throw new BSMValidationException($"Invalid scale factor for BSM field '{additionalValue.Name}' in snapshot #{SnapshotNumber}!");
+                }
+
+                additionalValues.Add(additionalValue);
 
             }
+
+            ValidateNumericValues(additionalValues, SnapshotNumber);
 
             BSMAdditionalValue? Named(String Name)
                 => additionalValues.LastOrDefault(value => value.Name == Name);
@@ -430,6 +452,112 @@ namespace cloud.charging.open.chargy.Formats.BSM
                        Evt                = NumberNamed("Evt")
 
                    };
+
+        }
+
+        #endregion
+
+        #region (static) NumericUnitCodes
+
+        /// <summary>
+        /// The DLMS unit code of every numerical field a BSM meter signs.
+        ///
+        /// The units are those of the meter's snapshot model (smdx_64901), not
+        /// whatever the JSON around a snapshot claims: the meter signs the code,
+        /// so a JSON that names another one describes something the meter never
+        /// signed. Only the energy and power fields have scale factors.
+        /// </summary>
+        public static readonly IReadOnlyDictionary<String, Byte> NumericUnitCodes = new Dictionary<String, Byte> {
+            { "Typ",          255 },
+            { "RCR",           30 },
+            { "TotWhImp",      30 },
+            { "W",             27 },
+            { "RCnt",         255 },
+            { "OS",             7 },
+            { "Epoch",          7 },
+            { "TZO",            6 },
+            { "EpochSetCnt",  255 },
+            { "EpochSetOS",     7 },
+            { "DI",           255 },
+            { "DO",           255 },
+            { "Evt",          255 }
+        };
+
+        /// <summary>
+        /// The unit labels that may accompany each unit code, upper case. A
+        /// unitless field may leave its label out, as the reference exporter does.
+        /// </summary>
+        private static readonly IReadOnlyDictionary<Byte, String[]> unitNames = new Dictionary<Byte, String[]> {
+            { 255, [ "UNITLESS",  ""       ] },
+            {  30, [ "WATT_HOUR", "WH"     ] },
+            {  27, [ "WATT",      "W"      ] },
+            {   7, [ "SECOND",    "S"      ] },
+            {   6, [ "MIN",       "MINUTE" ] }
+        };
+
+        #endregion
+
+        #region (private, static) ValidateNumericValues(Values, SnapshotNumber)
+
+        /// <summary>
+        /// Check every numerical field of a snapshot against the meter's model
+        /// before its signed bytes are rebuilt from it.
+        ///
+        /// Rebuilding writes the model's unit codes and keeps only the value and,
+        /// for energy and power, the scale; a JSON that said something else would
+        /// be verified as if it had not. So it has to say what the model says, or
+        /// the snapshot is not read at all.
+        /// </summary>
+        /// <param name="Values">The quantities of one snapshot.</param>
+        /// <param name="SnapshotNumber">Which snapshot of the session this is, for the error messages.</param>
+        /// <exception cref="BSMValidationException">When a field does not fit the model.</exception>
+        private static void ValidateNumericValues(IReadOnlyList<BSMAdditionalValue>  Values,
+                                                  Int32                              SnapshotNumber)
+        {
+
+            foreach (var (name, unitCode) in NumericUnitCodes)
+            {
+
+                var matches  = Values.Where(value => value.Name == name).ToArray();
+                var context  = $"BSM field '{name}' in snapshot #{SnapshotNumber}";
+
+                // A missing field must not be filled from somewhere else, and two
+                // of them would leave open which one the meter signed.
+                if (matches.Length != 1)
+                    throw new BSMValidationException($"Expected exactly one {context}!");
+
+                var value = matches[0];
+
+                if (BSMFormat.IntegerOf(value.UnitEncodedJSON) != unitCode ||
+                    !unitNames[unitCode].Contains((value.Unit ?? "").ToUpperInvariant()))
+                {
+                    throw new BSMValidationException($"Invalid unit for {context}!");
+                }
+
+                // A field without a scale factor may leave it out, as the
+                // reference exporter does; one that states it must state zero.
+                var scaled  = name is "RCR" or "TotWhImp" or "W";
+                var scale   = value.ScaleJSON is null
+                                  ? (scaled ? null : 0)
+                                  : BSMFormat.IntegerOf(value.ScaleJSON);
+
+                if (scale is null || scale < SByte.MinValue || scale > SByte.MaxValue || (!scaled && scale != 0))
+                    throw new BSMValidationException($"Invalid scale factor for {context}!");
+
+                // The signed representation is 32 bits wide, even where the
+                // meter's own register is narrower. Checked here, because the
+                // byte writer would truncate or wrap what does not fit.
+                var number  = BSMFormat.IntegerOf(value.Value);
+                var signed  = name is "W" or "TZO";
+
+                if (number is null ||
+                    number < (signed ? Int32.MinValue : 0) ||
+                    number > (signed ? Int32.MaxValue : UInt32.MaxValue))
+                {
+                    throw new BSMValidationException($"Invalid numeric value for {context}!");
+                }
+
+            }
 
         }
 

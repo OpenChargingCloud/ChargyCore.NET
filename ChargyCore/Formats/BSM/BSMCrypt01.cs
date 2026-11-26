@@ -231,23 +231,25 @@ namespace cloud.charging.open.chargy.Formats.BSM
             var buffer       = new Byte[13 * 6 + ma1Length + meta1Length + meta2Length + meta3Length];
             var span         = buffer.AsSpan();
 
-            ChargyLib.SetUInt32WithCode(span, Snapshot.Type,         0,                        255,   0);                                              //  the kind of snapshot
-            ChargyLib.SetUInt32WithCode(span, Snapshot.RCR,          Snapshot.RCRScale,         30,   6);                                              //  energy since the session began
-            ChargyLib.SetUInt32WithCode(span, Snapshot.TotWhImp,     Snapshot.TotWhImpScale,    30,  12);                                              //  the meter's lifetime total
-            ChargyLib.SetUInt32WithCode(span, Snapshot.W,            Snapshot.WScale,           27,  18);                                              //  momentary power
-            ChargyLib.SetTextWithLength(span, Snapshot.MA1,                                          24);                                              //  the meter itself
-            ChargyLib.SetUInt32WithCode(span, Snapshot.RCnt,         0,                        255,  24 + ma1Length);                                  //  snapshot counter
-            ChargyLib.SetUInt32WithCode(span, Snapshot.OS,           0,                          7,  30 + ma1Length);                                  //  operation seconds
-            ChargyLib.SetUInt32WithCode(span, Snapshot.Epoch,        0,                          7,  36 + ma1Length);                                  //  the meter's local time
-            ChargyLib.SetUInt32WithCode(span, Snapshot.TZO,          0,                          6,  42 + ma1Length);                                  //  and its offset to UTC
-            ChargyLib.SetUInt32WithCode(span, Snapshot.EpochSetCnt,  0,                        255,  48 + ma1Length);                                  //  how often the clock was set
-            ChargyLib.SetUInt32WithCode(span, Snapshot.EpochSetOS,   0,                          7,  54 + ma1Length);                                  //  and when it last was
-            ChargyLib.SetUInt32WithCode(span, Snapshot.DI,           0,                        255,  60 + ma1Length);                                  //  digital inputs
-            ChargyLib.SetUInt32WithCode(span, Snapshot.DO,           0,                        255,  66 + ma1Length);                                  //  digital outputs
-            ChargyLib.SetTextWithLength(span, Snapshot.Meta1,                                        72 + ma1Length);                                  //  the contract
-            ChargyLib.SetTextWithLength(span, Snapshot.Meta2,                                        72 + ma1Length + meta1Length);                    //  the EVSE
-            ChargyLib.SetTextWithLength(span, Snapshot.Meta3,                                        72 + ma1Length + meta1Length + meta2Length);      //  the charging station software
-            ChargyLib.SetUInt32WithCode(span, Snapshot.Evt,          0,                        255,  72 + ma1Length + meta1Length + meta2Length + meta3Length);  //  what the meter noticed
+            var units        = BSMSnapshot.NumericUnitCodes;
+
+            ChargyLib.SetUInt32WithCode(span, Snapshot.Type,         0,                       units["Typ"],         0);                                 //  the kind of snapshot
+            ChargyLib.SetUInt32WithCode(span, Snapshot.RCR,          Snapshot.RCRScale,       units["RCR"],         6);                                 //  energy since the session began
+            ChargyLib.SetUInt32WithCode(span, Snapshot.TotWhImp,     Snapshot.TotWhImpScale,  units["TotWhImp"],    12);                                //  the meter's lifetime total
+            ChargyLib.SetUInt32WithCode(span, Snapshot.W,            Snapshot.WScale,         units["W"],           18);                                //  momentary power
+            ChargyLib.SetTextWithLength(span, Snapshot.MA1,                                                         24);                                //  the meter itself
+            ChargyLib.SetUInt32WithCode(span, Snapshot.RCnt,         0,                       units["RCnt"],        24 + ma1Length);                    //  snapshot counter
+            ChargyLib.SetUInt32WithCode(span, Snapshot.OS,           0,                       units["OS"],          30 + ma1Length);                    //  operation seconds
+            ChargyLib.SetUInt32WithCode(span, Snapshot.Epoch,        0,                       units["Epoch"],       36 + ma1Length);                    //  the meter's local time
+            ChargyLib.SetUInt32WithCode(span, Snapshot.TZO,          0,                       units["TZO"],         42 + ma1Length);                    //  and its offset to UTC
+            ChargyLib.SetUInt32WithCode(span, Snapshot.EpochSetCnt,  0,                       units["EpochSetCnt"], 48 + ma1Length);                    //  how often the clock was set
+            ChargyLib.SetUInt32WithCode(span, Snapshot.EpochSetOS,   0,                       units["EpochSetOS"],  54 + ma1Length);                    //  and when it last was
+            ChargyLib.SetUInt32WithCode(span, Snapshot.DI,           0,                       units["DI"],          60 + ma1Length);                    //  digital inputs
+            ChargyLib.SetUInt32WithCode(span, Snapshot.DO,           0,                       units["DO"],          66 + ma1Length);                    //  digital outputs
+            ChargyLib.SetTextWithLength(span, Snapshot.Meta1,                                                       72 + ma1Length);                    //  the contract
+            ChargyLib.SetTextWithLength(span, Snapshot.Meta2,                                                       72 + ma1Length + meta1Length);      //  the EVSE
+            ChargyLib.SetTextWithLength(span, Snapshot.Meta3,                                                       72 + ma1Length + meta1Length + meta2Length);  //  the charging station software
+            ChargyLib.SetUInt32WithCode(span, Snapshot.Evt,          0,                       units["Evt"],         72 + ma1Length + meta1Length + meta2Length + meta3Length);  //  what the meter noticed
 
             return buffer;
 

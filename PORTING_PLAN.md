@@ -383,7 +383,7 @@ Git repo, AGPL `LICENSE`, `README.md`, `SECURITY.md`, `CONTRIBUTING.md`,
 into `ChargyCoreTests/TestData/` — 203 of them at the time, 204 since the v0.12.0
 sync in `f3bab3c`, 236 since v0.13.0 brought the OCMF-Test-01 live link series, and
 256 since v0.16.1 regenerated it, and 265 since `90250de` brought the POI session and
-live session documents (see §7b).
+live session documents (see §7b); `c87d282` added none.
 
 Two additions over the original plan:
 
@@ -1320,6 +1320,35 @@ readings a test wants changed is built anew, because the readings of this port c
 changed in place. One test more than upstream: a historical binding handed over directly
 covers only the reading times it names — upstream never reaches that check from its tests,
 because its historical check selects covering bindings first. 699 tests pass.
+
+### `affe91f`…`c87d282` — BSM numbers that say what the meter's model says
+
+Baseline moves to `c87d282`: upstream v0.18.0 and the BSM check after it. No fixture
+changed; `documentation/BSM/README.md` is carried verbatim, and all 293 files carried
+from upstream — documentation, `i18n.json`, fixtures — are byte-identical with its
+repository blobs.
+
+* **`c87d282` — BSM numeric units and scale factors** ✅ **ported** in
+  `BSMSnapshot.Parse`. Before the signed bytes are rebuilt, each of the thirteen
+  numerical fields has to occur exactly once in its snapshot, with the unit code of the
+  meter's model (`BSMSnapshot.NumericUnitCodes`, which `BuildSignedData` now writes
+  from) and a label agreeing with it — `MIN` and `MINUTE` both, no label for a unitless
+  field. Energy and power need a whole-number scale in the signed-byte range; every other
+  field may leave it out and otherwise has to say zero. `W` and `TZO` fit 32 signed bits,
+  the rest 32 unsigned. Anything else throws a `BSMValidationException` with upstream's
+  wording, and the snapshots are an invalid session format. `UnitNameOf` reads `WH` and
+  `W` too.
+
+  This also closes a gap of this port's own: through the cast to `Int32`, a scale of
+  `0.5` was read as `0`, and a unit code of `283` was written as its low byte, `27`. Scales and unit codes are now taken as whole numbers or not at all
+  (`BSMFormat.IntegerOf`), with the JSON token kept beside them for the check.
+  `BSMNumericFormatTests` are upstream's 54 cases; the independent signer is .NET's
+  `ECDsa`, and where upstream compares the trace string of the power field, the test
+  compares the same six bytes of `BuildSignedData`.
+* **`affe91f`, `d46b9d6`, `0051b96`, `962da8d`, `6cbbd68`, `b0ad4b3`** — COSE and CBOR
+  0.12, the 0.18.0 release and its documentation, ESLint, Vitest. No counterpart.
+
+753 tests pass.
 
 ---
 

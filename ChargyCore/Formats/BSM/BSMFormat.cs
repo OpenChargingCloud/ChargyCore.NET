@@ -642,7 +642,9 @@ namespace cloud.charging.open.chargy.Formats.BSM
 
             => (Unit ?? "").ToUpperInvariant() switch {
                    "WATT_HOUR"  => "Wh",
+                   "WH"         => "Wh",
                    "WATT"       => "W",
+                   "W"          => "W",
                    _            => ""
                };
 
@@ -718,6 +720,45 @@ namespace cloud.charging.open.chargy.Formats.BSM
             => JSON?[Key]?.Type == JTokenType.Integer ||
                JSON?[Key]?.Type == JTokenType.Float
                    ? JSON[Key]!.AsDecimal()
+                   : null;
+
+        /// <summary>
+        /// A JSON number that is a whole number, or null when the token is absent,
+        /// not a number, has a fraction or does not fit 64 bits. 2.0 is the whole
+        /// number 2, as it is to JavaScript.
+        /// </summary>
+        internal static Int64? IntegerOf(JToken? JSON)
+        {
+
+            if (JSON?.Type is not JTokenType.Integer and not JTokenType.Float)
+                return null;
+
+            try
+            {
+
+                var number = JSON.AsDecimal();
+
+                return Decimal.Truncate(number) == number &&
+                       number >= Int64.MinValue &&
+                       number <= Int64.MaxValue
+                           ? (Int64) number
+                           : null;
+
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+
+        }
+
+        /// <summary>A JSON number that is a whole number fitting 32 bits, or null.</summary>
+        internal static Int32? Int32Of(JToken? JSON)
+
+            => IntegerOf(JSON) is Int64 number &&
+               number >= Int32.MinValue &&
+               number <= Int32.MaxValue
+                   ? (Int32) number
                    : null;
 
         /// <summary>An object property, or null when it is absent or not an object.</summary>
