@@ -43,7 +43,9 @@ namespace cloud.charging.open.chargy
 
         #region Properties
 
-        /// <summary>The charging stations the container described.</summary>
+        /// <summary>
+        /// The charging stations the container described.
+        /// </summary>
         public IReadOnlyList<ChargingStation>  ChargingStations
             => chargingStations;
 
@@ -57,21 +59,31 @@ namespace cloud.charging.open.chargy
         public IReadOnlyList<EVSE>             EVSEs
             => evses;
 
-        /// <summary>Connectors the container described without naming an EVSE.</summary>
+        /// <summary>
+        /// Connectors the container described without naming an EVSE.
+        /// </summary>
         public IReadOnlyList<Connector>        Connectors
             => connectors;
 
-        /// <summary>Everything about the container that looked wrong but was not fatal.</summary>
+        /// <summary>
+        /// Everything about the container that looked wrong but was not fatal.
+        /// </summary>
         public IReadOnlyList<Warning>          Warnings
             => warnings;
 
-        /// <summary>The identification of the charging session, when the container named one.</summary>
+        /// <summary>
+        /// The identification of the charging session, when the container named one.
+        /// </summary>
         public String?                         ChargingSessionId    { get; set; }
 
-        /// <summary>The charging tariffs the container described.</summary>
+        /// <summary>
+        /// The charging tariffs the container described.
+        /// </summary>
         public IReadOnlyList<ChargingTariff>?  ChargingTariffs      { get; set; }
 
-        /// <summary>The energy meter the container described.</summary>
+        /// <summary>
+        /// The energy meter the container described.
+        /// </summary>
         public EnergyMeter?                    EnergyMeter          { get; set; }
 
         #endregion

@@ -43,7 +43,9 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
 
         #region Data
 
-        /// <summary>The identification Chargy gives the chargeIT mobility operator.</summary>
+        /// <summary>
+        /// The identification Chargy gives the chargeIT mobility operator.
+        /// </summary>
         public const String Id = "chargeITmobilityCSO";
 
         #endregion

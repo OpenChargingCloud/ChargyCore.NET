@@ -319,7 +319,9 @@ namespace cloud.charging.open.chargy.Formats.ChargePoint
 
         }
 
-        /// <summary>Where a reading sits within a charging session.</summary>
+        /// <summary>
+        /// Where a reading sits within a charging session.
+        /// </summary>
         private enum Position
         {
             Start,

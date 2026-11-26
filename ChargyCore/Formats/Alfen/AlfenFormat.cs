@@ -54,13 +54,19 @@ namespace cloud.charging.open.chargy.Formats.Alfen
 
         #region Data
 
-        /// <summary>The JSON-LD context of an Alfen charging session.</summary>
+        /// <summary>
+        /// The JSON-LD context of an Alfen charging session.
+        /// </summary>
         public const String SessionContext      = "https://open.charging.cloud/contexts/SessionSignatureFormats/AlfenCrypt01+json";
 
-        /// <summary>The JSON-LD context of an Alfen measurement.</summary>
+        /// <summary>
+        /// The JSON-LD context of an Alfen measurement.
+        /// </summary>
         public const String MeasurementContext  = "https://open.charging.cloud/contexts/EnergyMeterSignatureFormats/AlfenCrypt03+json";
 
-        /// <summary>The signature format of an Alfen energy meter.</summary>
+        /// <summary>
+        /// The signature format of an Alfen energy meter.
+        /// </summary>
         public const String MeterSignatureFormat = "https://open.charging.cloud/contexts/EnergyMeterSignatureFormats/AlfenCrypt01";
 
         private readonly I18NDictionary i18n = I18N;
@@ -69,7 +75,9 @@ namespace cloud.charging.open.chargy.Formats.Alfen
 
         #region Properties
 
-        /// <summary>The name of the data format.</summary>
+        /// <summary>
+        /// The name of the data format.
+        /// </summary>
         public String Name
             => "Alfen";
 
@@ -530,53 +538,6 @@ namespace cloud.charging.open.chargy.Formats.Alfen
         #endregion
 
 
-    }
-
-
-    /// <summary>
-    /// The values every signed meter value of one charging session shares.
-    ///
-    /// They are checked rather than assumed: a set of readings that disagree about
-    /// which meter produced them is not a charging session, it is a collection of
-    /// unrelated receipts.
-    /// </summary>
-    internal class AlfenCommonValues
-    {
-        public String  PublicKey          = "";
-        public String  PublicKeyFormat    = "";
-        public String  AdapterId          = "";
-        public String  AdapterFWVersion   = "";
-        public String  AdapterFWChecksum  = "";
-        public String  MeterId            = "";
-        public String  ObisId             = "";
-        public UInt16  UnitEncoded;
-        public String  Scalar             = "";
-        public String  UID                = "";
-        public Int32   InternalSessionId;
-    }
-
-
-    /// <summary>
-    /// One signed Alfen meter reading.
-    /// </summary>
-    internal class AlfenDataSet
-    {
-        public String   AdapterId          = "";
-        public String   AdapterFWVersion   = "";
-        public String   AdapterFWChecksum  = "";
-        public String   MeterId            = "";
-        public String   MeterStatus        = "";
-        public String   AdapterStatus      = "";
-        public Int32    SecondIndex;
-        public String   Timestamp          = "";
-        public String   ObisId             = "";
-        public UInt16   UnitEncoded;
-        public String   Scalar             = "";
-        public Decimal  Value;
-        public String   UID                = "";
-        public Int32    InternalSessionId;
-        public Int32    Paging;
-        public String   Signature          = "";
     }
 
 }

@@ -41,7 +41,9 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
 
         #region Data
 
-        /// <summary>How many checks a single signed meter value is put through.</summary>
+        /// <summary>
+        /// How many checks a single signed meter value is put through.
+        /// </summary>
         public const Int32 ChecksPerMeterValue = 39;
 
         private readonly List<Error>    errors           = [];
@@ -53,11 +55,15 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
 
         #region Properties
 
-        /// <summary>Whether anything was found missing.</summary>
+        /// <summary>
+        /// Whether anything was found missing.
+        /// </summary>
         public Boolean  HasErrors
             => errors.Count > 0;
 
-        /// <summary>The share of the format checks that passed.</summary>
+        /// <summary>
+        /// The share of the format checks that passed.
+        /// </summary>
         public Double   Certainty
             => (totalChecks - errors.Count - unreachedChecks) / (Double) totalChecks;
 

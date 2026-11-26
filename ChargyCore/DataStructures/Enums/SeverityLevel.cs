@@ -31,13 +31,19 @@ namespace cloud.charging.open.chargy
     public enum SeverityLevel
     {
 
-        /// <summary>Low severity.</summary>
+        /// <summary>
+        /// Low severity.
+        /// </summary>
         Low,
 
-        /// <summary>Medium severity.</summary>
+        /// <summary>
+        /// Medium severity.
+        /// </summary>
         Medium,
 
-        /// <summary>High severity.</summary>
+        /// <summary>
+        /// High severity.
+        /// </summary>
         High
 
     }

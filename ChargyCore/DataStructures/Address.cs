@@ -52,28 +52,44 @@ namespace cloud.charging.open.chargy
 
         #region Properties
 
-        /// <summary>An optional street.</summary>
+        /// <summary>
+        /// An optional street.
+        /// </summary>
         public String?                Street         { get; } = Street;
 
-        /// <summary>An optional house number.</summary>
+        /// <summary>
+        /// An optional house number.
+        /// </summary>
         public String?                HouseNumber    { get; } = HouseNumber;
 
-        /// <summary>An optional floor level.</summary>
+        /// <summary>
+        /// An optional floor level.
+        /// </summary>
         public String?                FloorLevel     { get; } = FloorLevel;
 
-        /// <summary>An optional postal code.</summary>
+        /// <summary>
+        /// An optional postal code.
+        /// </summary>
         public String?                PostalCode     { get; } = PostalCode;
 
-        /// <summary>An optional city.</summary>
+        /// <summary>
+        /// An optional city.
+        /// </summary>
         public String?                City           { get; } = City;
 
-        /// <summary>An optional country.</summary>
+        /// <summary>
+        /// An optional country.
+        /// </summary>
         public String?                Country        { get; } = Country;
 
-        /// <summary>An optional multi-language comment.</summary>
+        /// <summary>
+        /// An optional multi-language comment.
+        /// </summary>
         public I18NString?            Comment        { get; } = Comment;
 
-        /// <summary>An optional JSON-LD context.</summary>
+        /// <summary>
+        /// An optional JSON-LD context.
+        /// </summary>
         public IReadOnlyList<String>  Context        { get; } = Context?.ToArray() ?? [];
 
         #endregion

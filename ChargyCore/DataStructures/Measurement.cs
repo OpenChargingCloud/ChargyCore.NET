@@ -40,43 +40,69 @@ namespace cloud.charging.open.chargy
 
         #region Properties
 
-        /// <summary>The identification of the energy meter.</summary>
+        /// <summary>
+        /// The identification of the energy meter.
+        /// </summary>
         public String                           EnergyMeterId         { get; }
 
-        /// <summary>The name of the measured quantity, e.g. "ENERGY_TOTAL".</summary>
+        /// <summary>
+        /// The name of the measured quantity, e.g. "ENERGY_TOTAL".
+        /// </summary>
         public String?                          Name                  { get; }
 
-        /// <summary>The OBIS number of the measured quantity, e.g. "1-0:1.8.0*255".</summary>
+        /// <summary>
+        /// The OBIS number of the measured quantity, e.g. "1-0:1.8.0*255".
+        /// </summary>
         public String?                          OBIS                  { get; }
 
-        /// <summary>The individual quantities, for the meters that sign several at once.</summary>
+        /// <summary>
+        /// The individual quantities, for the meters that sign several at once.
+        /// </summary>
         public IReadOnlyList<Phenomenon>        Phenomena             { get; }
 
-        /// <summary>The power of ten the measured values are scaled by.</summary>
+        /// <summary>
+        /// The power of ten the measured values are scaled by.
+        /// </summary>
         public Int32                            Scale                 { get; }
 
-        /// <summary>An optional JSON-LD context.</summary>
+        /// <summary>
+        /// An optional JSON-LD context.
+        /// </summary>
         public IReadOnlyList<String>            Context               { get; }
 
-        /// <summary>An optional unit, e.g. "kWh".</summary>
+        /// <summary>
+        /// An optional unit, e.g. "kWh".
+        /// </summary>
         public String?                          Unit                  { get; }
 
-        /// <summary>An optional numeric unit code, as used by the SML based formats.</summary>
+        /// <summary>
+        /// An optional numeric unit code, as used by the SML based formats.
+        /// </summary>
         public UInt16?                          UnitEncoded           { get; }
 
-        /// <summary>Whether the energy was measured on alternating or direct current.</summary>
+        /// <summary>
+        /// Whether the energy was measured on alternating or direct current.
+        /// </summary>
         public String?                          CurrentType           { get; }
 
-        /// <summary>An optional value type.</summary>
+        /// <summary>
+        /// An optional value type.
+        /// </summary>
         public String?                          ValueType             { get; }
 
-        /// <summary>Whether the readings form a hash chain that has to be verified as a whole.</summary>
+        /// <summary>
+        /// Whether the readings form a hash chain that has to be verified as a whole.
+        /// </summary>
         public Boolean?                         VerifyChain           { get; }
 
-        /// <summary>Optional information about how the readings are signed.</summary>
+        /// <summary>
+        /// Optional information about how the readings are signed.
+        /// </summary>
         public SignatureInfos?                  SignatureInfos        { get; }
 
-        /// <summary>The signed readings.</summary>
+        /// <summary>
+        /// The signed readings.
+        /// </summary>
         public IReadOnlyList<MeasurementValue>  Values
             => values;
 
@@ -86,7 +112,9 @@ namespace cloud.charging.open.chargy
         /// </summary>
         public ChargingSession?                 ChargingSession       { get; internal set; }
 
-        /// <summary>The result of verifying this measurement.</summary>
+        /// <summary>
+        /// The result of verifying this measurement.
+        /// </summary>
         public CryptoResult?                    VerificationResult    { get; set; }
 
         #endregion

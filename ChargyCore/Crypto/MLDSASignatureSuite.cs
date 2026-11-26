@@ -58,10 +58,14 @@ namespace cloud.charging.open.chargy.Crypto
 
         #region Properties
 
-        /// <summary>The name of the algorithm.</summary>
+        /// <summary>
+        /// The name of the algorithm.
+        /// </summary>
         public String             Algorithm            { get; } = Algorithm;
 
-        /// <summary>ML-DSA signatures have only one layout.</summary>
+        /// <summary>
+        /// ML-DSA signatures have only one layout.
+        /// </summary>
         public SignatureEncoding  SignatureEncoding
             => SignatureEncoding.Raw;
 

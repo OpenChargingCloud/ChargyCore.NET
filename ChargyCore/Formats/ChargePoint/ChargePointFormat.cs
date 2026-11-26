@@ -51,10 +51,14 @@ namespace cloud.charging.open.chargy.Formats.ChargePoint
 
         #region Data
 
-        /// <summary>The JSON-LD context of a ChargePoint charging session.</summary>
+        /// <summary>
+        /// The JSON-LD context of a ChargePoint charging session.
+        /// </summary>
         public const String SessionContext      = "https://open.charging.cloud/contexts/SessionSignatureFormats/ChargePointCrypt01+json";
 
-        /// <summary>The JSON-LD context of a ChargePoint measurement.</summary>
+        /// <summary>
+        /// The JSON-LD context of a ChargePoint measurement.
+        /// </summary>
         public const String MeasurementContext  = "https://open.charging.cloud/contexts/EnergyMeterSignatureFormats/ChargePointCrypt01+json";
 
         private readonly I18NDictionary i18n = I18N;
@@ -63,7 +67,9 @@ namespace cloud.charging.open.chargy.Formats.ChargePoint
 
         #region Properties
 
-        /// <summary>The name of the data format.</summary>
+        /// <summary>
+        /// The name of the data format.
+        /// </summary>
         public String Name
             => "ChargePoint";
 
@@ -509,7 +515,9 @@ namespace cloud.charging.open.chargy.Formats.ChargePoint
 
         }
 
-        /// <summary>The address a document states, if any.</summary>
+        /// <summary>
+        /// The address a document states, if any.
+        /// </summary>
         private static Address? AddressOf(JObject? JSON)
 
             => JSON is not null
@@ -521,7 +529,9 @@ namespace cloud.charging.open.chargy.Formats.ChargePoint
                      )
                    : null;
 
-        /// <summary>The geographical location a document states, if any.</summary>
+        /// <summary>
+        /// The geographical location a document states, if any.
+        /// </summary>
         private static GeoCoordinate? GeoLocationOf(JObject? JSON)
         {
 
@@ -549,14 +559,18 @@ namespace cloud.charging.open.chargy.Formats.ChargePoint
                                     ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture)
                    : "";
 
-        /// <summary>A number as it appears in an identification, without a decimal point.</summary>
+        /// <summary>
+        /// A number as it appears in an identification, without a decimal point.
+        /// </summary>
         private static String FormatNumber(Decimal? Value)
 
             => Value.HasValue
                    ? ((Int64) Value.Value).ToString(System.Globalization.CultureInfo.InvariantCulture)
                    : "";
 
-        /// <summary>A string property, or null when it is absent or not a string.</summary>
+        /// <summary>
+        /// A string property, or null when it is absent or not a string.
+        /// </summary>
         private static String? Text(JObject?  JSON,
                                     String    Key)
 
@@ -564,7 +578,9 @@ namespace cloud.charging.open.chargy.Formats.ChargePoint
                    ? JSON[Key]!.Value<String>()
                    : null;
 
-        /// <summary>A numeric property, or null when it is absent or not a number.</summary>
+        /// <summary>
+        /// A numeric property, or null when it is absent or not a number.
+        /// </summary>
         private static Decimal? Number(JObject?  JSON,
                                        String    Key)
 

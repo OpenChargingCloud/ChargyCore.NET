@@ -38,34 +38,54 @@ namespace cloud.charging.open.chargy.IO
 
         #region Constants
 
-        /// <summary>A ZIP archive.</summary>
+        /// <summary>
+        /// A ZIP archive.
+        /// </summary>
         public const String Zip           = "application/zip";
 
-        /// <summary>A GZip compressed stream.</summary>
+        /// <summary>
+        /// A GZip compressed stream.
+        /// </summary>
         public const String GZip          = "application/gzip";
 
-        /// <summary>A BZip2 compressed stream.</summary>
+        /// <summary>
+        /// A BZip2 compressed stream.
+        /// </summary>
         public const String BZip2         = "application/x-bzip2";
 
-        /// <summary>An uncompressed TAR archive.</summary>
+        /// <summary>
+        /// An uncompressed TAR archive.
+        /// </summary>
         public const String Tar           = "application/x-tar";
 
-        /// <summary>A PDF document, possibly a PDF/A-3 with attachments.</summary>
+        /// <summary>
+        /// A PDF document, possibly a PDF/A-3 with attachments.
+        /// </summary>
         public const String PDF           = "application/pdf";
 
-        /// <summary>An XML document.</summary>
+        /// <summary>
+        /// An XML document.
+        /// </summary>
         public const String XML           = "application/xml";
 
-        /// <summary>A JSON document.</summary>
+        /// <summary>
+        /// A JSON document.
+        /// </summary>
         public const String JSON          = "application/json";
 
-        /// <summary>A Chargy charge transparency record.</summary>
+        /// <summary>
+        /// A Chargy charge transparency record.
+        /// </summary>
         public const String Chargy        = "application/chargy";
 
-        /// <summary>Comma separated values.</summary>
+        /// <summary>
+        /// Comma separated values.
+        /// </summary>
         public const String CSV           = "text/csv";
 
-        /// <summary>Plain text.</summary>
+        /// <summary>
+        /// Plain text.
+        /// </summary>
         public const String Text          = "text/plain";
 
         #endregion

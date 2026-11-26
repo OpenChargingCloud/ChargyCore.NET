@@ -27,104 +27,6 @@ namespace cloud.charging.open.chargy.Crypto
 {
 
     /// <summary>
-    /// Why a signed JSON message did or did not verify.
-    /// </summary>
-    public enum JSONSignatureVerificationStatus
-    {
-
-        /// <summary>The signature is valid.</summary>
-        True,
-
-        /// <summary>The signature does not match the message.</summary>
-        False,
-
-        /// <summary>The message is not a JSON object.</summary>
-        InvalidJSON,
-
-        /// <summary>The message carries no signatures at all.</summary>
-        MissingSignatures,
-
-        /// <summary>The signatures property is present but not an array.</summary>
-        InvalidSignaturesArray,
-
-        /// <summary>A signature object is missing one of its mandatory fields.</summary>
-        InvalidSignatureStructure,
-
-        /// <summary>The base64 and hexadecimal spellings of a value disagree.</summary>
-        InvalidSignatureEncoding,
-
-        /// <summary>The public key is not usable for the selected algorithm.</summary>
-        InvalidPublicKey,
-
-        /// <summary>The signature could not be decoded.</summary>
-        InvalidSignature,
-
-        /// <summary>The message could not be canonicalized.</summary>
-        InvalidCanonicalJSON
-
-    }
-
-
-    /// <summary>
-    /// The outcome of verifying one signature.
-    /// </summary>
-    /// <param name="Status">Why the signature did or did not verify.</param>
-    /// <param name="Description">An optional explanation.</param>
-    public class JSONSignatureVerificationResult(JSONSignatureVerificationStatus  Status,
-                                                 String?                          Description = null)
-    {
-
-        /// <summary>Why the signature did or did not verify.</summary>
-        public JSONSignatureVerificationStatus  Status         { get; } = Status;
-
-        /// <summary>An optional explanation.</summary>
-        public String?                          Description    { get; } = Description;
-
-        /// <summary>Whether the signature is valid.</summary>
-        public Boolean                          IsValid
-            => Status == JSONSignatureVerificationStatus.True;
-
-        /// <summary>Return a text representation of this result.</summary>
-        public override String ToString()
-            => Description is null
-                   ? Status.ToString()
-                   : $"{Status}: {Description}";
-
-    }
-
-
-    /// <summary>
-    /// The outcome of verifying every signature of a message.
-    /// </summary>
-    /// <param name="Status">Whether all signatures are valid.</param>
-    /// <param name="Description">An optional explanation.</param>
-    /// <param name="Signatures">The outcome per signature, by its index.</param>
-    public class JSONMessageSignaturesVerificationResult(JSONSignatureVerificationStatus                            Status,
-                                                         String?                                                    Description  = null,
-                                                         IReadOnlyDictionary<Int32, JSONSignatureVerificationResult>? Signatures  = null)
-    {
-
-        /// <summary>Whether all signatures are valid.</summary>
-        public JSONSignatureVerificationStatus                             Status         { get; } = Status;
-
-        /// <summary>An optional explanation.</summary>
-        public String?                                                     Description    { get; } = Description;
-
-        /// <summary>The outcome per signature, by its index.</summary>
-        public IReadOnlyDictionary<Int32, JSONSignatureVerificationResult>  Signatures     { get; } = Signatures ?? new Dictionary<Int32, JSONSignatureVerificationResult>();
-
-        /// <summary>Whether all signatures are valid.</summary>
-        public Boolean                                                     IsValid
-            => Status == JSONSignatureVerificationStatus.True;
-
-        /// <summary>Return a text representation of this result.</summary>
-        public override String ToString()
-            => $"{Status} ({Signatures.Count} signature(s))";
-
-    }
-
-
-    /// <summary>
     /// Signing and verifying JSON messages.
     ///
     /// The message is canonicalized before it is signed, so that a signature
@@ -138,7 +40,9 @@ namespace cloud.charging.open.chargy.Crypto
 
         #region Data
 
-        /// <summary>The algorithm used when a message does not name one.</summary>
+        /// <summary>
+        /// The algorithm used when a message does not name one.
+        /// </summary>
         public const String DefaultAlgorithm = "ECDSA-P256";
 
         #endregion

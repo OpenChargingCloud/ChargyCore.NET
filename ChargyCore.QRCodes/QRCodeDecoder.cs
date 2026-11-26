@@ -32,22 +32,6 @@ namespace cloud.charging.open.chargy.qrcodes
 {
 
     /// <summary>
-    /// The QR code decoder could not run at all.
-    ///
-    /// Thrown when the native image decoding library is missing or does not match
-    /// the running platform. This is deliberately not reported as "no QR code
-    /// found": a deployment problem must never be dressed up as a verdict about
-    /// an EV driver's charging receipt.
-    /// </summary>
-    /// <param name="InnerException">The platform error that made the decoder unavailable.</param>
-    public class QRCodeDecoderUnavailableException(Exception InnerException)
-
-        : Exception($"The QR code decoder could not run: {InnerException.Message} " +
-                     "Is the SkiaSharp native library for this platform present?",
-                    InnerException);
-
-
-    /// <summary>
     /// Reads the text out of a QR code image, using ZXing to decode the code and
     /// Skia to decode the image it sits in.
     ///

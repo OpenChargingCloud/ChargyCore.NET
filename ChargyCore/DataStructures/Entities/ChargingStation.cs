@@ -67,55 +67,89 @@ namespace cloud.charging.open.chargy
 
         #region Properties
 
-        /// <summary>The identification of the charging station.</summary>
+        /// <summary>
+        /// The identification of the charging station.
+        /// </summary>
         public String                          Id                        { get; }               = Id;
 
-        /// <summary>An optional JSON-LD context.</summary>
+        /// <summary>
+        /// An optional JSON-LD context.
+        /// </summary>
         public IReadOnlyList<String>           JSONLDContext             { get; }               = Context?.        ToArray() ?? [];
 
-        /// <summary>An optional multi-language description.</summary>
+        /// <summary>
+        /// An optional multi-language description.
+        /// </summary>
         public I18NString?                     Description               { get; }               = Description;
 
-        /// <summary>An optional manufacturer.</summary>
+        /// <summary>
+        /// An optional manufacturer.
+        /// </summary>
         public Manufacturer?                   Manufacturer              { get; }               = Manufacturer;
 
-        /// <summary>An optional device model.</summary>
+        /// <summary>
+        /// An optional device model.
+        /// </summary>
         public DeviceModel?                    Model                     { get; }               = Model;
 
-        /// <summary>An optional hardware revision.</summary>
+        /// <summary>
+        /// An optional hardware revision.
+        /// </summary>
         public Hardware?                       Hardware                  { get; }               = Hardware;
 
-        /// <summary>An optional firmware.</summary>
+        /// <summary>
+        /// An optional firmware.
+        /// </summary>
         public Firmware?                       Firmware                  { get; }               = Firmware;
 
-        /// <summary>Optional conformity and calibration certificates.</summary>
+        /// <summary>
+        /// Optional conformity and calibration certificates.
+        /// </summary>
         public LegalCompliance?                LegalCompliance           { get; }               = LegalCompliance;
 
-        /// <summary>An optional postal address.</summary>
+        /// <summary>
+        /// An optional postal address.
+        /// </summary>
         public Address?                        Address                   { get; }               = Address;
 
-        /// <summary>An optional geographical location.</summary>
+        /// <summary>
+        /// An optional geographical location.
+        /// </summary>
         public GeoCoordinate?                  GeoLocation               { get; }               = GeoLocation;
 
-        /// <summary>The EVSEs of this charging station.</summary>
+        /// <summary>
+        /// The EVSEs of this charging station.
+        /// </summary>
         public IReadOnlyList<EVSE>             EVSEs                     { get; }               = EVSEs?.          ToArray() ?? [];
 
-        /// <summary>Optional identifications of EVSEs belonging to this charging station.</summary>
+        /// <summary>
+        /// Optional identifications of EVSEs belonging to this charging station.
+        /// </summary>
         public IReadOnlyList<String>           EVSEIds                   { get; }               = EVSEIds?.        ToArray() ?? [];
 
-        /// <summary>The energy meters of this charging station.</summary>
+        /// <summary>
+        /// The energy meters of this charging station.
+        /// </summary>
         public IReadOnlyList<EnergyMeter>      EnergyMeters              { get; }               = EnergyMeters?.   ToArray() ?? [];
 
-        /// <summary>Optional charging tariffs.</summary>
+        /// <summary>
+        /// Optional charging tariffs.
+        /// </summary>
         public IReadOnlyList<ChargingTariff>   ChargingTariffs           { get; }               = ChargingTariffs?.ToArray() ?? [];
 
-        /// <summary>Optional public keys of the charging station.</summary>
+        /// <summary>
+        /// Optional public keys of the charging station.
+        /// </summary>
         public IReadOnlyList<PublicKey>        PublicKeys                { get; }               = PublicKeys?.     ToArray() ?? [];
 
-        /// <summary>An optional identification of the charging pool.</summary>
+        /// <summary>
+        /// An optional identification of the charging pool.
+        /// </summary>
         public String?                         ChargingPoolId            { get; internal set; } = ChargingPoolId;
 
-        /// <summary>An optional identification of the charging station operator.</summary>
+        /// <summary>
+        /// An optional identification of the charging station operator.
+        /// </summary>
         public String?                         ChargingStationOperatorId { get; internal set; }
 
         /// <summary>

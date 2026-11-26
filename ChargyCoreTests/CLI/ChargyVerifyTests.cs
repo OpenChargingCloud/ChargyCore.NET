@@ -566,7 +566,9 @@ namespace cloud.charging.open.chargy.tests.CLI
 
         #region (private) Printed
 
-        /// <summary>Everything the program wrote to standard output.</summary>
+        /// <summary>
+        /// Everything the program wrote to standard output.
+        /// </summary>
         private String Printed
             => output.ToString();
 

@@ -57,31 +57,49 @@ namespace cloud.charging.open.chargy
 
         #region Properties
 
-        /// <summary>The name of the quantity.</summary>
+        /// <summary>
+        /// The name of the quantity.
+        /// </summary>
         public String?         Name                { get; } = Name;
 
-        /// <summary>Which field of a reading holds it.</summary>
+        /// <summary>
+        /// Which field of a reading holds it.
+        /// </summary>
         public String?         Value               { get; } = Value;
 
-        /// <summary>The OBIS number of the quantity.</summary>
+        /// <summary>
+        /// The OBIS number of the quantity.
+        /// </summary>
         public String?         OBIS                { get; } = OBIS;
 
-        /// <summary>The unit of the quantity.</summary>
+        /// <summary>
+        /// The unit of the quantity.
+        /// </summary>
         public String?         Unit                { get; } = Unit;
 
-        /// <summary>The unit as a DLMS/COSEM code.</summary>
+        /// <summary>
+        /// The unit as a DLMS/COSEM code.
+        /// </summary>
         public UInt16?         UnitEncoded         { get; } = UnitEncoded;
 
-        /// <summary>How the value is encoded.</summary>
+        /// <summary>
+        /// How the value is encoded.
+        /// </summary>
         public String?         ValueType           { get; } = ValueType;
 
-        /// <summary>The power of ten the values are scaled by.</summary>
+        /// <summary>
+        /// The power of ten the values are scaled by.
+        /// </summary>
         public Int32?          Scale               { get; } = Scale;
 
-        /// <summary>An optional display scaling.</summary>
+        /// <summary>
+        /// An optional display scaling.
+        /// </summary>
         public DisplayPrefix?  DisplayPrefix       { get; } = DisplayPrefix;
 
-        /// <summary>An optional number of decimal places to display.</summary>
+        /// <summary>
+        /// An optional number of decimal places to display.
+        /// </summary>
         public UInt16?         DisplayPrecision    { get; } = DisplayPrecision;
 
         #endregion

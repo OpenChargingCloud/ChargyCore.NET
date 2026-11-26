@@ -49,10 +49,14 @@ namespace cloud.charging.open.chargy.Formats.BSM
 
         #region Data
 
-        /// <summary>The JSON-LD context of a BSM charging session.</summary>
+        /// <summary>
+        /// The JSON-LD context of a BSM charging session.
+        /// </summary>
         public const String SessionContext = "https://open.charging.cloud/contexts/SessionSignatureFormats/bsm-ws36a-v0+json";
 
-        /// <summary>The JSON-LD contexts of a BSM signed meter value.</summary>
+        /// <summary>
+        /// The JSON-LD contexts of a BSM signed meter value.
+        /// </summary>
         public static readonly IReadOnlySet<String> MeterValueContexts = new HashSet<String>(StringComparer.Ordinal) {
             "https://www.lichtblick.de/contexts/bsm-ws36a-json-v0",
             "https://www.lichtblick.de/contexts/bsm-ws36a-json-v1",
@@ -77,7 +81,9 @@ namespace cloud.charging.open.chargy.Formats.BSM
 
         #region Properties
 
-        /// <summary>The name of the data format.</summary>
+        /// <summary>
+        /// The name of the data format.
+        /// </summary>
         public String Name
             => "BSM-WS36A";
 
@@ -705,7 +711,9 @@ namespace cloud.charging.open.chargy.Formats.BSM
 
         #region (internal, static) JSON helpers
 
-        /// <summary>A string property, or null when it is absent or not a string.</summary>
+        /// <summary>
+        /// A string property, or null when it is absent or not a string.
+        /// </summary>
         internal static String? Text(JObject?  JSON,
                                      String    Key)
 
@@ -713,7 +721,9 @@ namespace cloud.charging.open.chargy.Formats.BSM
                    ? JSON[Key]!.Value<String>()
                    : null;
 
-        /// <summary>A numeric property, or null when it is absent or not a number.</summary>
+        /// <summary>
+        /// A numeric property, or null when it is absent or not a number.
+        /// </summary>
         internal static Decimal? Number(JObject?  JSON,
                                         String    Key)
 
@@ -752,7 +762,9 @@ namespace cloud.charging.open.chargy.Formats.BSM
 
         }
 
-        /// <summary>A JSON number that is a whole number fitting 32 bits, or null.</summary>
+        /// <summary>
+        /// A JSON number that is a whole number fitting 32 bits, or null.
+        /// </summary>
         internal static Int32? Int32Of(JToken? JSON)
 
             => IntegerOf(JSON) is Int64 number &&
@@ -761,7 +773,9 @@ namespace cloud.charging.open.chargy.Formats.BSM
                    ? (Int32) number
                    : null;
 
-        /// <summary>An object property, or null when it is absent or not an object.</summary>
+        /// <summary>
+        /// An object property, or null when it is absent or not an object.
+        /// </summary>
         internal static JObject? Object(JObject?  JSON,
                                         String    Key)
 
@@ -771,49 +785,5 @@ namespace cloud.charging.open.chargy.Formats.BSM
 
 
     }
-
-
-    /// <summary>
-    /// A charging session read out of a sequence of signed BSM snapshots,
-    /// together with the meter that signed them.
-    ///
-    /// The two are handed back separately because they belong in different places
-    /// of a charge transparency record: the session under the record, the meter
-    /// under the EVSE it is installed in — and only the container knows which EVSE
-    /// that is.
-    /// </summary>
-    public class BSMChargingSession
-    {
-
-        /// <summary>The charging session.</summary>
-        public required ChargingSession  ChargingSession    { get; init; }
-
-        /// <summary>The energy meter that signed it.</summary>
-        public required EnergyMeter      EnergyMeter        { get; init; }
-
-        /// <summary>The contract the charging session was authorized with.</summary>
-        public required String           ContractId         { get; init; }
-
-        /// <summary>The kind of contract, e.g. "rfid".</summary>
-        public          String?          ContractType       { get; init; }
-
-        /// <summary>Everything inconsistent about the sequence of snapshots.</summary>
-        public required List<Error>      Errors             { get; init; }
-
-        /// <summary>Everything that looked suspicious about it.</summary>
-        public required List<Warning>    Warnings           { get; init; }
-
-        /// <summary>The share of the format checks that passed.</summary>
-        public required Double           Certainty          { get; init; }
-
-    }
-
-
-    /// <summary>
-    /// Something about a sequence of BSM snapshots does not hold up.
-    /// </summary>
-    /// <param name="Message">What went wrong.</param>
-    public class BSMValidationException(String Message) : Exception(Message)
-    { }
 
 }

@@ -54,19 +54,29 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
         #region Properties
 
-        /// <summary>How the value is laid out.</summary>
+        /// <summary>
+        /// How the value is laid out.
+        /// </summary>
         public String   Format        { get; } = Format;
 
-        /// <summary>What the value is: raw bytes or a DER structure.</summary>
+        /// <summary>
+        /// What the value is: raw bytes or a DER structure.
+        /// </summary>
         public String   ValueLabel    { get; } = ValueLabel;
 
-        /// <summary>The signature, hexadecimal and upper case.</summary>
+        /// <summary>
+        /// The signature, hexadecimal and upper case.
+        /// </summary>
         public String   Value         { get; } = Value;
 
-        /// <summary>The first half of the signature, where there is one.</summary>
+        /// <summary>
+        /// The first half of the signature, where there is one.
+        /// </summary>
         public String?  R             { get; } = R;
 
-        /// <summary>The second half of the signature, where there is one.</summary>
+        /// <summary>
+        /// The second half of the signature, where there is one.
+        /// </summary>
         public String?  S             { get; } = S;
 
         #endregion

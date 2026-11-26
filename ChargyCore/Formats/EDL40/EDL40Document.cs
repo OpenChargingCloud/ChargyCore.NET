@@ -39,40 +39,64 @@ namespace cloud.charging.open.chargy.Formats.EDL40
 
         #region Properties
 
-        /// <summary>The document as it arrived.</summary>
+        /// <summary>
+        /// The document as it arrived.
+        /// </summary>
         public required String               Raw                { get; init; }
 
-        /// <summary>Which of the two SML layouts this is.</summary>
+        /// <summary>
+        /// Which of the two SML layouts this is.
+        /// </summary>
         public required EDL40Variant         Variant            { get; init; }
 
-        /// <summary>The elliptic curve the signature lives on.</summary>
+        /// <summary>
+        /// The elliptic curve the signature lives on.
+        /// </summary>
         public required ECCurve              Curve              { get; init; }
 
-        /// <summary>The identification of the meter, hexadecimal.</summary>
+        /// <summary>
+        /// The identification of the meter, hexadecimal.
+        /// </summary>
         public required String               ServerId           { get; init; }
 
-        /// <summary>The contract identification, hexadecimal and without its padding.</summary>
+        /// <summary>
+        /// The contract identification, hexadecimal and without its padding.
+        /// </summary>
         public required String               ContractId         { get; init; }
 
-        /// <summary>The public key of the meter, hexadecimal.</summary>
+        /// <summary>
+        /// The public key of the meter, hexadecimal.
+        /// </summary>
         public required String               PublicKey          { get; init; }
 
-        /// <summary>The 320 bytes the meter signed, hexadecimal.</summary>
+        /// <summary>
+        /// The 320 bytes the meter signed, hexadecimal.
+        /// </summary>
         public required String               SignedData         { get; init; }
 
-        /// <summary>The hash of the signed bytes, truncated to the size of the curve.</summary>
+        /// <summary>
+        /// The hash of the signed bytes, truncated to the size of the curve.
+        /// </summary>
         public required String               HashValue          { get; init; }
 
-        /// <summary>The signature, hexadecimal.</summary>
+        /// <summary>
+        /// The signature, hexadecimal.
+        /// </summary>
         public required String               SignatureHEX       { get; init; }
 
-        /// <summary>The signature, as its two integers.</summary>
+        /// <summary>
+        /// The signature, as its two integers.
+        /// </summary>
         public required SignatureRS          Signature          { get; init; }
 
-        /// <summary>The pagination counter of the meter.</summary>
+        /// <summary>
+        /// The pagination counter of the meter.
+        /// </summary>
         public required Int64                Pagination         { get; init; }
 
-        /// <summary>What checking the signature concluded.</summary>
+        /// <summary>
+        /// What checking the signature concluded.
+        /// </summary>
         public required VerificationResult   ValidationStatus   { get; init; }
 
         /// <summary>
@@ -81,11 +105,15 @@ namespace cloud.charging.open.chargy.Formats.EDL40
         /// </summary>
         public String?                       ListNameContext    { get; init; }
 
-        /// <summary>The hash algorithm, which is SHA-256 for both layouts.</summary>
+        /// <summary>
+        /// The hash algorithm, which is SHA-256 for both layouts.
+        /// </summary>
         public String                        HashAlgorithm
             => "SHA256";
 
-        /// <summary>The format of the public key, which is a bare pair of coordinates.</summary>
+        /// <summary>
+        /// The format of the public key, which is a bare pair of coordinates.
+        /// </summary>
         public String                        PublicKeyFormat
             => "XY";
 

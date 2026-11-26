@@ -71,7 +71,9 @@ namespace cloud.charging.open.chargy.Formats.SAFEXML
 
         #region Properties
 
-        /// <summary>The name of the data format.</summary>
+        /// <summary>
+        /// The name of the data format.
+        /// </summary>
         public String Name
             => "SAFE XML";
 
@@ -454,13 +456,17 @@ namespace cloud.charging.open.chargy.Formats.SAFEXML
 
             => Parent.Descendants().Where(element => element.Name.LocalName == LocalName);
 
-        /// <summary>The direct child with the given local name.</summary>
+        /// <summary>
+        /// The direct child with the given local name.
+        /// </summary>
         private static XElement? DirectChild(XElement  Parent,
                                              String    LocalName)
 
             => Parent.Elements().FirstOrDefault(element => element.Name.LocalName == LocalName);
 
-        /// <summary>The trimmed text of the direct child with the given local name.</summary>
+        /// <summary>
+        /// The trimmed text of the direct child with the given local name.
+        /// </summary>
         private static String? DirectChildText(XElement  Parent,
                                                String    LocalName)
         {
@@ -473,7 +479,9 @@ namespace cloud.charging.open.chargy.Formats.SAFEXML
 
         }
 
-        /// <summary>The trimmed, lower cased value of an attribute.</summary>
+        /// <summary>
+        /// The trimmed, lower cased value of an attribute.
+        /// </summary>
         private static String AttributeOf(XElement  Element,
                                           String    AttributeName)
 

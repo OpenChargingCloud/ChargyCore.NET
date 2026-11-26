@@ -63,13 +63,19 @@ namespace cloud.charging.open.chargy.Formats.Alfen
 
         #region Properties
 
-        /// <summary>The identification of the signing adapter.</summary>
+        /// <summary>
+        /// The identification of the signing adapter.
+        /// </summary>
         public String  AdapterId            { get; } = AdapterId;
 
-        /// <summary>The firmware version of the signing adapter.</summary>
+        /// <summary>
+        /// The firmware version of the signing adapter.
+        /// </summary>
         public String  AdapterFWVersion     { get; } = AdapterFWVersion;
 
-        /// <summary>The firmware checksum of the signing adapter.</summary>
+        /// <summary>
+        /// The firmware checksum of the signing adapter.
+        /// </summary>
         public String  AdapterFWChecksum    { get; } = AdapterFWChecksum;
 
         #endregion

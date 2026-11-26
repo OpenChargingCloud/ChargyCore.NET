@@ -27,108 +27,6 @@ namespace cloud.charging.open.chargy.Formats.Mennekes
 {
 
     /// <summary>
-    /// Something about a Mennekes charging process does not hold up.
-    /// </summary>
-    /// <param name="Message">What went wrong.</param>
-    public class MennekesValidationException(String Message) : Exception(Message)
-    { }
-
-
-    /// <summary>
-    /// One signed reading of a Mennekes EDL40 charging station.
-    /// </summary>
-    public class MennekesMeasurement
-    {
-
-        #region Properties
-
-        /// <summary>When the driver authorized, if this reading states it separately.</summary>
-        public String?  TimestampCustomerIdent    { get; init; }
-
-        /// <summary>When the value was measured, in the meter's own local time.</summary>
-        public required String  Timestamp         { get; init; }
-
-        /// <summary>The signature over the reading, hexadecimal.</summary>
-        public required String  Signature         { get; init; }
-
-        /// <summary>The event counter of the meter.</summary>
-        public required Int64   EventCounter      { get; init; }
-
-        /// <summary>The status word of the meter.</summary>
-        public required Int64   MeterStatus       { get; init; }
-
-        /// <summary>The reading itself.</summary>
-        public required Int64   Value             { get; init; }
-
-        /// <summary>The power of ten the reading is scaled by.</summary>
-        public required Int32   Scaler            { get; init; }
-
-        /// <summary>The pagination counter of the meter.</summary>
-        public required Int64   Pagination        { get; init; }
-
-        /// <summary>How many seconds the meter has been in operation.</summary>
-        public required Int64   SecondIndex       { get; init; }
-
-        #endregion
-
-        #region SignatureRS
-
-        /// <summary>
-        /// The signature as its two integers.
-        ///
-        /// A Mennekes signature is 48 bytes — r and s, 24 each on secp192r1 — or
-        /// 50, where the two extra bytes are not part of the signature at all:
-        /// they belong inside the signed block, and only the first 48 are checked.
-        /// </summary>
-        public SignatureRS SignatureRS
-        {
-            get
-            {
-
-                var signature = Signature.Length == 100
-                                    ? Signature[..96]
-                                    : Signature;
-
-                return new SignatureRS(
-                           signature.Length >= 96 ? signature[..48]   : signature,
-                           signature.Length >= 96 ? signature[48..96] : "",
-                           Value:      signature,
-                           Algorithm:  CryptoAlgorithm.ECC.AsText(),
-                           Format:     SignatureFormat.RS.AsText()
-                       );
-
-            }
-        }
-
-        #endregion
-
-        #region (static) Parse(Element)
-
-        /// <summary>
-        /// Read one signed reading out of its XML element.
-        /// </summary>
-        /// <param name="Element">A "MeasurementStart" or "MeasurementEnd" element.</param>
-        /// <exception cref="MennekesValidationException">When a field is missing or not a number.</exception>
-        public static MennekesMeasurement Parse(XElement Element)
-
-            => new () {
-                   TimestampCustomerIdent  = MennekesChargingProcess.OptionalText(Element, "TimestampCustomerIdent"),
-                   Timestamp               = MennekesChargingProcess.RequiredText(Element, "Timestamp"),
-                   Signature               = ChargyLib.CleanHex(MennekesChargingProcess.RequiredText(Element, "Signature")),
-                   EventCounter            = MennekesChargingProcess.RequiredNumber(Element, "EventCounter"),
-                   MeterStatus             = MennekesChargingProcess.RequiredNumber(Element, "MeterStatus"),
-                   Value                   = MennekesChargingProcess.RequiredNumber(Element, "Value"),
-                   Scaler                  = (Int32) MennekesChargingProcess.RequiredNumber(Element, "Scaler"),
-                   Pagination              = MennekesChargingProcess.RequiredNumber(Element, "Pagination"),
-                   SecondIndex             = MennekesChargingProcess.RequiredNumber(Element, "SecondIndex")
-               };
-
-        #endregion
-
-    }
-
-
-    /// <summary>
     /// One charging process of a Mennekes EDL40 charging station: a start reading,
     /// an end reading, and everything the station knows about both.
     /// </summary>
@@ -137,41 +35,63 @@ namespace cloud.charging.open.chargy.Formats.Mennekes
 
         #region Data
 
-        /// <summary>The XML namespace a Mennekes document declares.</summary>
+        /// <summary>
+        /// The XML namespace a Mennekes document declares.
+        /// </summary>
         public const String XMLNamespace  = "http://www.mennekes.de/Mennekes.EdlVerification.xsd";
 
-        /// <summary>The OBIS code of what a Mennekes EDL40 meter reports.</summary>
+        /// <summary>
+        /// The OBIS code of what a Mennekes EDL40 meter reports.
+        /// </summary>
         public const String OBIS          = "1-0:1.17.0*255";
 
-        /// <summary>The length of the block a Mennekes EDL40 meter signs.</summary>
+        /// <summary>
+        /// The length of the block a Mennekes EDL40 meter signs.
+        /// </summary>
         public const Int32  SignedDataLength = 320;
 
         #endregion
 
         #region Properties
 
-        /// <summary>The identification of the energy meter.</summary>
+        /// <summary>
+        /// The identification of the energy meter.
+        /// </summary>
         public required String                MeterId                 { get; init; }
 
-        /// <summary>The public key of the energy meter, hexadecimal.</summary>
+        /// <summary>
+        /// The public key of the energy meter, hexadecimal.
+        /// </summary>
         public required String                PublicKey               { get; init; }
 
-        /// <summary>The metering point, which is what an EVSE is called here.</summary>
+        /// <summary>
+        /// The metering point, which is what an EVSE is called here.
+        /// </summary>
         public          String?               MeteringPoint           { get; init; }
 
-        /// <summary>Where the charging station stands.</summary>
+        /// <summary>
+        /// Where the charging station stands.
+        /// </summary>
         public          Address?              SiteAddress             { get; init; }
 
-        /// <summary>The token the driver authorized with, hexadecimal.</summary>
+        /// <summary>
+        /// The token the driver authorized with, hexadecimal.
+        /// </summary>
         public required String                CustomerIdent           { get; init; }
 
-        /// <summary>When the driver authorized.</summary>
+        /// <summary>
+        /// When the driver authorized.
+        /// </summary>
         public required String                TimestampCustomerIdent  { get; init; }
 
-        /// <summary>The reading at the start of the charging process.</summary>
+        /// <summary>
+        /// The reading at the start of the charging process.
+        /// </summary>
         public required MennekesMeasurement   MeasurementStart        { get; init; }
 
-        /// <summary>The reading at the end of the charging process.</summary>
+        /// <summary>
+        /// The reading at the end of the charging process.
+        /// </summary>
         public required MennekesMeasurement   MeasurementEnd          { get; init; }
 
         #endregion
@@ -348,20 +268,26 @@ namespace cloud.charging.open.chargy.Formats.Mennekes
 
         #region (internal, static) XML helpers
 
-        /// <summary>The direct child with the given local name.</summary>
+        /// <summary>
+        /// The direct child with the given local name.
+        /// </summary>
         internal static XElement? Child(XElement  Parent,
                                         String    LocalName)
 
             => Parent.Elements().FirstOrDefault(element => element.Name.LocalName == LocalName);
 
-        /// <summary>The direct child with the given local name, or a failure naming it.</summary>
+        /// <summary>
+        /// The direct child with the given local name, or a failure naming it.
+        /// </summary>
         internal static XElement RequiredChild(XElement  Parent,
                                                String    LocalName)
 
             => Child(Parent, LocalName)
                    ?? throw new MennekesValidationException($"Missing Mennekes XML element: {LocalName}");
 
-        /// <summary>The trimmed text of the direct child with the given local name.</summary>
+        /// <summary>
+        /// The trimmed text of the direct child with the given local name.
+        /// </summary>
         internal static String? OptionalText(XElement  Parent,
                                              String    LocalName)
         {
@@ -374,14 +300,18 @@ namespace cloud.charging.open.chargy.Formats.Mennekes
 
         }
 
-        /// <summary>The trimmed text of the direct child with the given local name, or a failure naming it.</summary>
+        /// <summary>
+        /// The trimmed text of the direct child with the given local name, or a failure naming it.
+        /// </summary>
         internal static String RequiredText(XElement  Parent,
                                             String    LocalName)
 
             => OptionalText(Parent, LocalName)
                    ?? throw new MennekesValidationException($"Missing Mennekes XML text: {LocalName}");
 
-        /// <summary>The number in the direct child with the given local name, or a failure naming it.</summary>
+        /// <summary>
+        /// The number in the direct child with the given local name, or a failure naming it.
+        /// </summary>
         internal static Int64 RequiredNumber(XElement  Parent,
                                              String    LocalName)
 
@@ -393,7 +323,9 @@ namespace cloud.charging.open.chargy.Formats.Mennekes
 
         #region (private, static) Byte helpers
 
-        /// <summary>Copy a field into the signed block, or fail rather than leave it half written.</summary>
+        /// <summary>
+        /// Copy a field into the signed block, or fail rather than leave it half written.
+        /// </summary>
         private static void Write(Span<Byte>          Buffer,
                                   ReadOnlySpan<Byte>  Source,
                                   Int32               Offset,
@@ -407,7 +339,9 @@ namespace cloud.charging.open.chargy.Formats.Mennekes
 
         }
 
-        /// <summary>The given value, least significant byte first.</summary>
+        /// <summary>
+        /// The given value, least significant byte first.
+        /// </summary>
         private static Byte[] LittleEndian(Int64  Value,
                                            Int32  Length)
         {
@@ -420,7 +354,9 @@ namespace cloud.charging.open.chargy.Formats.Mennekes
 
         }
 
-        /// <summary>The given value, most significant byte first, wrapping a negative value.</summary>
+        /// <summary>
+        /// The given value, most significant byte first, wrapping a negative value.
+        /// </summary>
         private static Byte[] BigEndian(Int64  Value,
                                         Int32  Length)
         {
@@ -438,7 +374,9 @@ namespace cloud.charging.open.chargy.Formats.Mennekes
 
         }
 
-        /// <summary>The meter's own clock, as four little endian bytes.</summary>
+        /// <summary>
+        /// The meter's own clock, as four little endian bytes.
+        /// </summary>
         private static Byte[] LocalEpochBytes(String Timestamp)
 
             => LittleEndian(LocalEpochSeconds(Timestamp), 4);

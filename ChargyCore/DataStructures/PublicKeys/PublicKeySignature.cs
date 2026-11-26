@@ -25,116 +25,6 @@ namespace cloud.charging.open.chargy
 {
 
     /// <summary>
-    /// A value that may be given either as a bare string or as an object carrying
-    /// its format and encoding alongside the value.
-    /// </summary>
-    /// <param name="Value">The value itself.</param>
-    /// <param name="Format">An optional format, e.g. "DER".</param>
-    /// <param name="Encoding">An optional encoding, e.g. "hex".</param>
-    public class EncodedValue(String   Value,
-                              String?  Format    = null,
-                              String?  Encoding  = null)
-    {
-
-        #region Properties
-
-        /// <summary>The value itself.</summary>
-        public String   Value       { get; } = Value;
-
-        /// <summary>An optional format, e.g. "DER".</summary>
-        public String?  Format      { get; } = Format;
-
-        /// <summary>An optional encoding, e.g. "hex".</summary>
-        public String?  Encoding    { get; } = Encoding;
-
-        #endregion
-
-
-        #region (static) TryParse(JSON, out EncodedValue)
-
-        /// <summary>
-        /// Try to parse the given JSON as an encoded value.
-        /// </summary>
-        /// <param name="JSON">A JSON representation of an encoded value.</param>
-        /// <param name="EncodedValue">The parsed encoded value.</param>
-        public static Boolean TryParse(JToken? JSON, out EncodedValue? EncodedValue)
-        {
-
-            EncodedValue = null;
-
-            if (JSON is null)
-                return false;
-
-            if (JSON.Type == JTokenType.String)
-            {
-                EncodedValue = new EncodedValue(JSON.Value<String>()!);
-                return true;
-            }
-
-            if (JSON is JObject json &&
-                json["value"]?.Value<String>() is String value)
-            {
-
-                EncodedValue = new EncodedValue(
-                                   value,
-                                   json["format"]?.  Value<String>(),
-                                   json["encoding"]?.Value<String>()
-                               );
-
-                return true;
-
-            }
-
-            return false;
-
-        }
-
-        #endregion
-
-        #region ToJSON()
-
-        /// <summary>
-        /// Return a JSON representation of this encoded value: a bare string when
-        /// neither format nor encoding is known, an object otherwise.
-        /// </summary>
-        public JToken ToJSON()
-        {
-
-            if (Format is null && Encoding is null)
-                return new JValue(Value);
-
-            var json = new JObject();
-
-            if (Format   is not null)
-                json.Add(new JProperty("format",    Format));
-
-            if (Encoding is not null)
-                json.Add(new JProperty("encoding",  Encoding));
-
-            json.Add(new JProperty("value", Value));
-
-            return json;
-
-        }
-
-        #endregion
-
-        #region (override) ToString()
-
-        /// <summary>
-        /// Return a text representation of this encoded value.
-        /// </summary>
-        public override String ToString()
-
-            => Value;
-
-        #endregion
-
-
-    }
-
-
-    /// <summary>
     /// A signature certifying a public key, i.e. one link in the chain of trust
     /// from an energy meter up to a charging station operator.
     /// </summary>
@@ -174,52 +64,84 @@ namespace cloud.charging.open.chargy
 
         #region Properties
 
-        /// <summary>An optional identification of this signature.</summary>
+        /// <summary>
+        /// An optional identification of this signature.
+        /// </summary>
         public String?                Id                { get; } = Id;
 
-        /// <summary>An optional JSON-LD context.</summary>
+        /// <summary>
+        /// An optional JSON-LD context.
+        /// </summary>
         public IReadOnlyList<String>  Context           { get; } = Context?. ToArray() ?? [];
 
-        /// <summary>An optional signature algorithm.</summary>
+        /// <summary>
+        /// An optional signature algorithm.
+        /// </summary>
         public OIDInfo?               Algorithm         { get; } = Algorithm;
 
-        /// <summary>An optional signature format, e.g. "DER".</summary>
+        /// <summary>
+        /// An optional signature format, e.g. "DER".
+        /// </summary>
         public String?                Format            { get; } = Format;
 
-        /// <summary>An optional signature encoding, e.g. "hex".</summary>
+        /// <summary>
+        /// An optional signature encoding, e.g. "hex".
+        /// </summary>
         public String?                Encoding          { get; } = Encoding;
 
-        /// <summary>An optional signature value.</summary>
+        /// <summary>
+        /// An optional signature value.
+        /// </summary>
         public String?                Value             { get; } = Value;
 
-        /// <summary>An optional public key of the signer.</summary>
+        /// <summary>
+        /// An optional public key of the signer.
+        /// </summary>
         public EncodedValue?          PublicKey         { get; } = PublicKey;
 
-        /// <summary>An optional signature, when it is not given as <see cref="Value"/>.</summary>
+        /// <summary>
+        /// An optional signature, when it is not given as <see cref="Value"/>.
+        /// </summary>
         public EncodedValue?          SignatureValue    { get; } = SignatureValue;
 
-        /// <summary>An optional timestamp of the signature.</summary>
+        /// <summary>
+        /// An optional timestamp of the signature.
+        /// </summary>
         public String?                Timestamp         { get; } = Timestamp;
 
-        /// <summary>An optional issuer of the signature.</summary>
+        /// <summary>
+        /// An optional issuer of the signature.
+        /// </summary>
         public String?                Issuer            { get; } = Issuer;
 
-        /// <summary>An optional signer.</summary>
+        /// <summary>
+        /// An optional signer.
+        /// </summary>
         public String?                Signer            { get; } = Signer;
 
-        /// <summary>An optional start of the validity period.</summary>
+        /// <summary>
+        /// An optional start of the validity period.
+        /// </summary>
         public String?                NotBefore         { get; } = NotBefore;
 
-        /// <summary>An optional end of the validity period.</summary>
+        /// <summary>
+        /// An optional end of the validity period.
+        /// </summary>
         public String?                NotAfter          { get; } = NotAfter;
 
-        /// <summary>Optional restrictions on what the certified key may be used for.</summary>
+        /// <summary>
+        /// Optional restrictions on what the certified key may be used for.
+        /// </summary>
         public IReadOnlyList<String>  KeyUsage          { get; } = KeyUsage?.ToArray() ?? [];
 
-        /// <summary>Optional operations this signature covers.</summary>
+        /// <summary>
+        /// Optional operations this signature covers.
+        /// </summary>
         public JObject?               Operations        { get; } = Operations;
 
-        /// <summary>An optional comment.</summary>
+        /// <summary>
+        /// An optional comment.
+        /// </summary>
         public JObject?               Comment           { get; } = Comment;
 
         #endregion

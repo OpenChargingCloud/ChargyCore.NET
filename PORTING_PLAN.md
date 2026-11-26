@@ -148,6 +148,12 @@ ChargyCore.NET/
     └── TestData/                       all 256 fixtures copied 1:1
 ```
 
+**One type per file.** Every class, record, interface and enum lives in a file of its own,
+named after it; only an enum or interface shares its file with its `…Extensions` class.
+The tree above is the plan as it was drawn, and some of its files have since become one
+file per type — `SignatureSuite.cs` is `ISignatureSuite.cs`, `SignatureSuites.cs` and
+the files of the types they use, `DCCTypes.cs` is a dozen files, and so on.
+
 **Namespace / assembly:** `cloud.charging.open.chargy` (+ `.DataStructures`, `.Crypto`,
 `.Formats.OCMF`, …), matching the existing `cloud.charging.open.*` house convention;
 tests live in `cloud.charging.open.chargy.tests`.

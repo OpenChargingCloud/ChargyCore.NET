@@ -47,13 +47,19 @@ namespace cloud.charging.open.chargy.Formats.EDL40
 
         #region Data
 
-        /// <summary>The JSON-LD context of an EDL40 charging session.</summary>
+        /// <summary>
+        /// The JSON-LD context of an EDL40 charging session.
+        /// </summary>
         public const String SessionContext      = "https://open.charging.cloud/contexts/SessionSignatureFormats/EDL40+json";
 
-        /// <summary>The JSON-LD context of an EDL40 measurement.</summary>
+        /// <summary>
+        /// The JSON-LD context of an EDL40 measurement.
+        /// </summary>
         public const String MeasurementContext  = "https://open.charging.cloud/contexts/EnergyMeterSignatureFormats/EDL40+json";
 
-        /// <summary>The OBIS code of the total energy an EDL40 meter reports.</summary>
+        /// <summary>
+        /// The OBIS code of the total energy an EDL40 meter reports.
+        /// </summary>
         public const String OBIS                = "1-0:1.8.0*255";
 
         private readonly I18NDictionary i18n = I18N;
@@ -62,7 +68,9 @@ namespace cloud.charging.open.chargy.Formats.EDL40
 
         #region Properties
 
-        /// <summary>The name of the data format.</summary>
+        /// <summary>
+        /// The name of the data format.
+        /// </summary>
         public String Name
             => "EDL40";
 
@@ -426,7 +434,9 @@ namespace cloud.charging.open.chargy.Formats.EDL40
 
         }
 
-        /// <summary>The given power of ten.</summary>
+        /// <summary>
+        /// The given power of ten.
+        /// </summary>
         private static Decimal Pow10(Int32 Exponent)
         {
 

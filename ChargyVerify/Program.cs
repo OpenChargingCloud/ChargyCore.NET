@@ -42,16 +42,24 @@ namespace cloud.charging.open.chargy.cli
 
         #region Data
 
-        /// <summary>Everything that was read verified.</summary>
+        /// <summary>
+        /// Everything that was read verified.
+        /// </summary>
         public const Int32 ExitVerified     = 0;
 
-        /// <summary>Something was read and did not verify.</summary>
+        /// <summary>
+        /// Something was read and did not verify.
+        /// </summary>
         public const Int32 ExitNotVerified  = 1;
 
-        /// <summary>The input could not be read as charge transparency data.</summary>
+        /// <summary>
+        /// The input could not be read as charge transparency data.
+        /// </summary>
         public const Int32 ExitUnreadable   = 2;
 
-        /// <summary>The command line could not be understood.</summary>
+        /// <summary>
+        /// The command line could not be understood.
+        /// </summary>
         public const Int32 ExitUsage        = 64;
 
         #endregion

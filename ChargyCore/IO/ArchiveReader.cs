@@ -28,30 +28,6 @@ namespace cloud.charging.open.chargy.IO
 {
 
     /// <summary>
-    /// One file taken out of an archive.
-    /// </summary>
-    /// <param name="Path">The full path of the file within the archive.</param>
-    /// <param name="Data">The contents of the file.</param>
-    public readonly record struct ArchiveEntry(String                Path,
-                                               ReadOnlyMemory<Byte>  Data)
-    {
-
-        /// <summary>
-        /// The name of the file, without its directories.
-        /// </summary>
-        public String Name
-
-            => Path[(Path.LastIndexOf('/') + 1)..];
-
-        /// <summary>Return a text representation of this archive entry.</summary>
-        public override String ToString()
-
-            => $"{Path} ({Data.Length} byte(s))";
-
-    }
-
-
-    /// <summary>
     /// Unpacks the containers charge point operators wrap their transparency data in.
     ///
     /// Charge transparency records reach an EV driver as ZIP downloads, as

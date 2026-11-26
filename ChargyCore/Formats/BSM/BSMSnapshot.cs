@@ -29,116 +29,6 @@ namespace cloud.charging.open.chargy.Formats.BSM
 {
 
     /// <summary>
-    /// One entry of the "additionalValues" list of a BSM snapshot: a quantity the
-    /// meter signed, flattened out of its nested JSON.
-    /// </summary>
-    public class BSMAdditionalValue
-    {
-
-        /// <summary>The OBIS code of the quantity, when it has one.</summary>
-        public String?   OBIS                { get; init; }
-
-        /// <summary>The short name the meter gives it, e.g. "RCR" or "Meta1".</summary>
-        public String?   Name                { get; init; }
-
-        /// <summary>The power of ten the value is scaled by, when it is a whole number that fits.</summary>
-        public Int32?    Scale               { get; init; }
-
-        /// <summary>The scale exactly as the JSON states it, which may be anything or nothing.</summary>
-        public JToken?   ScaleJSON           { get; init; }
-
-        /// <summary>The unit of the value, e.g. "WATT_HOUR".</summary>
-        public String?   Unit                { get; init; }
-
-        /// <summary>The unit as a DLMS/COSEM code, when it is a whole number that fits.</summary>
-        public Int32?    UnitEncoded         { get; init; }
-
-        /// <summary>The unit code exactly as the JSON states it, which may be anything or nothing.</summary>
-        public JToken?   UnitEncodedJSON     { get; init; }
-
-        /// <summary>The value itself, which is a number for most quantities and a string for the metadata.</summary>
-        public JToken?   Value               { get; init; }
-
-        /// <summary>How the value is encoded, e.g. "UnsignedInteger32".</summary>
-        public String?   ValueType           { get; init; }
-
-        /// <summary>An optional display scaling, e.g. "kilo".</summary>
-        public String?   DisplayPrefix       { get; init; }
-
-        /// <summary>An optional number of decimal places to display.</summary>
-        public Int32?    DisplayPrecision    { get; init; }
-
-
-        #region NumericValue
-
-        /// <summary>The value as a number, or zero when it is not one.</summary>
-        public Int64 NumericValue
-
-            => Value?.Type == JTokenType.Integer ||
-               Value?.Type == JTokenType.Float
-                   ? (Int64) Value.AsDecimal()
-                   : 0;
-
-        #endregion
-
-        #region DecimalValue
-
-        /// <summary>The value as an exact number, or null when it is not one.</summary>
-        public Decimal? DecimalValue
-
-            => Value?.Type == JTokenType.Integer ||
-               Value?.Type == JTokenType.Float
-                   ? Value.AsDecimal()
-                   : null;
-
-        #endregion
-
-        #region TextValue
-
-        /// <summary>The value as text, or null when it is not text.</summary>
-        public String? TextValue
-
-            => Value?.Type == JTokenType.String
-                   ? Value.Value<String>()
-                   : null;
-
-        #endregion
-
-        #region (static) Parse(JSON)
-
-        /// <summary>
-        /// Read one entry of the "additionalValues" list.
-        /// </summary>
-        /// <param name="JSON">One entry of the list.</param>
-        public static BSMAdditionalValue Parse(JObject JSON)
-        {
-
-            var measurand       = BSMFormat.Object(JSON, "measurand");
-            var measuredValue   = BSMFormat.Object(JSON, "measuredValue");
-            var displayedFormat = BSMFormat.Object(JSON, "displayedFormat");
-
-            return new BSMAdditionalValue {
-                       OBIS              = BSMFormat.Text  (measurand,       "id"),
-                       Name              = BSMFormat.Text  (measurand,       "name"),
-                       Scale             = BSMFormat.Int32Of(measuredValue?["scale"]),
-                       ScaleJSON         = measuredValue?["scale"],
-                       Unit              = BSMFormat.Text  (measuredValue,   "unit"),
-                       UnitEncoded       = BSMFormat.Int32Of(measuredValue?["unitEncoded"]),
-                       UnitEncodedJSON   = measuredValue?["unitEncoded"],
-                       Value             = measuredValue?["value"],
-                       ValueType         = BSMFormat.Text  (measuredValue,   "valueType"),
-                       DisplayPrefix     = BSMFormat.Text  (displayedFormat, "prefix"),
-                       DisplayPrecision  = (Int32?) BSMFormat.Number(displayedFormat, "precision")
-                   };
-
-        }
-
-        #endregion
-
-    }
-
-
-    /// <summary>
     /// One signed snapshot of a BSM meter, read out of its JSON and ready to be
     /// checked against its neighbours.
     /// </summary>
@@ -147,119 +37,187 @@ namespace cloud.charging.open.chargy.Formats.BSM
 
         #region Properties — the header, which is not signed
 
-        /// <summary>The identification the charging station gave this snapshot.</summary>
+        /// <summary>
+        /// The identification the charging station gave this snapshot.
+        /// </summary>
         public String?   Id                 { get; init; }
 
-        /// <summary>When the snapshot was taken, as the header spells it.</summary>
+        /// <summary>
+        /// When the snapshot was taken, as the header spells it.
+        /// </summary>
         public String    Time               { get; init; } = "";
 
-        /// <summary>The snapshot counter the header repeats.</summary>
+        /// <summary>
+        /// The snapshot counter the header repeats.
+        /// </summary>
         public Decimal?  MeasurementId      { get; init; }
 
-        /// <summary>The energy reading the header repeats.</summary>
+        /// <summary>
+        /// The energy reading the header repeats.
+        /// </summary>
         public Decimal?  Value              { get; init; }
 
-        /// <summary>The signature over the snapshot, DER encoded.</summary>
+        /// <summary>
+        /// The signature over the snapshot, DER encoded.
+        /// </summary>
         public String    Signature          { get; init; } = "";
 
-        /// <summary>What the header says about the meter.</summary>
+        /// <summary>
+        /// What the header says about the meter.
+        /// </summary>
         public JObject?  MeterInfo          { get; init; }
 
-        /// <summary>What the header says about the contract.</summary>
+        /// <summary>
+        /// What the header says about the contract.
+        /// </summary>
         public JObject?  Contract           { get; init; }
 
-        /// <summary>What the header says about the charging station.</summary>
+        /// <summary>
+        /// What the header says about the charging station.
+        /// </summary>
         public JObject?  ChargePoint        { get; init; }
 
-        /// <summary>What the header says was measured.</summary>
+        /// <summary>
+        /// What the header says was measured.
+        /// </summary>
         public JObject?  Measurand          { get; init; }
 
-        /// <summary>What the header says the reading was.</summary>
+        /// <summary>
+        /// What the header says the reading was.
+        /// </summary>
         public JObject?  MeasuredValue      { get; init; }
 
-        /// <summary>An optional display scaling from the header.</summary>
+        /// <summary>
+        /// An optional display scaling from the header.
+        /// </summary>
         public String?   DisplayPrefix      { get; init; }
 
-        /// <summary>An optional display precision from the header.</summary>
+        /// <summary>
+        /// An optional display precision from the header.
+        /// </summary>
         public Int32?    DisplayPrecision   { get; init; }
 
         #endregion
 
         #region Properties — the snapshot the meter actually signed
 
-        /// <summary>Every quantity the meter signed, by its short name.</summary>
+        /// <summary>
+        /// Every quantity the meter signed, by its short name.
+        /// </summary>
         public IReadOnlyList<BSMAdditionalValue>  AdditionalValues    { get; init; } = [];
 
-        /// <summary>Which kind of snapshot this is.</summary>
+        /// <summary>
+        /// Which kind of snapshot this is.
+        /// </summary>
         public Int64     Type               { get; init; }
 
-        /// <summary>Real energy imported since the last turn-on sequence.</summary>
+        /// <summary>
+        /// Real energy imported since the last turn-on sequence.
+        /// </summary>
         public BSMAdditionalValue?  RCR     { get; init; }
 
-        /// <summary>Total real energy imported over the meter's lifetime.</summary>
+        /// <summary>
+        /// Total real energy imported over the meter's lifetime.
+        /// </summary>
         public BSMAdditionalValue?  TotWhImp { get; init; }
 
-        /// <summary>Total real power at the moment of the snapshot.</summary>
+        /// <summary>
+        /// Total real power at the moment of the snapshot.
+        /// </summary>
         public BSMAdditionalValue?  W       { get; init; }
 
-        /// <summary>The meter's own identification, as the meter signed it.</summary>
+        /// <summary>
+        /// The meter's own identification, as the meter signed it.
+        /// </summary>
         public String?   MA1                { get; init; }
 
-        /// <summary>A counter incremented with every snapshot.</summary>
+        /// <summary>
+        /// A counter incremented with every snapshot.
+        /// </summary>
         public Int64     RCnt               { get; init; }
 
-        /// <summary>How many seconds the meter has been in operation.</summary>
+        /// <summary>
+        /// How many seconds the meter has been in operation.
+        /// </summary>
         public Int64     OS                 { get; init; }
 
-        /// <summary>The meter's local time, in seconds since the UNIX epoch.</summary>
+        /// <summary>
+        /// The meter's local time, in seconds since the UNIX epoch.
+        /// </summary>
         public Int64     Epoch              { get; init; }
 
-        /// <summary>The offset of that local time to UTC, in minutes.</summary>
+        /// <summary>
+        /// The offset of that local time to UTC, in minutes.
+        /// </summary>
         public Int64     TZO                { get; init; }
 
-        /// <summary>How often the time has been set.</summary>
+        /// <summary>
+        /// How often the time has been set.
+        /// </summary>
         public Int64     EpochSetCnt        { get; init; }
 
-        /// <summary>The operation seconds at which the time was last set.</summary>
+        /// <summary>
+        /// The operation seconds at which the time was last set.
+        /// </summary>
         public Int64     EpochSetOS         { get; init; }
 
-        /// <summary>The state of the digital inputs.</summary>
+        /// <summary>
+        /// The state of the digital inputs.
+        /// </summary>
         public Int64     DI                 { get; init; }
 
-        /// <summary>The state of the digital outputs.</summary>
+        /// <summary>
+        /// The state of the digital outputs.
+        /// </summary>
         public Int64     DO                 { get; init; }
 
-        /// <summary>User metadata 1.</summary>
+        /// <summary>
+        /// User metadata 1.
+        /// </summary>
         public String?   Meta1              { get; init; }
 
-        /// <summary>User metadata 2.</summary>
+        /// <summary>
+        /// User metadata 2.
+        /// </summary>
         public String?   Meta2              { get; init; }
 
-        /// <summary>User metadata 3.</summary>
+        /// <summary>
+        /// User metadata 3.
+        /// </summary>
         public String?   Meta3              { get; init; }
 
-        /// <summary>The meter's event flags.</summary>
+        /// <summary>
+        /// The meter's event flags.
+        /// </summary>
         public Int64     Evt                { get; init; }
 
         #endregion
 
         #region Properties — what did not add up about this snapshot
 
-        /// <summary>Everything inconsistent about this snapshot.</summary>
+        /// <summary>
+        /// Everything inconsistent about this snapshot.
+        /// </summary>
         public List<Error>    Errors      { get; } = [];
 
-        /// <summary>Everything that looked suspicious about this snapshot.</summary>
+        /// <summary>
+        /// Everything that looked suspicious about this snapshot.
+        /// </summary>
         public List<Warning>  Warnings    { get; } = [];
 
         #endregion
 
         #region TypeName / RCRValue
 
-        /// <summary>What kind of snapshot this is, in words.</summary>
+        /// <summary>
+        /// What kind of snapshot this is, in words.
+        /// </summary>
         public String TypeName
             => BSMFormat.SnapshotTypeName(Type);
 
-        /// <summary>The energy reading the meter signed.</summary>
+        /// <summary>
+        /// The energy reading the meter signed.
+        /// </summary>
         public Int64 RCRValue
             => RCR?.NumericValue ?? 0;
 
@@ -593,196 +551,6 @@ namespace cloud.charging.open.chargy.Formats.BSM
             { }
 
             return [ new SignatureRS("-", "-", Value: SignatureHEX) ];
-
-        }
-
-        #endregion
-
-    }
-
-
-    /// <summary>
-    /// Everything a sequence of BSM snapshots has to agree about, taken from the
-    /// first of them.
-    /// </summary>
-    public class BSMCommonValues
-    {
-
-        #region Properties
-
-        /// <summary>The JSON-LD context every snapshot declares.</summary>
-        public String   Context                     { get; init; } = "";
-
-        /// <summary>The firmware version of the meter.</summary>
-        public String   MeterFirmwareVersion        { get; init; } = "";
-
-        /// <summary>The public key of the meter.</summary>
-        public String   MeterPublicKey              { get; init; } = "";
-
-        /// <summary>The identification of the meter.</summary>
-        public String   MeterId                     { get; init; } = "";
-
-        /// <summary>The manufacturer of the meter.</summary>
-        public String   MeterManufacturer           { get; init; } = "";
-
-        /// <summary>The type of the meter.</summary>
-        public String   MeterType                   { get; init; } = "";
-
-        /// <summary>The contract the charging session was authorized with.</summary>
-        public String   ContractId                  { get; init; } = "";
-
-        /// <summary>The kind of contract, e.g. "rfid".</summary>
-        public String?  ContractType                { get; init; }
-
-        /// <summary>The OBIS code of the energy reading.</summary>
-        public String   MeasurandId                 { get; init; } = "";
-
-        /// <summary>The name of the energy reading.</summary>
-        public String   MeasurandName               { get; init; } = "";
-
-        /// <summary>The power of ten the readings are scaled by.</summary>
-        public Int32?   Scale                       { get; init; }
-
-        /// <summary>The unit of the readings.</summary>
-        public String   Unit                        { get; init; } = "";
-
-        /// <summary>The unit as a DLMS/COSEM code.</summary>
-        public Int32?   UnitEncoded                 { get; init; }
-
-        /// <summary>How the readings are encoded.</summary>
-        public String?  ValueType                   { get; init; }
-
-        /// <summary>An optional display scaling.</summary>
-        public String   DisplayPrefix               { get; init; } = "";
-
-        /// <summary>An optional number of decimal places to display.</summary>
-        public Int32?   DisplayPrecision            { get; init; }
-
-        /// <summary>The software version of the charging station, as the header states it.</summary>
-        public String?  ChargePointSoftwareVersion  { get; init; }
-
-        /// <summary>The meter identification the meter itself signed; filled while walking the snapshots.</summary>
-        public String?  MA1            { get; set; }
-
-        /// <summary>How often the clock was set; filled while walking the snapshots.</summary>
-        public Int64    EpochSetCnt    { get; set; } = -1;
-
-        /// <summary>When the clock was last set; filled while walking the snapshots.</summary>
-        public Int64    EpochSetOS     { get; set; } = -1;
-
-        #endregion
-
-        #region (static) From(FirstMeterValue, I18N, Errors)
-
-        /// <summary>
-        /// Take from the first snapshot everything the others have to agree about.
-        ///
-        /// A missing mandatory field is recorded as an error rather than thrown:
-        /// the caller counts them, and the count is what tells an EV driver
-        /// whether this is a broken BSM record or not a BSM record at all.
-        /// </summary>
-        /// <param name="FirstMeterValue">The first signed meter value.</param>
-        /// <param name="I18N">The dictionary used to describe what went wrong.</param>
-        /// <param name="Errors">Where to record what is missing.</param>
-        public static BSMCommonValues From(JObject         FirstMeterValue,
-                                           I18NDictionary  I18N,
-                                           List<Error>     Errors)
-        {
-
-            void Missing(String MessageKey)
-                => Errors.Add(new Error(I18N.GetMultilanguageTextWithParameter(MessageKey, 1)));
-
-            if (BSMFormat.Text(FirstMeterValue, "@context") is null)
-                Missing("MissingOrInvalid_SignedMeterValue_JSONContextP");
-
-            #region The meter
-
-            var meterInfo = BSMFormat.Object(FirstMeterValue, "meterInfo");
-
-            if (meterInfo is null)
-                Missing("MissingOrInvalid_SignedMeterValue_MeterInfoP");
-
-            else
-            {
-                if (BSMFormat.Text(meterInfo, "firmwareVersion") is null)  Missing("MissingOrInvalid_SignedMeterValue_MeterInfo_FirmwareVersionP");
-                if (BSMFormat.Text(meterInfo, "publicKey")       is null)  Missing("MissingOrInvalid_SignedMeterValue_MeterInfo_PublicKeyP");
-                if (BSMFormat.Text(meterInfo, "meterId")         is null)  Missing("MissingOrInvalid_SignedMeterValue_MeterInfo_MeterIdP");
-                if (BSMFormat.Text(meterInfo, "manufacturer")    is null)  Missing("MissingOrInvalid_SignedMeterValue_MeterInfo_ManufacturerP");
-                if (BSMFormat.Text(meterInfo, "type")            is null)  Missing("MissingOrInvalid_SignedMeterValue_MeterInfo_TypeP");
-            }
-
-            #endregion
-
-            #region The contract
-
-            var contract = BSMFormat.Object(FirstMeterValue, "contract");
-
-            if (contract is null)
-                Missing("MissingOrInvalid_SignedMeterValue_ContractP");
-
-            else if (BSMFormat.Text(contract, "id") is null)
-                Missing("MissingOrInvalid_SignedMeterValue_Contract_IdP");
-
-            #endregion
-
-            #region What was measured
-
-            var value          = BSMFormat.Object(FirstMeterValue, "value");
-            var measurand      = BSMFormat.Object(value, "measurand");
-            var measuredValue  = BSMFormat.Object(value, "measuredValue");
-
-            if (value is null)
-                Missing("MissingOrInvalid_SignedMeterValue_ValueP");
-
-            else
-            {
-
-                if (measurand is null)
-                    Missing("MissingOrInvalid_SignedMeterValue_MeasurandP");
-
-                else
-                {
-                    if (BSMFormat.Text(measurand, "id")   is null)  Missing("MissingOrInvalid_Measurand_IdentificationP");
-                    if (BSMFormat.Text(measurand, "name") is null)  Missing("MissingOrInvalid_Measurand_NameP");
-                }
-
-                if (measuredValue is null)
-                    Missing("MissingOrInvalid_SignedMeterValue_MeasuredValueP");
-
-            }
-
-            #endregion
-
-            var displayedFormat = BSMFormat.Object(value, "displayedFormat");
-            var chargePoint     = BSMFormat.Object(FirstMeterValue, "chargePoint");
-
-            return new BSMCommonValues {
-
-                       Context                     = BSMFormat.Text(FirstMeterValue, "@context")        ?? "",
-
-                       MeterFirmwareVersion        = BSMFormat.Text(meterInfo,       "firmwareVersion")  ?? "",
-                       MeterPublicKey              = BSMFormat.Text(meterInfo,       "publicKey")        ?? "",
-                       MeterId                     = BSMFormat.Text(meterInfo,       "meterId")          ?? "",
-                       MeterManufacturer           = BSMFormat.Text(meterInfo,       "manufacturer")     ?? "",
-                       MeterType                   = BSMFormat.Text(meterInfo,       "type")             ?? "",
-
-                       ContractId                  = BSMFormat.Text(contract,        "id")               ?? "",
-                       ContractType                = BSMFormat.Text(contract,        "type"),
-
-                       MeasurandId                 = BSMFormat.Text(measurand,       "id")               ?? "",
-                       MeasurandName               = BSMFormat.Text(measurand,       "name")             ?? "",
-
-                       Scale                       = (Int32?) BSMFormat.Number(measuredValue,   "scale"),
-                       Unit                        = BSMFormat.Text  (measuredValue,   "unit")           ?? "",
-                       UnitEncoded                 = (Int32?) BSMFormat.Number(measuredValue,   "unitEncoded"),
-                       ValueType                   = BSMFormat.Text  (measuredValue,   "valueType"),
-
-                       DisplayPrefix               = BSMFormat.Text  (displayedFormat, "prefix")         ?? "",
-                       DisplayPrecision            = (Int32?) BSMFormat.Number(displayedFormat, "precision"),
-
-                       ChargePointSoftwareVersion  = BSMFormat.Text  (chargePoint,     "softwareVersion")
-
-                   };
 
         }
 

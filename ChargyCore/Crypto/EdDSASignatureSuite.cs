@@ -43,22 +43,32 @@ namespace cloud.charging.open.chargy.Crypto
 
         #region Properties
 
-        /// <summary>The name of the algorithm.</summary>
+        /// <summary>
+        /// The name of the algorithm.
+        /// </summary>
         public String             Algorithm            { get; } = Algorithm;
 
-        /// <summary>EdDSA signatures have only one layout.</summary>
+        /// <summary>
+        /// EdDSA signatures have only one layout.
+        /// </summary>
         public SignatureEncoding  SignatureEncoding
             => SignatureEncoding.Raw;
 
-        /// <summary>Whether this is one of the Curve448 variants.</summary>
+        /// <summary>
+        /// Whether this is one of the Curve448 variants.
+        /// </summary>
         public Boolean            Is448
             => Algorithm.StartsWith("Ed448", StringComparison.Ordinal);
 
-        /// <summary>The length of a private key in bytes.</summary>
+        /// <summary>
+        /// The length of a private key in bytes.
+        /// </summary>
         public Int32              PrivateKeyLength
             => Is448 ? Ed448PrivateKeyParameters.KeySize : Ed25519PrivateKeyParameters.KeySize;
 
-        /// <summary>The length of a public key in bytes.</summary>
+        /// <summary>
+        /// The length of a public key in bytes.
+        /// </summary>
         public Int32              PublicKeyLength
             => Is448 ? Ed448PublicKeyParameters.KeySize  : Ed25519PublicKeyParameters.KeySize;
 

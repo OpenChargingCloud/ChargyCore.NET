@@ -28,67 +28,109 @@ namespace cloud.charging.open.chargy
     public enum SessionVerificationResult
     {
 
-        /// <summary>The charging session has not been verified yet.</summary>
+        /// <summary>
+        /// The charging session has not been verified yet.
+        /// </summary>
         Unvalidated,
 
-        /// <summary>The format of the charge transparency record is unknown.</summary>
+        /// <summary>
+        /// The format of the charge transparency record is unknown.
+        /// </summary>
         UnknownCTRFormat,
 
-        /// <summary>The given data contained no charge transparency records.</summary>
+        /// <summary>
+        /// The given data contained no charge transparency records.
+        /// </summary>
         NoChargeTransparencyRecordsFound,
 
-        /// <summary>The format of the charging session is unknown.</summary>
+        /// <summary>
+        /// The format of the charging session is unknown.
+        /// </summary>
         UnknownSessionFormat,
 
-        /// <summary>The format of the charging session is invalid.</summary>
+        /// <summary>
+        /// The format of the charging session is invalid.
+        /// </summary>
         InvalidSessionFormat,
 
-        /// <summary>A charging session needs at least a start and a stop measurement.</summary>
+        /// <summary>
+        /// A charging session needs at least a start and a stop measurement.
+        /// </summary>
         AtLeastTwoMeasurementsRequired,
 
-        /// <summary>The timestamps of the measurements are not in ascending order.</summary>
+        /// <summary>
+        /// The timestamps of the measurements are not in ascending order.
+        /// </summary>
         InconsistentTimestamps,
 
-        /// <summary>The charging session has no start measurement.</summary>
+        /// <summary>
+        /// The charging session has no start measurement.
+        /// </summary>
         MissingStartValue,
 
-        /// <summary>The start measurement of the charging session is invalid.</summary>
+        /// <summary>
+        /// The start measurement of the charging session is invalid.
+        /// </summary>
         InvalidStartValue,
 
-        /// <summary>An intermediate measurement of the charging session is invalid.</summary>
+        /// <summary>
+        /// An intermediate measurement of the charging session is invalid.
+        /// </summary>
         InvalidIntermediateValue,
 
-        /// <summary>The charging session has no stop measurement.</summary>
+        /// <summary>
+        /// The charging session has no stop measurement.
+        /// </summary>
         MissingStopValue,
 
-        /// <summary>The stop measurement of the charging session is invalid.</summary>
+        /// <summary>
+        /// The stop measurement of the charging session is invalid.
+        /// </summary>
         InvalidStopValue,
 
-        /// <summary>The energy meter of the charging session could not be found.</summary>
+        /// <summary>
+        /// The energy meter of the charging session could not be found.
+        /// </summary>
         EnergyMeterNotFound,
 
-        /// <summary>A measurement of the charging session is invalid.</summary>
+        /// <summary>
+        /// A measurement of the charging session is invalid.
+        /// </summary>
         InvalidMeasurement,
 
-        /// <summary>A measurement of the charging session is implausible.</summary>
+        /// <summary>
+        /// A measurement of the charging session is implausible.
+        /// </summary>
         InplausibleMeasurement,
 
-        /// <summary>The public key of the energy meter could not be found.</summary>
+        /// <summary>
+        /// The public key of the energy meter could not be found.
+        /// </summary>
         PublicKeyNotFound,
 
-        /// <summary>The format of the public key is unknown.</summary>
+        /// <summary>
+        /// The format of the public key is unknown.
+        /// </summary>
         UnknownPublicKeyFormat,
 
-        /// <summary>The public key is invalid.</summary>
+        /// <summary>
+        /// The public key is invalid.
+        /// </summary>
         InvalidPublicKey,
 
-        /// <summary>The format of the signature is unknown.</summary>
+        /// <summary>
+        /// The format of the signature is unknown.
+        /// </summary>
         UnknownSignatureFormat,
 
-        /// <summary>The signature is invalid.</summary>
+        /// <summary>
+        /// The signature is invalid.
+        /// </summary>
         InvalidSignature,
 
-        /// <summary>The signature is valid.</summary>
+        /// <summary>
+        /// The signature is valid.
+        /// </summary>
         ValidSignature
 
     }

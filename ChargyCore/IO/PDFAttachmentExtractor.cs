@@ -25,22 +25,6 @@ namespace cloud.charging.open.chargy.IO
 {
 
     /// <summary>
-    /// Extracts the charge transparency data embedded in a PDF invoice.
-    /// </summary>
-    public interface IPDFAttachmentExtractor
-    {
-
-        /// <summary>
-        /// Extract the attachments of a PDF document that could hold charge
-        /// transparency data.
-        /// </summary>
-        /// <param name="Data">The bytes of a PDF file.</param>
-        IEnumerable<FileInfo> ExtractAttachments(ReadOnlyMemory<Byte> Data);
-
-    }
-
-
-    /// <summary>
     /// Picks the charge transparency data out of a PDF/A-3 invoice.
     ///
     /// A charge point operator can hand an EV driver a single PDF that is both a

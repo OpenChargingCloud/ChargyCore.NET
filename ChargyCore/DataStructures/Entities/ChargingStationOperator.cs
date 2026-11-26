@@ -65,7 +65,9 @@ namespace cloud.charging.open.chargy
 
         #region Properties
 
-        /// <summary>The identification of the charging station operator.</summary>
+        /// <summary>
+        /// The identification of the charging station operator.
+        /// </summary>
         public String                            Id                  { get; } = Id;
 
         /// <summary>
@@ -78,43 +80,69 @@ namespace cloud.charging.open.chargy
         /// </summary>
         public Contact?                          Contact             { get; } = Contact;
 
-        /// <summary>Where an EV driver can get help, if the record says.</summary>
+        /// <summary>
+        /// Where an EV driver can get help, if the record says.
+        /// </summary>
         public Support?                          Support             { get; } = Support;
 
-        /// <summary>Whom to ask about the personal data of a record, if the record says.</summary>
+        /// <summary>
+        /// Whom to ask about the personal data of a record, if the record says.
+        /// </summary>
         public PrivacyContact?                   Privacy             { get; } = Privacy;
 
-        /// <summary>An optional multi-language name.</summary>
+        /// <summary>
+        /// An optional multi-language name.
+        /// </summary>
         public I18NString?                       Name                { get; } = Name;
 
-        /// <summary>An optional JSON-LD context.</summary>
+        /// <summary>
+        /// An optional JSON-LD context.
+        /// </summary>
         public IReadOnlyList<String>             JSONLDContext       { get; } = Context?.         ToArray() ?? [];
 
-        /// <summary>Optional identifications of sub-operators.</summary>
+        /// <summary>
+        /// Optional identifications of sub-operators.
+        /// </summary>
         public IReadOnlyList<String>             SubCSOIds           { get; } = SubCSOIds?.       ToArray() ?? [];
 
-        /// <summary>An optional multi-language description.</summary>
+        /// <summary>
+        /// An optional multi-language description.
+        /// </summary>
         public I18NString?                       Description         { get; } = Description;
 
-        /// <summary>An optional geographical location.</summary>
+        /// <summary>
+        /// An optional geographical location.
+        /// </summary>
         public GeoCoordinate?                    GeoLocation         { get; } = GeoLocation;
 
-        /// <summary>The charging pools of this operator.</summary>
+        /// <summary>
+        /// The charging pools of this operator.
+        /// </summary>
         public IReadOnlyList<ChargingPool>       ChargingPools       { get; } = ChargingPools?.   ToArray() ?? [];
 
-        /// <summary>The charging stations of this operator.</summary>
+        /// <summary>
+        /// The charging stations of this operator.
+        /// </summary>
         public IReadOnlyList<ChargingStation>    ChargingStations    { get; } = ChargingStations?.ToArray() ?? [];
 
-        /// <summary>The EVSEs of this operator.</summary>
+        /// <summary>
+        /// The EVSEs of this operator.
+        /// </summary>
         public IReadOnlyList<EVSE>               EVSEs               { get; } = EVSEs?.           ToArray() ?? [];
 
-        /// <summary>Optional charging tariffs.</summary>
+        /// <summary>
+        /// Optional charging tariffs.
+        /// </summary>
         public IReadOnlyList<ChargingTariff>     ChargingTariffs     { get; } = ChargingTariffs?. ToArray() ?? [];
 
-        /// <summary>Optional parking tariffs.</summary>
+        /// <summary>
+        /// Optional parking tariffs.
+        /// </summary>
         public IReadOnlyList<ParkingTariff>      ParkingTariffs      { get; } = ParkingTariffs?.  ToArray() ?? [];
 
-        /// <summary>Optional public keys of the operator.</summary>
+        /// <summary>
+        /// Optional public keys of the operator.
+        /// </summary>
         public IReadOnlyList<PublicKey>          PublicKeys          { get; } = PublicKeys?.      ToArray() ?? [];
 
         #endregion

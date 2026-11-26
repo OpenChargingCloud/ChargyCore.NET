@@ -47,76 +47,124 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
 
         #region Properties
 
-        /// <summary>The identification of the charging session.</summary>
+        /// <summary>
+        /// The identification of the charging session.
+        /// </summary>
         public required String   TransactionId              { get; init; }
 
-        /// <summary>The identification of this reading, which is also its pagination counter.</summary>
+        /// <summary>
+        /// The identification of this reading, which is also its pagination counter.
+        /// </summary>
         public required String   MeasurementId              { get; init; }
 
-        /// <summary>The identification of the energy meter.</summary>
+        /// <summary>
+        /// The identification of the energy meter.
+        /// </summary>
         public required String   MeterId                    { get; init; }
 
-        /// <summary>The type of the energy meter.</summary>
+        /// <summary>
+        /// The type of the energy meter.
+        /// </summary>
         public required String   MeterType                  { get; init; }
 
-        /// <summary>The manufacturer of the energy meter.</summary>
+        /// <summary>
+        /// The manufacturer of the energy meter.
+        /// </summary>
         public required String   Manufacturer               { get; init; }
 
-        /// <summary>The firmware version of the energy meter.</summary>
+        /// <summary>
+        /// The firmware version of the energy meter.
+        /// </summary>
         public required String   FirmwareVersion            { get; init; }
 
-        /// <summary>The public key of the energy meter.</summary>
+        /// <summary>
+        /// The public key of the energy meter.
+        /// </summary>
         public required String   PublicKey                  { get; init; }
 
-        /// <summary>The contract the charging session was authorized with.</summary>
+        /// <summary>
+        /// The contract the charging session was authorized with.
+        /// </summary>
         public required String   ContractId                 { get; init; }
 
-        /// <summary>The kind of contract, e.g. "RFID_TAG_ID".</summary>
+        /// <summary>
+        /// The kind of contract, e.g. "RFID_TAG_ID".
+        /// </summary>
         public required String   ContractType               { get; init; }
 
-        /// <summary>When the driver authorized, in the meter's own local time.</summary>
+        /// <summary>
+        /// When the driver authorized, in the meter's own local time.
+        /// </summary>
         public required String   ContractTimestamp          { get; init; }
 
-        /// <summary>When the reading was taken, in seconds since the UNIX epoch.</summary>
+        /// <summary>
+        /// When the reading was taken, in seconds since the UNIX epoch.
+        /// </summary>
         public required Int64    MeasuredAt                 { get; init; }
 
-        /// <summary>When the reading was taken, in the meter's own local time.</summary>
+        /// <summary>
+        /// When the reading was taken, in the meter's own local time.
+        /// </summary>
         public required String   Timestamp                  { get; init; }
 
-        /// <summary>The reading itself.</summary>
+        /// <summary>
+        /// The reading itself.
+        /// </summary>
         public required Decimal  Value                      { get; init; }
 
-        /// <summary>The unit of the reading, e.g. "WATT_HOUR".</summary>
+        /// <summary>
+        /// The unit of the reading, e.g. "WATT_HOUR".
+        /// </summary>
         public required String   Unit                       { get; init; }
 
-        /// <summary>The unit as a DLMS/COSEM code.</summary>
+        /// <summary>
+        /// The unit as a DLMS/COSEM code.
+        /// </summary>
         public required UInt16   UnitEncoded                { get; init; }
 
-        /// <summary>The power of ten the reading is scaled by.</summary>
+        /// <summary>
+        /// The power of ten the reading is scaled by.
+        /// </summary>
         public required Int32    Scale                      { get; init; }
 
-        /// <summary>How the reading is encoded, e.g. "Integer64".</summary>
+        /// <summary>
+        /// How the reading is encoded, e.g. "Integer64".
+        /// </summary>
         public required String   ValueType                  { get; init; }
 
-        /// <summary>The OBIS code of what was measured.</summary>
+        /// <summary>
+        /// The OBIS code of what was measured.
+        /// </summary>
         public required String   MeasurandId                { get; init; }
 
-        /// <summary>The name of what was measured, e.g. "ENERGY_TOTAL".</summary>
+        /// <summary>
+        /// The name of what was measured, e.g. "ENERGY_TOTAL".
+        /// </summary>
         public required String   MeasurandName              { get; init; }
 
-        /// <summary>The status word of the meter.</summary>
+        /// <summary>
+        /// The status word of the meter.
+        /// </summary>
         public required String   Status                     { get; init; }
 
-        /// <summary>How many seconds the meter has been in operation.</summary>
+        /// <summary>
+        /// How many seconds the meter has been in operation.
+        /// </summary>
         public required Int64    SecondsIndex               { get; init; }
 
-        /// <summary>The log book index of the meter.</summary>
+        /// <summary>
+        /// The log book index of the meter.
+        /// </summary>
         public required String   LogBookIndex               { get; init; }
 
-        /// <summary>The signature over the reading.</summary>
+        /// <summary>
+        /// The signature over the reading.
+        /// </summary>
         public required String   Signature                  { get; init; }
 
-        /// <summary>The software the charging station was running, when it said.</summary>
+        /// <summary>
+        /// The software the charging station was running, when it said.
+        /// </summary>
         public          String?  ChargePointSoftwareVersion { get; init; }
 
         #endregion
@@ -300,7 +348,9 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
 
         #region (private, static) JSON helpers
 
-        /// <summary>A string property, or null when it is absent or not a string.</summary>
+        /// <summary>
+        /// A string property, or null when it is absent or not a string.
+        /// </summary>
         private static String? Text(JObject?  JSON,
                                     String    Key)
 
@@ -308,7 +358,9 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
                    ? JSON[Key]!.Value<String>()
                    : null;
 
-        /// <summary>A numeric property, or null when it is absent or not a number.</summary>
+        /// <summary>
+        /// A numeric property, or null when it is absent or not a number.
+        /// </summary>
         private static Decimal? Number(JObject?  JSON,
                                        String    Key)
 

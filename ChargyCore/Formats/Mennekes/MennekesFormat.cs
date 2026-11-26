@@ -49,13 +49,19 @@ namespace cloud.charging.open.chargy.Formats.Mennekes
 
         #region Data
 
-        /// <summary>The JSON-LD context of a Mennekes charging session.</summary>
+        /// <summary>
+        /// The JSON-LD context of a Mennekes charging session.
+        /// </summary>
         public const String SessionContext      = "https://open.charging.cloud/contexts/SessionSignatureFormats/MennekesCrypt01+json";
 
-        /// <summary>The JSON-LD context of a Mennekes measurement.</summary>
+        /// <summary>
+        /// The JSON-LD context of a Mennekes measurement.
+        /// </summary>
         public const String MeasurementContext  = "https://open.charging.cloud/contexts/EnergyMeterSignatureFormats/MennekesCrypt01+json";
 
-        /// <summary>The signature format of a Mennekes energy meter.</summary>
+        /// <summary>
+        /// The signature format of a Mennekes energy meter.
+        /// </summary>
         public const String MeterSignatureFormat = "https://open.charging.cloud/contexts/EnergyMeterSignatureFormats/MennekesCrypt01";
 
         private readonly I18NDictionary i18n = I18N;
@@ -64,7 +70,9 @@ namespace cloud.charging.open.chargy.Formats.Mennekes
 
         #region Properties
 
-        /// <summary>The name of the data format.</summary>
+        /// <summary>
+        /// The name of the data format.
+        /// </summary>
         public String Name
             => "Mennekes";
 

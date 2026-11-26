@@ -27,31 +27,6 @@ namespace cloud.charging.open.chargy.Formats.PCDF
 {
 
     /// <summary>
-    /// A measurement produced by a Porsche DC meter.
-    /// </summary>
-    /// <param name="Timestamp">When the value was measured, as an ISO 8601 string.</param>
-    /// <param name="Value">The measured value.</param>
-    /// <param name="Document">The document this reading was read out of.</param>
-    /// <param name="StatusMeter">The status of the meter, "G" when the closing reading is there.</param>
-    public class PCDFMeasurementValue(String        Timestamp,
-                                      Decimal       Value,
-                                      PCDFDocument  Document,
-                                      String?       StatusMeter = null)
-
-        : MeasurementValue(Timestamp,
-                           Value,
-                           [ Document.Signature ],
-                           StatusMeter: StatusMeter)
-
-    {
-
-        /// <summary>The document this reading was read out of.</summary>
-        public PCDFDocument Document { get; } = Document;
-
-    }
-
-
-    /// <summary>
     /// The Porsche Charging Data Format.
     ///
     /// A whole charging session on one line: fourteen parenthesised fields, the
@@ -72,10 +47,14 @@ namespace cloud.charging.open.chargy.Formats.PCDF
 
         #region Data
 
-        /// <summary>The JSON-LD context of a PCDF charging session.</summary>
+        /// <summary>
+        /// The JSON-LD context of a PCDF charging session.
+        /// </summary>
         public const String SessionContext       = "https://open.charging.cloud/contexts/SessionSignatureFormats/PCDF+json";
 
-        /// <summary>The signature format of a Porsche DC meter.</summary>
+        /// <summary>
+        /// The signature format of a Porsche DC meter.
+        /// </summary>
         public const String MeterSignatureFormat = "https://open.charging.cloud/contexts/EnergyMeterSignatureFormats/PCDF+json";
 
         private readonly I18NDictionary i18n = I18N;
@@ -84,7 +63,9 @@ namespace cloud.charging.open.chargy.Formats.PCDF
 
         #region Properties
 
-        /// <summary>The name of the data format.</summary>
+        /// <summary>
+        /// The name of the data format.
+        /// </summary>
         public String Name
             => "PCDF";
 

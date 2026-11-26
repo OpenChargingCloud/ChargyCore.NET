@@ -79,44 +79,68 @@ namespace cloud.charging.open.chargy
 
         #region Properties
 
-        /// <summary>The identification of the charge transparency record.</summary>
+        /// <summary>
+        /// The identification of the charge transparency record.
+        /// </summary>
         public String                           Id                    { get; }      = Id;
 
-        /// <summary>An optional JSON-LD context.</summary>
+        /// <summary>
+        /// An optional JSON-LD context.
+        /// </summary>
         public IReadOnlyList<String>            Context               { get; }      = Context?.ToArray() ?? [];
 
-        /// <summary>An optional start of the covered time span.</summary>
+        /// <summary>
+        /// An optional start of the covered time span.
+        /// </summary>
         public String?                          Begin                 { get; }      = Begin;
 
-        /// <summary>An optional end of the covered time span.</summary>
+        /// <summary>
+        /// An optional end of the covered time span.
+        /// </summary>
         public String?                          End                   { get; }      = End;
 
-        /// <summary>An optional multi-language description.</summary>
+        /// <summary>
+        /// An optional multi-language description.
+        /// </summary>
         public I18NString?                      Description           { get; }      = Description;
 
-        /// <summary>How sure we are that this record was parsed by the right parser.</summary>
+        /// <summary>
+        /// How sure we are that this record was parsed by the right parser.
+        /// </summary>
         public Double                           Certainty             { get; set; } = Certainty;
 
-        /// <summary>An optional overall verification status.</summary>
+        /// <summary>
+        /// An optional overall verification status.
+        /// </summary>
         public SessionVerificationResult?       Status                { get; set; } = Status;
 
-        /// <summary>The charging sessions.</summary>
+        /// <summary>
+        /// The charging sessions.
+        /// </summary>
         public IReadOnlyList<ChargingSession>   ChargingSessions
             => chargingSessions;
 
-        /// <summary>Optional public keys to verify the charging sessions with.</summary>
+        /// <summary>
+        /// Optional public keys to verify the charging sessions with.
+        /// </summary>
         public IReadOnlyList<PublicKey>         PublicKeys
             => publicKeys;
 
-        /// <summary>Everything that made the verification of this record fail.</summary>
+        /// <summary>
+        /// Everything that made the verification of this record fail.
+        /// </summary>
         public IReadOnlyList<Error>             Errors
             => errors;
 
-        /// <summary>Everything that looked suspicious about this record.</summary>
+        /// <summary>
+        /// Everything that looked suspicious about this record.
+        /// </summary>
         public IReadOnlyList<Warning>           Warnings
             => warnings;
 
-        /// <summary>The charging station operators of this record.</summary>
+        /// <summary>
+        /// The charging station operators of this record.
+        /// </summary>
         public IReadOnlyList<ChargingStationOperator>  ChargingStationOperators
             => chargingStationOperators;
 
@@ -128,27 +152,39 @@ namespace cloud.charging.open.chargy
         public IReadOnlyList<GridOperator>             GridOperators
             => gridOperators;
 
-        /// <summary>Charging pools that are not attached to an operator.</summary>
+        /// <summary>
+        /// Charging pools that are not attached to an operator.
+        /// </summary>
         public IReadOnlyList<ChargingPool>             ChargingPools
             => chargingPools;
 
-        /// <summary>Charging stations that are not attached to a pool or an operator.</summary>
+        /// <summary>
+        /// Charging stations that are not attached to a pool or an operator.
+        /// </summary>
         public IReadOnlyList<ChargingStation>          ChargingStations
             => chargingStations;
 
-        /// <summary>Charging tariffs that apply to the whole record.</summary>
+        /// <summary>
+        /// Charging tariffs that apply to the whole record.
+        /// </summary>
         public IReadOnlyList<ChargingTariff>           ChargingTariffs
             => chargingTariffs;
 
-        /// <summary>The e-mobility providers of this record.</summary>
+        /// <summary>
+        /// The e-mobility providers of this record.
+        /// </summary>
         public IReadOnlyList<EMobilityProvider>        EMobilityProviders
             => eMobilityProviders;
 
-        /// <summary>The mediation services an EV driver can turn to.</summary>
+        /// <summary>
+        /// The mediation services an EV driver can turn to.
+        /// </summary>
         public IReadOnlyList<MediationService>         MediationServices
             => mediationServices;
 
-        /// <summary>The charging contracts this record was produced under.</summary>
+        /// <summary>
+        /// The charging contracts this record was produced under.
+        /// </summary>
         public IReadOnlyList<Contract>                 Contracts
             => contracts;
 
@@ -162,7 +198,9 @@ namespace cloud.charging.open.chargy
         public IReadOnlyList<ExtendedFileInfo>         InvalidDataSets
             => invalidDataSets;
 
-        /// <summary>The result of verifying this record as a whole.</summary>
+        /// <summary>
+        /// The result of verifying this record as a whole.
+        /// </summary>
         public SessionCryptoResult?             VerificationResult    { get; set; }
 
         #endregion

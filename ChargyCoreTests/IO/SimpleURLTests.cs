@@ -382,7 +382,9 @@ namespace cloud.charging.open.chargy.tests.IO
 
             private readonly List<String> resolvedURLs = [];
 
-            /// <summary>The URLs this resolver was asked about.</summary>
+            /// <summary>
+            /// The URLs this resolver was asked about.
+            /// </summary>
             public IReadOnlyList<String> ResolvedURLs
                 => resolvedURLs;
 
@@ -443,10 +445,14 @@ namespace cloud.charging.open.chargy.tests.IO
 
             #region Properties
 
-            /// <summary>The URL this service answers on.</summary>
+            /// <summary>
+            /// The URL this service answers on.
+            /// </summary>
             public String                 URL              { get; }
 
-            /// <summary>The "Accept" headers this service was asked with.</summary>
+            /// <summary>
+            /// The "Accept" headers this service was asked with.
+            /// </summary>
             public IReadOnlyList<String>  AcceptHeaders
             {
                 get

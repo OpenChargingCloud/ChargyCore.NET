@@ -52,10 +52,14 @@ namespace cloud.charging.open.chargy.tests.LiveLink
 
         #region Data
 
-        /// <summary>The shared secret of the reference implementation's tests.</summary>
+        /// <summary>
+        /// The shared secret of the reference implementation's tests.
+        /// </summary>
         private const String SharedSecret = "secure!Charging!";
 
-        /// <summary>2024-05-23 00:23:05 UTC — five seconds into a thirty second slot.</summary>
+        /// <summary>
+        /// 2024-05-23 00:23:05 UTC — five seconds into a thirty second slot.
+        /// </summary>
         private static readonly DateTimeOffset Timestamp = new (2024, 5, 23, 0, 23, 5, TimeSpan.Zero);
 
         #endregion

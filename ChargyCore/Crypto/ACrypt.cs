@@ -50,10 +50,14 @@ namespace cloud.charging.open.chargy.Crypto
 
         #region Properties
 
-        /// <summary>The name of the data format.</summary>
+        /// <summary>
+        /// The name of the data format.
+        /// </summary>
         public String          Description    { get; } = Description;
 
-        /// <summary>The dictionary used to describe what went wrong.</summary>
+        /// <summary>
+        /// The dictionary used to describe what went wrong.
+        /// </summary>
         public I18NDictionary  I18N           { get; } = I18N;
 
         #endregion
@@ -74,23 +78,33 @@ namespace cloud.charging.open.chargy.Crypto
 
         #region Elliptic curves
 
-        /// <summary>NIST/ANSI X9.62 secp192r1, used by the EMH and GDF energy meters.</summary>
+        /// <summary>
+        /// NIST/ANSI X9.62 secp192r1, used by the EMH and GDF energy meters.
+        /// </summary>
         protected static ECCurveVerifier Curve192r1
             => ECCurveVerifier.secp192r1;
 
-        /// <summary>Koblitz curve secp224k1, used by the legacy ChargePoint and Alfen data.</summary>
+        /// <summary>
+        /// Koblitz curve secp224k1, used by the legacy ChargePoint and Alfen data.
+        /// </summary>
         protected static ECCurveVerifier Curve224k1
             => ECCurveVerifier.secp224k1;
 
-        /// <summary>NIST/ANSI X9.62 secp256r1.</summary>
+        /// <summary>
+        /// NIST/ANSI X9.62 secp256r1.
+        /// </summary>
         protected static ECCurveVerifier Curve256r1
             => ECCurveVerifier.secp256r1;
 
-        /// <summary>NIST/ANSI X9.62 secp384r1.</summary>
+        /// <summary>
+        /// NIST/ANSI X9.62 secp384r1.
+        /// </summary>
         protected static ECCurveVerifier Curve384r1
             => ECCurveVerifier.secp384r1;
 
-        /// <summary>NIST/ANSI X9.62 secp521r1.</summary>
+        /// <summary>
+        /// NIST/ANSI X9.62 secp521r1.
+        /// </summary>
         protected static ECCurveVerifier Curve521r1
             => ECCurveVerifier.secp521r1;
 

@@ -55,7 +55,9 @@ namespace cloud.charging.open.chargy.tests.LiveLink
 
         #region Data
 
-        /// <summary>A signed charging session, as a charging station would send one.</summary>
+        /// <summary>
+        /// A signed charging session, as a charging station would send one.
+        /// </summary>
         private static String Payload
             => ReadTextFixture("chargeIT/new_container_format/bsm-ws36a-good-new-style-header.json");
 
@@ -447,7 +449,9 @@ namespace cloud.charging.open.chargy.tests.LiveLink
 
         }
 
-        /// <summary>A live link offering exactly one transport.</summary>
+        /// <summary>
+        /// A live link offering exactly one transport.
+        /// </summary>
         private static ChargeTransparencyLiveLink LiveLinkFor(Transport Transport)
 
             => new (LiveTransports: [ Transport ]);
@@ -646,14 +650,20 @@ namespace cloud.charging.open.chargy.tests.LiveLink
 
             #region Properties
 
-            /// <summary>The address this service answers on.</summary>
+            /// <summary>
+            /// The address this service answers on.
+            /// </summary>
             public String  URL         { get; }
 
-            /// <summary>How often it was asked.</summary>
+            /// <summary>
+            /// How often it was asked.
+            /// </summary>
             public Int32   Requests
                 => Volatile.Read(ref requests);
 
-            /// <summary>The headers it was asked with.</summary>
+            /// <summary>
+            /// The headers it was asked with.
+            /// </summary>
             public IReadOnlyList<KeyValuePair<String, String>> Headers
             {
                 get
@@ -663,7 +673,9 @@ namespace cloud.charging.open.chargy.tests.LiveLink
                 }
             }
 
-            /// <summary>The paths it was asked for.</summary>
+            /// <summary>
+            /// The paths it was asked for.
+            /// </summary>
             public IReadOnlyList<String> Paths
             {
                 get
@@ -677,7 +689,9 @@ namespace cloud.charging.open.chargy.tests.LiveLink
 
             #region Constructor(s)
 
-            /// <summary>A service answering every request with one body.</summary>
+            /// <summary>
+            /// A service answering every request with one body.
+            /// </summary>
             public LocalHTTPService(String  ContentType,
                                     String  Body)
 
@@ -685,7 +699,9 @@ namespace cloud.charging.open.chargy.tests.LiveLink
 
             { }
 
-            /// <summary>A service answering with a server-sent event stream.</summary>
+            /// <summary>
+            /// A service answering with a server-sent event stream.
+            /// </summary>
             public LocalHTTPService(String  Body,
                                     Int32   EventCount)
 
@@ -837,7 +853,9 @@ namespace cloud.charging.open.chargy.tests.LiveLink
 
             #region Properties
 
-            /// <summary>The address this service answers on.</summary>
+            /// <summary>
+            /// The address this service answers on.
+            /// </summary>
             public String URL { get; }
 
             #endregion

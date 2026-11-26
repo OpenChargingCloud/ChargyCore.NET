@@ -29,31 +29,6 @@ namespace cloud.charging.open.chargy
 {
 
     /// <summary>
-    /// The scaling of a measured value as it is presented to the user.
-    ///
-    /// Note: This is one of the few enums of ChargyCore.TS that is numeric rather
-    /// than string valued, so charge transparency records carry it as a number.
-    /// It is read and written as one here too.
-    /// </summary>
-    public enum DisplayPrefix
-    {
-
-        /// <summary>No prefix.</summary>
-        NULL = 0,
-
-        /// <summary>Kilo.</summary>
-        KILO = 1,
-
-        /// <summary>Mega.</summary>
-        MEGA = 2,
-
-        /// <summary>Giga.</summary>
-        GIGA = 3
-
-    }
-
-
-    /// <summary>
     /// A single signed reading of an energy meter: what it measured, when, and
     /// the signature that proves the reading was not tampered with.
     /// </summary>
@@ -97,34 +72,54 @@ namespace cloud.charging.open.chargy
 
         #region Properties
 
-        /// <summary>When the value was measured, as an ISO 8601 string.</summary>
+        /// <summary>
+        /// When the value was measured, as an ISO 8601 string.
+        /// </summary>
         public String                    Timestamp                { get; } = Timestamp;
 
-        /// <summary>The measured value.</summary>
+        /// <summary>
+        /// The measured value.
+        /// </summary>
         public Decimal                   Value                    { get; } = Value;
 
-        /// <summary>The signatures over this measurement value.</summary>
+        /// <summary>
+        /// The signatures over this measurement value.
+        /// </summary>
         public IReadOnlyList<Signature>  Signatures               { get; } = Signatures?.ToArray() ?? [];
 
-        /// <summary>An optional display scaling.</summary>
+        /// <summary>
+        /// An optional display scaling.
+        /// </summary>
         public DisplayPrefix?            ValueDisplayPrefix       { get; } = ValueDisplayPrefix;
 
-        /// <summary>An optional number of decimal places to display.</summary>
+        /// <summary>
+        /// An optional number of decimal places to display.
+        /// </summary>
         public UInt16?                   ValueDisplayPrecision    { get; } = ValueDisplayPrecision;
 
-        /// <summary>An optional status word of the energy meter.</summary>
+        /// <summary>
+        /// An optional status word of the energy meter.
+        /// </summary>
         public String?                   StatusMeter              { get; } = StatusMeter;
 
-        /// <summary>An optional seconds index of the energy meter.</summary>
+        /// <summary>
+        /// An optional seconds index of the energy meter.
+        /// </summary>
         public Int64?                    SecondsIndex             { get; } = SecondsIndex;
 
-        /// <summary>An optional pagination counter of the energy meter.</summary>
+        /// <summary>
+        /// An optional pagination counter of the energy meter.
+        /// </summary>
         public String?                   PaginationId             { get; } = PaginationId;
 
-        /// <summary>An optional log book index of the energy meter.</summary>
+        /// <summary>
+        /// An optional log book index of the energy meter.
+        /// </summary>
         public String?                   LogBookIndex             { get; } = LogBookIndex;
 
-        /// <summary>An optional status word of the meter adapter.</summary>
+        /// <summary>
+        /// An optional status word of the meter adapter.
+        /// </summary>
         public String?                   StatusAdapter            { get; } = StatusAdapter;
 
         /// <summary>
@@ -140,14 +135,20 @@ namespace cloud.charging.open.chargy
         /// </summary>
         public MeasurementValue?         PreviousValue            { get; internal set; }
 
-        /// <summary>The result of verifying this measurement value.</summary>
+        /// <summary>
+        /// The result of verifying this measurement value.
+        /// </summary>
         public CryptoResult?             Result                   { get; set; }
 
-        /// <summary>Everything that made the verification of this value fail.</summary>
+        /// <summary>
+        /// Everything that made the verification of this value fail.
+        /// </summary>
         public IReadOnlyList<Error>      Errors
             => errors;
 
-        /// <summary>Everything that looked suspicious about this value.</summary>
+        /// <summary>
+        /// Everything that looked suspicious about this value.
+        /// </summary>
         public IReadOnlyList<Warning>    Warnings
             => warnings;
 

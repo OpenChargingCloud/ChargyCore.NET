@@ -25,21 +25,6 @@ namespace cloud.charging.open.chargy.Formats.EDL40
 {
 
     /// <summary>
-    /// Something about an EDL40 document does not hold up.
-    /// </summary>
-    /// <param name="Code">A stable, language-neutral code for the reason.</param>
-    /// <param name="Message">What went wrong.</param>
-    public class EDL40ValidationException(String  Code,
-                                          String  Message) : Exception(Message)
-    {
-
-        /// <summary>A stable, language-neutral code for the reason.</summary>
-        public String Code { get; } = Code;
-
-    }
-
-
-    /// <summary>
     /// Reads SML (Smart Message Language) as an EDL40 meter writes it.
     ///
     /// The bytes arrive wrapped in a transport frame, escaped so that the frame
@@ -53,15 +38,21 @@ namespace cloud.charging.open.chargy.Formats.EDL40
 
         #region Data
 
-        /// <summary>The escape sequence that opens an SML transport frame.</summary>
+        /// <summary>
+        /// The escape sequence that opens an SML transport frame.
+        /// </summary>
         private static ReadOnlySpan<Byte> StartEscape
             => [ 0x1b, 0x1b, 0x1b, 0x1b, 0x01, 0x01, 0x01, 0x01 ];
 
-        /// <summary>The escape sequence itself, which the payload doubles to quote.</summary>
+        /// <summary>
+        /// The escape sequence itself, which the payload doubles to quote.
+        /// </summary>
         private static ReadOnlySpan<Byte> Escape
             => [ 0x1b, 0x1b, 0x1b, 0x1b ];
 
-        /// <summary>The base32 alphabet of RFC 4648.</summary>
+        /// <summary>
+        /// The base32 alphabet of RFC 4648.
+        /// </summary>
         private const String Base32Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
         /// <summary>
@@ -514,7 +505,9 @@ namespace cloud.charging.open.chargy.Formats.EDL40
 
         }
 
-        /// <summary>Whether the given text decodes with the given encoding at all.</summary>
+        /// <summary>
+        /// Whether the given text decodes with the given encoding at all.
+        /// </summary>
         private static Boolean TryDecode(String  Encoding,
                                          String  Data)
         {
@@ -636,7 +629,9 @@ namespace cloud.charging.open.chargy.Formats.EDL40
 
         #region (internal, static) SML value helpers
 
-        /// <summary>The bytes of an SML octet string, or null when the value is not one.</summary>
+        /// <summary>
+        /// The bytes of an SML octet string, or null when the value is not one.
+        /// </summary>
         internal static Byte[]? AsOctetString(SmlValue? Value)
 
             => (Value as SmlOctetString)?.Bytes;
@@ -653,7 +648,9 @@ namespace cloud.charging.open.chargy.Formats.EDL40
                    ? (Int32) integer.Value
                    : null;
 
-        /// <summary>The value of an SML integer, or zero when the value is not one.</summary>
+        /// <summary>
+        /// The value of an SML integer, or zero when the value is not one.
+        /// </summary>
         internal static Int64 AsInt64(SmlValue? Value)
 
             => Value is SmlInteger integer &&
@@ -693,25 +690,33 @@ namespace cloud.charging.open.chargy.Formats.EDL40
 
         #region (private, static) Byte helpers
 
-        /// <summary>The given bytes as an unsigned big endian integer.</summary>
+        /// <summary>
+        /// The given bytes as an unsigned big endian integer.
+        /// </summary>
         private static BigInteger ToUnsignedInteger(ReadOnlySpan<Byte> Bytes)
 
             => new (Bytes, isUnsigned: true, isBigEndian: true);
 
-        /// <summary>The given bytes as a signed big endian integer.</summary>
+        /// <summary>
+        /// The given bytes as a signed big endian integer.
+        /// </summary>
         private static BigInteger ToSignedInteger(ReadOnlySpan<Byte> Bytes)
 
             => Bytes.Length == 0
                    ? BigInteger.Zero
                    : new BigInteger(Bytes, isUnsigned: false, isBigEndian: true);
 
-        /// <summary>Where the given sequence starts within the given bytes, or -1.</summary>
+        /// <summary>
+        /// Where the given sequence starts within the given bytes, or -1.
+        /// </summary>
         private static Int32 IndexOfSequence(ReadOnlySpan<Byte>  Haystack,
                                              ReadOnlySpan<Byte>  Needle)
 
             => Haystack.IndexOf(Needle);
 
-        /// <summary>Whether the given sequence sits at the given position.</summary>
+        /// <summary>
+        /// Whether the given sequence sits at the given position.
+        /// </summary>
         private static Boolean MatchesSequence(ReadOnlySpan<Byte>  Buffer,
                                                Int32               Position,
                                                ReadOnlySpan<Byte>  Sequence)

@@ -226,7 +226,9 @@ namespace cloud.charging.open.chargy
 
         }
 
-        /// <summary>The value of a hexadecimal digit, or -1 when it is not one.</summary>
+        /// <summary>
+        /// The value of a hexadecimal digit, or -1 when it is not one.
+        /// </summary>
         private static Int32 HexDigit(Char Character)
 
             => Character switch {

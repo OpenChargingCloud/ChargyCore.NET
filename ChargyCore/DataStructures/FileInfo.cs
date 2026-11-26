@@ -45,25 +45,39 @@ namespace cloud.charging.open.chargy
 
         #region Properties
 
-        /// <summary>The name of the file.</summary>
+        /// <summary>
+        /// The name of the file.
+        /// </summary>
         public String                Name         { get; } = Name;
 
-        /// <summary>The contents of the file.</summary>
+        /// <summary>
+        /// The contents of the file.
+        /// </summary>
         public ReadOnlyMemory<Byte>  Data         { get; } = Data;
 
-        /// <summary>An optional MIME type, as reported by whoever handed the file over.</summary>
+        /// <summary>
+        /// An optional MIME type, as reported by whoever handed the file over.
+        /// </summary>
         public String?               Type         { get; } = Type;
 
-        /// <summary>An optional path of the file.</summary>
+        /// <summary>
+        /// An optional path of the file.
+        /// </summary>
         public String?               Path         { get; } = Path;
 
-        /// <summary>An optional note about where this file came from.</summary>
+        /// <summary>
+        /// An optional note about where this file came from.
+        /// </summary>
         public String?               Info         { get; } = Info;
 
-        /// <summary>An optional error that occurred while reading the file.</summary>
+        /// <summary>
+        /// An optional error that occurred while reading the file.
+        /// </summary>
         public String?               Error        { get; } = Error;
 
-        /// <summary>An optional exception that occurred while reading the file.</summary>
+        /// <summary>
+        /// An optional exception that occurred while reading the file.
+        /// </summary>
         public Exception?            Exception    { get; } = Exception;
 
         #endregion
@@ -100,48 +114,6 @@ namespace cloud.charging.open.chargy
         public override String ToString()
 
             => $"{Name} ({Data.Length} byte(s){(Type is not null ? $", {Type}" : "")})";
-
-        #endregion
-
-
-    }
-
-
-    /// <summary>
-    /// A file together with whatever Chargy managed to make of it: a charge
-    /// transparency record, a URL, a public key, or the reason why none of those
-    /// worked out.
-    /// </summary>
-    /// <param name="FileInfo">The file this result belongs to.</param>
-    /// <param name="Result">What Chargy made of the file.</param>
-    public class ExtendedFileInfo(FileInfo  FileInfo,
-                                  Object?   Result = null)
-    {
-
-        #region Properties
-
-        /// <summary>The file this result belongs to.</summary>
-        public FileInfo  FileInfo    { get; }      = FileInfo;
-
-        /// <summary>
-        /// What Chargy made of the file: a <see cref="ChargeTransparencyRecord"/>,
-        /// a <see cref="ChargeTransparencyLiveLink"/>, a <see cref="SimpleURL"/>,
-        /// a <see cref="PublicKey"/>, a <see cref="PublicKeyLookup"/> or a
-        /// <see cref="SessionCryptoResult"/> describing what went wrong.
-        /// </summary>
-        public Object?   Result      { get; set; } = Result;
-
-        #endregion
-
-
-        #region (override) ToString()
-
-        /// <summary>
-        /// Return a text representation of this file result.
-        /// </summary>
-        public override String ToString()
-
-            => $"{FileInfo.Name}: {Result?.GetType().Name ?? "<no result>"}";
 
         #endregion
 

@@ -45,25 +45,39 @@ namespace cloud.charging.open.chargy.cli
 
         #region Properties
 
-        /// <summary>The files to verify.</summary>
+        /// <summary>
+        /// The files to verify.
+        /// </summary>
         public IReadOnlyList<String>     Files          { get; } = Files?.    ToArray() ?? [];
 
-        /// <summary>The languages to report in, in order of preference.</summary>
+        /// <summary>
+        /// The languages to report in, in order of preference.
+        /// </summary>
         public IReadOnlyList<Languages>  Languages      { get; } = Languages?.ToArray() ?? [];
 
-        /// <summary>Whether to print the charge transparency record itself rather than a report.</summary>
+        /// <summary>
+        /// Whether to print the charge transparency record itself rather than a report.
+        /// </summary>
         public Boolean                   AsJSON         { get; } = AsJSON;
 
-        /// <summary>Whether a URL found in the input may be contacted.</summary>
+        /// <summary>
+        /// Whether a URL found in the input may be contacted.
+        /// </summary>
         public Boolean                   ResolveURLs    { get; } = ResolveURLs;
 
-        /// <summary>Whether the user asked what this program does.</summary>
+        /// <summary>
+        /// Whether the user asked what this program does.
+        /// </summary>
         public Boolean                   ShowHelp       { get; } = ShowHelp;
 
-        /// <summary>Whether the user asked which version this is.</summary>
+        /// <summary>
+        /// Whether the user asked which version this is.
+        /// </summary>
         public Boolean                   ShowVersion    { get; } = ShowVersion;
 
-        /// <summary>Why the command line could not be understood.</summary>
+        /// <summary>
+        /// Why the command line could not be understood.
+        /// </summary>
         public String?                   Error          { get; } = Error;
 
         #endregion

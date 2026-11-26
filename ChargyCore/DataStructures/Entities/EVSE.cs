@@ -27,208 +27,6 @@ namespace cloud.charging.open.chargy
 {
 
     /// <summary>
-    /// The charging cable of a connector, including the resistance used to
-    /// compensate for the energy lost in it.
-    ///
-    /// The loss compensation matters for the bill: some charging stations meter
-    /// before the cable and then subtract the calculated loss, and an EV driver
-    /// has to be able to see that this happened.
-    /// </summary>
-    /// <param name="Length">An optional cable length.</param>
-    /// <param name="Resistance">An optional cable resistance.</param>
-    /// <param name="ResistanceUnit">An optional unit of the resistance.</param>
-    /// <param name="LossCompensation">An optional description of the loss compensation.</param>
-    /// <param name="LossCompensationId">An optional identification of the loss compensation.</param>
-    public class Cable(Decimal?  Length              = null,
-                       Decimal?  Resistance          = null,
-                       String?   ResistanceUnit      = null,
-                       String?   LossCompensation    = null,
-                       String?   LossCompensationId  = null)
-    {
-
-        #region Properties
-
-        /// <summary>An optional cable length.</summary>
-        public Decimal?  Length                { get; } = Length;
-
-        /// <summary>An optional cable resistance.</summary>
-        public Decimal?  Resistance            { get; } = Resistance;
-
-        /// <summary>An optional unit of the resistance.</summary>
-        public String?   ResistanceUnit        { get; } = ResistanceUnit;
-
-        /// <summary>An optional description of the loss compensation.</summary>
-        public String?   LossCompensation      { get; } = LossCompensation;
-
-        /// <summary>An optional identification of the loss compensation.</summary>
-        public String?   LossCompensationId    { get; } = LossCompensationId;
-
-        #endregion
-
-
-        #region (static) TryParse(JSON, out Cable)
-
-        /// <summary>
-        /// Try to parse the given JSON as a charging cable.
-        /// </summary>
-        /// <param name="JSON">A JSON representation of a charging cable.</param>
-        /// <param name="Cable">The parsed charging cable.</param>
-        public static Boolean TryParse(JObject JSON, out Cable? Cable)
-        {
-
-            Cable = new Cable(
-                        JSON["length"]?.            AsDecimal(),
-                        JSON["resistance"]?.        AsDecimal(),
-                        JSON["resistanceUnit"]?.    Value<String>(),
-                        JSON["lossCompensation"]?.  Value<String>(),
-                        JSON["lossCompensationId"]?.Value<String>()
-                    );
-
-            return true;
-
-        }
-
-        #endregion
-
-        #region ToJSON()
-
-        /// <summary>
-        /// Return a JSON representation of this charging cable.
-        /// </summary>
-        public JObject ToJSON()
-        {
-
-            var json = new JObject();
-
-            if (Length.    HasValue)
-                json.Add(new JProperty("length",              Length.    Value));
-
-            if (LossCompensation   is not null)
-                json.Add(new JProperty("lossCompensation",    LossCompensation));
-
-            if (LossCompensationId is not null)
-                json.Add(new JProperty("lossCompensationId",  LossCompensationId));
-
-            if (Resistance.HasValue)
-                json.Add(new JProperty("resistance",          Resistance.Value));
-
-            if (ResistanceUnit     is not null)
-                json.Add(new JProperty("resistanceUnit",      ResistanceUnit));
-
-            return json;
-
-        }
-
-        #endregion
-
-        #region (override) ToString()
-
-        /// <summary>
-        /// Return a text representation of this charging cable.
-        /// </summary>
-        public override String ToString()
-
-            => $"{Length?.ToString() ?? "?"} m, {Resistance?.ToString() ?? "?"} {ResistanceUnit ?? ""}".Trim();
-
-        #endregion
-
-
-    }
-
-
-    /// <summary>
-    /// A socket or a tethered cable of an EVSE.
-    /// </summary>
-    /// <param name="Id">An optional identification of the connector.</param>
-    /// <param name="Type">An optional connector type, e.g. "IEC_62196_T2".</param>
-    /// <param name="Cable">An optional charging cable.</param>
-    public class Connector(String?  Id     = null,
-                           String?  Type   = null,
-                           Cable?   Cable  = null)
-    {
-
-        #region Properties
-
-        /// <summary>An optional identification of the connector.</summary>
-        public String?  Id       { get; } = Id;
-
-        /// <summary>An optional connector type, e.g. "IEC_62196_T2".</summary>
-        public String?  Type     { get; } = Type;
-
-        /// <summary>An optional charging cable.</summary>
-        public Cable?   Cable    { get; } = Cable;
-
-        #endregion
-
-
-        #region (static) TryParse(JSON, out Connector)
-
-        /// <summary>
-        /// Try to parse the given JSON as a connector.
-        /// </summary>
-        /// <param name="JSON">A JSON representation of a connector.</param>
-        /// <param name="Connector">The parsed connector.</param>
-        public static Boolean TryParse(JObject JSON, out Connector? Connector)
-        {
-
-            Cable? cable = null;
-
-            if (JSON["cable"] is JObject cableJSON)
-                chargy.Cable.TryParse(cableJSON, out cable);
-
-            Connector = new Connector(
-                            JSON["@id"]?. Value<String>(),
-                            JSON["type"]?.Value<String>(),
-                            cable
-                        );
-
-            return true;
-
-        }
-
-        #endregion
-
-        #region ToJSON()
-
-        /// <summary>
-        /// Return a JSON representation of this connector.
-        /// </summary>
-        public JObject ToJSON()
-        {
-
-            var json = new JObject();
-
-            if (Id    is not null)
-                json.Add(new JProperty("@id",    Id));
-
-            if (Type  is not null)
-                json.Add(new JProperty("type",   Type));
-
-            if (Cable is not null)
-                json.Add(new JProperty("cable",  Cable.ToJSON()));
-
-            return json;
-
-        }
-
-        #endregion
-
-        #region (override) ToString()
-
-        /// <summary>
-        /// Return a text representation of this connector.
-        /// </summary>
-        public override String ToString()
-
-            => Id ?? Type ?? "<unknown connector>";
-
-        #endregion
-
-
-    }
-
-
-    /// <summary>
     /// An Electric Vehicle Supply Equipment: the part of a charging station that
     /// can charge one vehicle at a time, and the unit an EV driver's bill refers to.
     /// </summary>
@@ -254,31 +52,49 @@ namespace cloud.charging.open.chargy
 
         #region Properties
 
-        /// <summary>The identification of the EVSE.</summary>
+        /// <summary>
+        /// The identification of the EVSE.
+        /// </summary>
         public String                          Id                   { get; }               = Id;
 
-        /// <summary>An optional JSON-LD context.</summary>
+        /// <summary>
+        /// An optional JSON-LD context.
+        /// </summary>
         public IReadOnlyList<String>           JSONLDContext        { get; }               = Context?.        ToArray() ?? [];
 
-        /// <summary>An optional multi-language description.</summary>
+        /// <summary>
+        /// An optional multi-language description.
+        /// </summary>
         public I18NString?                     Description          { get; }               = Description;
 
-        /// <summary>The energy meters of this EVSE.</summary>
+        /// <summary>
+        /// The energy meters of this EVSE.
+        /// </summary>
         public IReadOnlyList<EnergyMeter>      EnergyMeters         { get; }               = EnergyMeters?.   ToArray() ?? [];
 
-        /// <summary>The connectors of this EVSE.</summary>
+        /// <summary>
+        /// The connectors of this EVSE.
+        /// </summary>
         public IReadOnlyList<Connector>        Connectors           { get; }               = Connectors?.     ToArray() ?? [];
 
-        /// <summary>Optional charging tariffs.</summary>
+        /// <summary>
+        /// Optional charging tariffs.
+        /// </summary>
         public IReadOnlyList<ChargingTariff>   ChargingTariffs      { get; }               = ChargingTariffs?.ToArray() ?? [];
 
-        /// <summary>Optional public keys of the EVSE.</summary>
+        /// <summary>
+        /// Optional public keys of the EVSE.
+        /// </summary>
         public IReadOnlyList<PublicKey>        PublicKeys           { get; }               = PublicKeys?.     ToArray() ?? [];
 
-        /// <summary>An optional identification of the charging pool.</summary>
+        /// <summary>
+        /// An optional identification of the charging pool.
+        /// </summary>
         public String?                         ChargingPoolId       { get; internal set; } = ChargingPoolId;
 
-        /// <summary>An optional identification of the charging station.</summary>
+        /// <summary>
+        /// An optional identification of the charging station.
+        /// </summary>
         public String?                         ChargingStationId    { get; internal set; } = ChargingStationId;
 
         /// <summary>
@@ -401,87 +217,6 @@ namespace cloud.charging.open.chargy
 
         #endregion
 
-
-    }
-
-
-    /// <summary>
-    /// Helpers for the repeating list shapes of the charging infrastructure entities.
-    /// </summary>
-    internal static class EntityLists
-    {
-
-        #region ParseChargingTariffs(JSON)
-
-        internal static List<ChargingTariff> ParseChargingTariffs(JToken? JSON)
-        {
-
-            var tariffs = new List<ChargingTariff>();
-
-            if (JSON is JArray array)
-                foreach (var tariffJSON in array.OfType<JObject>())
-                    if (ChargingTariff.TryParse(tariffJSON, out var tariff))
-                        tariffs.Add(tariff!);
-
-            return tariffs;
-
-        }
-
-        #endregion
-
-        #region ParseParkingTariffs (JSON)
-
-        internal static List<ParkingTariff> ParseParkingTariffs(JToken? JSON)
-        {
-
-            var tariffs = new List<ParkingTariff>();
-
-            if (JSON is JArray array)
-                foreach (var tariffJSON in array.OfType<JObject>())
-                    if (ParkingTariff.TryParse(tariffJSON, out var tariff))
-                        tariffs.Add(tariff!);
-
-            return tariffs;
-
-        }
-
-        #endregion
-
-        #region ParseEVSEs          (JSON)
-
-        internal static List<EVSE> ParseEVSEs(JToken? JSON)
-        {
-
-            var evses = new List<EVSE>();
-
-            if (JSON is JArray array)
-                foreach (var evseJSON in array.OfType<JObject>())
-                    if (EVSE.TryParse(evseJSON, out var evse))
-                        evses.Add(evse!);
-
-            return evses;
-
-        }
-
-        #endregion
-
-        #region ParseEnergyMeters   (JSON)
-
-        internal static List<EnergyMeter> ParseEnergyMeters(JToken? JSON)
-        {
-
-            var energyMeters = new List<EnergyMeter>();
-
-            if (JSON is JArray array)
-                foreach (var energyMeterJSON in array.OfType<JObject>())
-                    if (EnergyMeter.TryParse(energyMeterJSON, out var energyMeter))
-                        energyMeters.Add(energyMeter!);
-
-            return energyMeters;
-
-        }
-
-        #endregion
 
     }
 

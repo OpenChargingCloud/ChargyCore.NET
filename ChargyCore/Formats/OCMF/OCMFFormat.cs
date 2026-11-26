@@ -47,30 +47,42 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
         #region Data
 
-        /// <summary>The JSON-LD context of an OCMF charging session.</summary>
+        /// <summary>
+        /// The JSON-LD context of an OCMF charging session.
+        /// </summary>
         public const String SessionContext      = "https://open.charging.cloud/contexts/SessionSignatureFormats/OCMFv1.0+json";
 
-        /// <summary>The JSON-LD context of an OCMF measurement.</summary>
+        /// <summary>
+        /// The JSON-LD context of an OCMF measurement.
+        /// </summary>
         public const String MeasurementContext  = "https://open.charging.cloud/contexts/EnergyMeterSignatureFormats/OCMFv1.0+json";
 
         private readonly I18NDictionary           i18n       = I18N;
         private readonly OCMFDocumentScanner      scanner    = new ();
         private readonly OCMFSignatureValidator   validator  = new (I18N);
 
-        /// <summary>The units an OCMF reading may be measured in.</summary>
+        /// <summary>
+        /// The units an OCMF reading may be measured in.
+        /// </summary>
         private static readonly String[] knownUnits         = [ "kWh", "Wh", "mOhm", "uOhm" ];
 
-        /// <summary>The transaction types an OCMF reading may carry.</summary>
+        /// <summary>
+        /// The transaction types an OCMF reading may carry.
+        /// </summary>
         private static readonly String[] knownTransactions  = [ "B", "C", "X", "E", "L", "R", "A", "P", "S", "T" ];
 
-        /// <summary>How the meter's clock was synchronised.</summary>
+        /// <summary>
+        /// How the meter's clock was synchronised.
+        /// </summary>
         private static readonly String[] knownTimeSyncs     = [ "U", "I", "S", "R" ];
 
         #endregion
 
         #region Properties
 
-        /// <summary>The name of the data format.</summary>
+        /// <summary>
+        /// The name of the data format.
+        /// </summary>
         public String Name
             => "OCMF";
 
@@ -1002,32 +1014,5 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
 
     }
-
-
-    /// <summary>
-    /// One reading of an OCMF document.
-    /// </summary>
-    /// <param name="Timestamp">When the meter read this value.</param>
-    /// <param name="Value">What it read.</param>
-    /// <param name="OBIS">Which register it read, as an OBIS code.</param>
-    /// <param name="Unit">The unit of the value.</param>
-    /// <param name="CurrentType">Whether the charging was AC or DC.</param>
-    /// <param name="TimeSync">How far the meter's clock can be trusted.</param>
-    /// <param name="Transaction">Where in the charging session the reading was taken.</param>
-    /// <param name="ErrorIndex">An error index, as OCMF 0.1 wrote it.</param>
-    /// <param name="ErrorFlags">Error flags, as OCMF 1.x writes them.</param>
-    /// <param name="CumulatedLoss">The energy compensated for the charging cable so far.</param>
-    /// <param name="Status">The status word of the energy meter.</param>
-    internal readonly record struct OCMFReading(String    Timestamp,
-                                                Decimal   Value,
-                                                String    OBIS,
-                                                String    Unit,
-                                                String?   CurrentType,
-                                                String?   TimeSync       = null,
-                                                String?   Transaction    = null,
-                                                Decimal?  ErrorIndex     = null,
-                                                String?   ErrorFlags     = null,
-                                                Decimal?  CumulatedLoss  = null,
-                                                String?   Status         = null);
 
 }

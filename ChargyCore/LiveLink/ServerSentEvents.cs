@@ -26,19 +26,6 @@ namespace cloud.charging.open.chargy.LiveLink
 {
 
     /// <summary>
-    /// One event of a server-sent event stream.
-    /// </summary>
-    /// <param name="Data">What the event carries.</param>
-    /// <param name="EventType">What kind of event this is, when the server said.</param>
-    /// <param name="Id">The identification of the event, when the server gave one.</param>
-    /// <param name="Retry">How long the server asks a client to wait before reconnecting.</param>
-    public readonly record struct ServerSentEvent(String     Data,
-                                                  String?    EventType  = null,
-                                                  String?    Id         = null,
-                                                  TimeSpan?  Retry      = null);
-
-
-    /// <summary>
     /// Reads a server-sent event stream.
     ///
     /// The framing is the one the HTML standard defines and every browser

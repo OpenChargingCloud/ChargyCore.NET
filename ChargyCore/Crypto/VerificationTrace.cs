@@ -25,31 +25,6 @@ namespace cloud.charging.open.chargy.Crypto
 {
 
     /// <summary>
-    /// One field of a signed buffer: what it means, what it says, and which bytes
-    /// it occupies.
-    /// </summary>
-    /// <param name="Id">
-    /// The name of the field. Either a literal label or an i18n message key,
-    /// depending on <paramref name="IsLocalizable"/>.
-    /// </param>
-    /// <param name="Value">The value of the field, as shown to a user.</param>
-    /// <param name="ValueHEX">The bytes of the field within the signed buffer, hexadecimal.</param>
-    /// <param name="IsLocalizable">Whether <paramref name="Id"/> is an i18n message key.</param>
-    public readonly record struct TraceLine(String   Id,
-                                            String   Value,
-                                            String   ValueHEX,
-                                            Boolean  IsLocalizable = false)
-    {
-
-        /// <summary>Return a text representation of this trace line.</summary>
-        public override String ToString()
-
-            => $"{Id}: {Value} ({ValueHEX})";
-
-    }
-
-
-    /// <summary>
     /// Everything a user interface needs to show <em>why</em> a measurement did or
     /// did not verify: which field of the signed buffer sits at which bytes, the
     /// buffer itself, its hash, the public key and the signature.
@@ -70,41 +45,63 @@ namespace cloud.charging.open.chargy.Crypto
 
         #region Properties
 
-        /// <summary>The fields of the signed buffer, in the order they appear in it.</summary>
+        /// <summary>
+        /// The fields of the signed buffer, in the order they appear in it.
+        /// </summary>
         public IReadOnlyList<TraceLine>  Lines
             => lines;
 
-        /// <summary>The buffer the signature was computed over.</summary>
+        /// <summary>
+        /// The buffer the signature was computed over.
+        /// </summary>
         public Byte[]                    SignedBuffer         { get; internal set; } = [];
 
-        /// <summary>The hash of the signed buffer.</summary>
+        /// <summary>
+        /// The hash of the signed buffer.
+        /// </summary>
         public Byte[]                    HashedBuffer         { get; internal set; } = [];
 
-        /// <summary>The public key the signature was checked against.</summary>
+        /// <summary>
+        /// The public key the signature was checked against.
+        /// </summary>
         public Byte[]                    PublicKey            { get; internal set; } = [];
 
-        /// <summary>The signature found in the charge transparency record.</summary>
+        /// <summary>
+        /// The signature found in the charge transparency record.
+        /// </summary>
         public Byte[]                    Signature            { get; internal set; } = [];
 
-        /// <summary>An optional introduction, e.g. the name of the data format.</summary>
+        /// <summary>
+        /// An optional introduction, e.g. the name of the data format.
+        /// </summary>
         public String?                   Description          { get; internal set; }
 
-        /// <summary>The result of the verification this trace belongs to.</summary>
+        /// <summary>
+        /// The result of the verification this trace belongs to.
+        /// </summary>
         public CryptoResult?             Result               { get; internal set; }
 
-        /// <summary>The signed buffer as a hexadecimal string.</summary>
+        /// <summary>
+        /// The signed buffer as a hexadecimal string.
+        /// </summary>
         public String                    SignedBufferHEX
             => Convert.ToHexStringLower(SignedBuffer);
 
-        /// <summary>The hash of the signed buffer as a hexadecimal string.</summary>
+        /// <summary>
+        /// The hash of the signed buffer as a hexadecimal string.
+        /// </summary>
         public String                    HashedBufferHEX
             => Convert.ToHexStringLower(HashedBuffer);
 
-        /// <summary>The public key as a hexadecimal string.</summary>
+        /// <summary>
+        /// The public key as a hexadecimal string.
+        /// </summary>
         public String                    PublicKeyHEX
             => Convert.ToHexStringLower(PublicKey);
 
-        /// <summary>The signature as a hexadecimal string.</summary>
+        /// <summary>
+        /// The signature as a hexadecimal string.
+        /// </summary>
         public String                    SignatureHEX
             => Convert.ToHexStringLower(Signature);
 

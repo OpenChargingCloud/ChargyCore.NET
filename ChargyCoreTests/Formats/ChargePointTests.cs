@@ -175,7 +175,9 @@ namespace cloud.charging.open.chargy.tests.Formats
 
         }
 
-        /// <summary>The archive each tariff variant was filed under.</summary>
+        /// <summary>
+        /// The archive each tariff variant was filed under.
+        /// </summary>
         private static readonly Dictionary<String, String> TariffFixtures = new () {
             [ "FLAT_SESSION"          ] = "0024b10000027b29_1_121708795_payload.FLAT_SESSION.tar.bz2",
             [ "Per_Min"               ] = "0024b10000027b29_1_121708845_payload.Per_Min.tar.bz2",

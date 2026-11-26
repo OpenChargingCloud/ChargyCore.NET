@@ -41,10 +41,14 @@ namespace cloud.charging.open.chargy
 
         #region Properties
 
-        /// <summary>The name of the algorithm or key type.</summary>
+        /// <summary>
+        /// The name of the algorithm or key type.
+        /// </summary>
         public String   Name    { get; } = Name;
 
-        /// <summary>An optional ASN.1 object identifier.</summary>
+        /// <summary>
+        /// An optional ASN.1 object identifier.
+        /// </summary>
         public String?  OID     { get; } = OID;
 
         #endregion

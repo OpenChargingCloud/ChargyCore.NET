@@ -51,22 +51,34 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
         #region Properties
 
-        /// <summary>The OCMF name of the algorithm.</summary>
+        /// <summary>
+        /// The OCMF name of the algorithm.
+        /// </summary>
         public String   Name                    { get; } = Name;
 
-        /// <summary>The name of the elliptic curve, for the ECDSA algorithms.</summary>
+        /// <summary>
+        /// The name of the elliptic curve, for the ECDSA algorithms.
+        /// </summary>
         public String?  CurveName               { get; } = CurveName;
 
-        /// <summary>The digest applied before signing.</summary>
+        /// <summary>
+        /// The digest applied before signing.
+        /// </summary>
         public String?  HashName                { get; } = HashName;
 
-        /// <summary>How the hash is described in a verification trace.</summary>
+        /// <summary>
+        /// How the hash is described in a verification trace.
+        /// </summary>
         public String   HashDescription         { get; } = HashDescription;
 
-        /// <summary>Whether the algorithm signs the payload itself rather than a digest of it.</summary>
+        /// <summary>
+        /// Whether the algorithm signs the payload itself rather than a digest of it.
+        /// </summary>
         public Boolean  SignsMessageDirectly    { get; } = SignsMessageDirectly;
 
-        /// <summary>The name this algorithm has in the signature suite registry.</summary>
+        /// <summary>
+        /// The name this algorithm has in the signature suite registry.
+        /// </summary>
         public String   SuiteName               { get; } = SuiteName ?? Name;
 
         #endregion

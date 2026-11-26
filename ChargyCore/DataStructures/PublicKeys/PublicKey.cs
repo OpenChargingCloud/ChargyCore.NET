@@ -25,21 +25,6 @@ namespace cloud.charging.open.chargy
 {
 
     /// <summary>
-    /// How a public key is represented.
-    /// </summary>
-    public enum PublicKeyFormat
-    {
-
-        /// <summary>An ASN.1 DER encoded SubjectPublicKeyInfo.</summary>
-        DER,
-
-        /// <summary>A pair of curve coordinates.</summary>
-        XY
-
-    }
-
-
-    /// <summary>
     /// The public key of an energy meter, a charging station, a charging station
     /// operator or any other party in the charge transparency public key
     /// infrastructure.
@@ -74,40 +59,64 @@ namespace cloud.charging.open.chargy
 
         #region Properties
 
-        /// <summary>The public key itself, usually hexadecimal.</summary>
+        /// <summary>
+        /// The public key itself, usually hexadecimal.
+        /// </summary>
         public String                              Value        { get; } = Value;
 
-        /// <summary>The signature algorithm, either a name or an object identifier.</summary>
+        /// <summary>
+        /// The signature algorithm, either a name or an object identifier.
+        /// </summary>
         public OIDInfo?                            Algorithm    { get; } = Algorithm;
 
-        /// <summary>An optional JSON-LD context.</summary>
+        /// <summary>
+        /// An optional JSON-LD context.
+        /// </summary>
         public IReadOnlyList<String>               Context      { get; } = Context?.  ToArray() ?? [];
 
-        /// <summary>An optional subject this key belongs to.</summary>
+        /// <summary>
+        /// An optional subject this key belongs to.
+        /// </summary>
         public JToken?                             Subject      { get; } = Subject;
 
-        /// <summary>An optional key type, either a name or an object identifier.</summary>
+        /// <summary>
+        /// An optional key type, either a name or an object identifier.
+        /// </summary>
         public OIDInfo?                            Type         { get; } = Type;
 
-        /// <summary>An optional key format, e.g. "DER".</summary>
+        /// <summary>
+        /// An optional key format, e.g. "DER".
+        /// </summary>
         public String?                             Format       { get; } = Format;
 
-        /// <summary>An optional key encoding, e.g. "hex".</summary>
+        /// <summary>
+        /// An optional key encoding, e.g. "hex".
+        /// </summary>
         public String?                             Encoding     { get; } = Encoding;
 
-        /// <summary>Optional signatures certifying this public key.</summary>
+        /// <summary>
+        /// Optional signatures certifying this public key.
+        /// </summary>
         public IReadOnlyList<PublicKeySignature>   Signatures   { get; } = Signatures?.ToArray() ?? [];
 
-        /// <summary>How sure we are that this key belongs to the given subject.</summary>
+        /// <summary>
+        /// How sure we are that this key belongs to the given subject.
+        /// </summary>
         public Double?                             Certainty    { get; } = Certainty;
 
-        /// <summary>The x coordinate, for keys given as a coordinate pair.</summary>
+        /// <summary>
+        /// The x coordinate, for keys given as a coordinate pair.
+        /// </summary>
         public String?                             X            { get; } = X;
 
-        /// <summary>The y coordinate, for keys given as a coordinate pair.</summary>
+        /// <summary>
+        /// The y coordinate, for keys given as a coordinate pair.
+        /// </summary>
         public String?                             Y            { get; } = Y;
 
-        /// <summary>Whether this key is given as a pair of coordinates rather than as a single value.</summary>
+        /// <summary>
+        /// Whether this key is given as a pair of coordinates rather than as a single value.
+        /// </summary>
         public Boolean                             IsXY
             => X is not null && Y is not null;
 

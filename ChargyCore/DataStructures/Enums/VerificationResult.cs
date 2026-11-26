@@ -28,67 +28,109 @@ namespace cloud.charging.open.chargy
     public enum VerificationResult
     {
 
-        /// <summary>The measurement has not been verified yet.</summary>
+        /// <summary>
+        /// The measurement has not been verified yet.
+        /// </summary>
         Unvalidated,
 
-        /// <summary>Nothing had to be verified.</summary>
+        /// <summary>
+        /// Nothing had to be verified.
+        /// </summary>
         NoOperation,
 
-        /// <summary>The format of the charge transparency record is unknown.</summary>
+        /// <summary>
+        /// The format of the charge transparency record is unknown.
+        /// </summary>
         UnknownCTRFormat,
 
-        /// <summary>The energy meter of the measurement could not be found.</summary>
+        /// <summary>
+        /// The energy meter of the measurement could not be found.
+        /// </summary>
         EnergyMeterNotFound,
 
-        /// <summary>The measurement is invalid.</summary>
+        /// <summary>
+        /// The measurement is invalid.
+        /// </summary>
         InvalidMeasurement,
 
-        /// <summary>The start measurement is invalid.</summary>
+        /// <summary>
+        /// The start measurement is invalid.
+        /// </summary>
         InvalidStartValue,
 
-        /// <summary>The measurement is the start of a charging session.</summary>
+        /// <summary>
+        /// The measurement is the start of a charging session.
+        /// </summary>
         StartValue,
 
-        /// <summary>The start measurement is valid.</summary>
+        /// <summary>
+        /// The start measurement is valid.
+        /// </summary>
         ValidStartValue,
 
-        /// <summary>An intermediate measurement is invalid.</summary>
+        /// <summary>
+        /// An intermediate measurement is invalid.
+        /// </summary>
         InvalidIntermediateValue,
 
-        /// <summary>The measurement is an intermediate value of a charging session.</summary>
+        /// <summary>
+        /// The measurement is an intermediate value of a charging session.
+        /// </summary>
         IntermediateValue,
 
-        /// <summary>The intermediate measurement is valid.</summary>
+        /// <summary>
+        /// The intermediate measurement is valid.
+        /// </summary>
         ValidIntermediateValue,
 
-        /// <summary>The stop measurement is invalid.</summary>
+        /// <summary>
+        /// The stop measurement is invalid.
+        /// </summary>
         InvalidStopValue,
 
-        /// <summary>The measurement is the end of a charging session.</summary>
+        /// <summary>
+        /// The measurement is the end of a charging session.
+        /// </summary>
         StopValue,
 
-        /// <summary>The stop measurement is valid.</summary>
+        /// <summary>
+        /// The stop measurement is valid.
+        /// </summary>
         ValidStopValue,
 
-        /// <summary>The public key of the energy meter could not be found.</summary>
+        /// <summary>
+        /// The public key of the energy meter could not be found.
+        /// </summary>
         PublicKeyNotFound,
 
-        /// <summary>The format of the public key is unknown.</summary>
+        /// <summary>
+        /// The format of the public key is unknown.
+        /// </summary>
         UnknownPublicKeyFormat,
 
-        /// <summary>The public key is invalid.</summary>
+        /// <summary>
+        /// The public key is invalid.
+        /// </summary>
         InvalidPublicKey,
 
-        /// <summary>The format of the signature is unknown.</summary>
+        /// <summary>
+        /// The format of the signature is unknown.
+        /// </summary>
         UnknownSignatureFormat,
 
-        /// <summary>The signature is invalid.</summary>
+        /// <summary>
+        /// The signature is invalid.
+        /// </summary>
         InvalidSignature,
 
-        /// <summary>The signature is valid.</summary>
+        /// <summary>
+        /// The signature is valid.
+        /// </summary>
         ValidSignature,
 
-        /// <summary>The verification itself failed.</summary>
+        /// <summary>
+        /// The verification itself failed.
+        /// </summary>
         ValidationError
 
     }

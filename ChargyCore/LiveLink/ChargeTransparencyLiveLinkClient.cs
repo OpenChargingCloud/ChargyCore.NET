@@ -36,52 +36,6 @@ namespace cloud.charging.open.chargy.LiveLink
 {
 
     /// <summary>
-    /// One thing a charging station said while charging was going on.
-    /// </summary>
-    /// <param name="Timestamp">When this arrived.</param>
-    /// <param name="Transport">How it arrived.</param>
-    /// <param name="Endpoint">Where it came from.</param>
-    /// <param name="Result">
-    /// What it turned out to be: a verified charge transparency record, or
-    /// whatever else the detector made of it.
-    /// </param>
-    public class LiveLinkUpdate(DateTimeOffset  Timestamp,
-                                TransportType   Transport,
-                                String          Endpoint,
-                                Object          Result)
-    {
-
-        #region Properties
-
-        /// <summary>When this arrived.</summary>
-        public DateTimeOffset  Timestamp    { get; } = Timestamp;
-
-        /// <summary>How it arrived.</summary>
-        public TransportType   Transport    { get; } = Transport;
-
-        /// <summary>Where it came from.</summary>
-        public String          Endpoint     { get; } = Endpoint;
-
-        /// <summary>What it turned out to be.</summary>
-        public Object          Result       { get; } = Result;
-
-        #endregion
-
-        #region (override) ToString()
-
-        /// <summary>
-        /// Return a text representation of this update.
-        /// </summary>
-        public override String ToString()
-
-            => $"{Timestamp:O} {Transport.AsText()} {Endpoint}: {Result.GetType().Name}";
-
-        #endregion
-
-    }
-
-
-    /// <summary>
     /// Watches a charging session while it is happening.
     ///
     /// A charge transparency file is written after the fact; a live link is the
@@ -121,17 +75,25 @@ namespace cloud.charging.open.chargy.LiveLink
 
         #region Properties
 
-        /// <summary>How often to ask again, for the transport that has to poll.</summary>
+        /// <summary>
+        /// How often to ask again, for the transport that has to poll.
+        /// </summary>
         public TimeSpan  PollingInterval    { get; } = PollingInterval ?? TimeSpan.FromSeconds(10);
 
-        /// <summary>How long to wait for a connection or an answer.</summary>
+        /// <summary>
+        /// How long to wait for a connection or an answer.
+        /// </summary>
         public TimeSpan  Timeout            { get; } = Timeout         ?? TimeSpan.FromSeconds(30);
 
-        /// <summary>How to judge the TLS certificate of a station's service.</summary>
+        /// <summary>
+        /// How to judge the TLS certificate of a station's service.
+        /// </summary>
         public RemoteTLSServerCertificateValidationHandler<IHTTPClient> RemoteCertificateValidator { get; } =
             RemoteCertificateValidator ?? TLSValidationExtensions.AskTheOS;
 
-        /// <summary>The DNS client used to look the hosts up.</summary>
+        /// <summary>
+        /// The DNS client used to look the hosts up.
+        /// </summary>
         public IDNSClient?  DNSClient       { get; } = DNSClient;
 
         #endregion

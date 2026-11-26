@@ -51,73 +51,119 @@ namespace cloud.charging.open.chargy.Formats.BSM
 
         #region Properties — the snapshot, field by field
 
-        /// <summary>Which kind of snapshot this is.</summary>
+        /// <summary>
+        /// Which kind of snapshot this is.
+        /// </summary>
         public Int64    Type              { get; }      = Type;
 
-        /// <summary>Real energy imported since the last turn-on sequence.</summary>
+        /// <summary>
+        /// Real energy imported since the last turn-on sequence.
+        /// </summary>
         public Int64    RCR               { get; init; }
 
-        /// <summary>The scale of <see cref="RCR"/>, as a power of ten.</summary>
+        /// <summary>
+        /// The scale of <see cref="RCR"/>, as a power of ten.
+        /// </summary>
         public Int32    RCRScale          { get; init; }
 
-        /// <summary>The unit of <see cref="RCR"/>.</summary>
+        /// <summary>
+        /// The unit of <see cref="RCR"/>.
+        /// </summary>
         public String   RCRUnit           { get; init; } = "";
 
-        /// <summary>Total real energy imported over the meter's lifetime.</summary>
+        /// <summary>
+        /// Total real energy imported over the meter's lifetime.
+        /// </summary>
         public Int64    TotWhImp          { get; init; }
 
-        /// <summary>The scale of <see cref="TotWhImp"/>, as a power of ten.</summary>
+        /// <summary>
+        /// The scale of <see cref="TotWhImp"/>, as a power of ten.
+        /// </summary>
         public Int32    TotWhImpScale     { get; init; }
 
-        /// <summary>The unit of <see cref="TotWhImp"/>.</summary>
+        /// <summary>
+        /// The unit of <see cref="TotWhImp"/>.
+        /// </summary>
         public String   TotWhImpUnit      { get; init; } = "";
 
-        /// <summary>Total real power at the moment of the snapshot.</summary>
+        /// <summary>
+        /// Total real power at the moment of the snapshot.
+        /// </summary>
         public Int64    W                 { get; init; }
 
-        /// <summary>The scale of <see cref="W"/>, as a power of ten.</summary>
+        /// <summary>
+        /// The scale of <see cref="W"/>, as a power of ten.
+        /// </summary>
         public Int32    WScale            { get; init; }
 
-        /// <summary>The unit of <see cref="W"/>.</summary>
+        /// <summary>
+        /// The unit of <see cref="W"/>.
+        /// </summary>
         public String   WUnit             { get; init; } = "";
 
-        /// <summary>Meter address 1, which is the meter's own identification.</summary>
+        /// <summary>
+        /// Meter address 1, which is the meter's own identification.
+        /// </summary>
         public String   MA1               { get; init; } = "";
 
-        /// <summary>A counter incremented with every snapshot.</summary>
+        /// <summary>
+        /// A counter incremented with every snapshot.
+        /// </summary>
         public Int64    RCnt              { get; init; }
 
-        /// <summary>How many seconds the meter has been in operation.</summary>
+        /// <summary>
+        /// How many seconds the meter has been in operation.
+        /// </summary>
         public Int64    OS                { get; init; }
 
-        /// <summary>The meter's local time, in seconds since the UNIX epoch.</summary>
+        /// <summary>
+        /// The meter's local time, in seconds since the UNIX epoch.
+        /// </summary>
         public Int64    Epoch             { get; init; }
 
-        /// <summary>The offset of that local time to UTC, in minutes.</summary>
+        /// <summary>
+        /// The offset of that local time to UTC, in minutes.
+        /// </summary>
         public Int64    TZO               { get; init; }
 
-        /// <summary>How often the time has been set.</summary>
+        /// <summary>
+        /// How often the time has been set.
+        /// </summary>
         public Int64    EpochSetCnt       { get; init; }
 
-        /// <summary>The operation seconds at which the time was last set.</summary>
+        /// <summary>
+        /// The operation seconds at which the time was last set.
+        /// </summary>
         public Int64    EpochSetOS        { get; init; }
 
-        /// <summary>The state of the digital inputs.</summary>
+        /// <summary>
+        /// The state of the digital inputs.
+        /// </summary>
         public Int64    DI                { get; init; }
 
-        /// <summary>The state of the digital outputs.</summary>
+        /// <summary>
+        /// The state of the digital outputs.
+        /// </summary>
         public Int64    DO                { get; init; }
 
-        /// <summary>User metadata 1, which the charging station fills with the contract identification.</summary>
+        /// <summary>
+        /// User metadata 1, which the charging station fills with the contract identification.
+        /// </summary>
         public String   Meta1             { get; init; } = "";
 
-        /// <summary>User metadata 2, which the charging station fills with the EVSE identification.</summary>
+        /// <summary>
+        /// User metadata 2, which the charging station fills with the EVSE identification.
+        /// </summary>
         public String   Meta2             { get; init; } = "";
 
-        /// <summary>User metadata 3, which the charging station fills with its own software version.</summary>
+        /// <summary>
+        /// User metadata 3, which the charging station fills with its own software version.
+        /// </summary>
         public String   Meta3             { get; init; } = "";
 
-        /// <summary>The meter's event flags.</summary>
+        /// <summary>
+        /// The meter's event flags.
+        /// </summary>
         public Int64    Evt               { get; init; }
 
         #endregion

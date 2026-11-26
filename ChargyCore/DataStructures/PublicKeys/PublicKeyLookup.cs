@@ -37,10 +37,14 @@ namespace cloud.charging.open.chargy
 
         #region Properties
 
-        /// <summary>The public keys.</summary>
+        /// <summary>
+        /// The public keys.
+        /// </summary>
         public IReadOnlyList<PublicKey>     PublicKeys    { get; } = PublicKeys.ToArray();
 
-        /// <summary>An optional verification status.</summary>
+        /// <summary>
+        /// An optional verification status.
+        /// </summary>
         public SessionVerificationResult?   Status        { get; } = Status;
 
         #endregion

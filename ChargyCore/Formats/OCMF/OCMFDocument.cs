@@ -32,7 +32,9 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
         #region Properties
 
-        /// <summary>The whole document, exactly as it was read.</summary>
+        /// <summary>
+        /// The whole document, exactly as it was read.
+        /// </summary>
         public String                Raw                   { get; internal set; } = "";
 
         /// <summary>
@@ -46,55 +48,87 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         /// </summary>
         public String                RawPayload            { get; internal set; } = "";
 
-        /// <summary>The parsed payload.</summary>
+        /// <summary>
+        /// The parsed payload.
+        /// </summary>
         public JObject               Payload               { get; internal set; } = [];
 
-        /// <summary>The parsed signature block.</summary>
+        /// <summary>
+        /// The parsed signature block.
+        /// </summary>
         public JObject               Signature             { get; internal set; } = [];
 
-        /// <summary>The signature itself, as the document wrote it.</summary>
+        /// <summary>
+        /// The signature itself, as the document wrote it.
+        /// </summary>
         public String                SignatureData
             => Signature["SD"]?.Value<String>() ?? "";
 
-        /// <summary>How the signature was encoded: "hex", "base64", or absent.</summary>
+        /// <summary>
+        /// How the signature was encoded: "hex", "base64", or absent.
+        /// </summary>
         public String?               SignatureEncoding
             => Signature["SE"]?.Value<String>();
 
-        /// <summary>The signature algorithm the document names.</summary>
+        /// <summary>
+        /// The signature algorithm the document names.
+        /// </summary>
         public String?               SignatureAlgorithmName
             => Signature["SA"]?.Value<String>();
 
-        /// <summary>The signature algorithm, when Chargy recognises it.</summary>
+        /// <summary>
+        /// The signature algorithm, when Chargy recognises it.
+        /// </summary>
         public OCMFSignatureAlgorithm?  SignatureAlgorithm    { get; internal set; }
 
-        /// <summary>How the hash is described in a verification trace.</summary>
+        /// <summary>
+        /// How the hash is described in a verification trace.
+        /// </summary>
         public String                HashAlgorithm         { get; internal set; } = "?";
 
-        /// <summary>The hash of the payload, hexadecimal; empty when the payload is signed directly.</summary>
+        /// <summary>
+        /// The hash of the payload, hexadecimal; empty when the payload is signed directly.
+        /// </summary>
         public String                HashValue             { get; internal set; } = "?";
 
-        /// <summary>The signature bytes, for the algorithms that sign the payload directly.</summary>
+        /// <summary>
+        /// The signature bytes, for the algorithms that sign the payload directly.
+        /// </summary>
         public Byte[]?               SignatureBytes        { get; internal set; }
 
-        /// <summary>The r and s of an ECDSA signature.</summary>
+        /// <summary>
+        /// The r and s of an ECDSA signature.
+        /// </summary>
         public SignatureRS?          SignatureRS           { get; internal set; }
 
-        /// <summary>The public key this document was checked against.</summary>
+        /// <summary>
+        /// The public key this document was checked against.
+        /// </summary>
         public String?               PublicKey             { get; internal set; }
 
-        /// <summary>How the public key was encoded.</summary>
+        /// <summary>
+        /// How the public key was encoded.
+        /// </summary>
         public String?               PublicKeyEncoding     { get; internal set; }
 
-        /// <summary>The x coordinate of the public key, once it was decoded.</summary>
+        /// <summary>
+        /// The x coordinate of the public key, once it was decoded.
+        /// </summary>
         public String?               PublicKeyX            { get; internal set; }
 
-        /// <summary>The y coordinate of the public key, once it was decoded.</summary>
+        /// <summary>
+        /// The y coordinate of the public key, once it was decoded.
+        /// </summary>
         public String?               PublicKeyY            { get; internal set; }
 
-        /// <summary>What the verification concluded.</summary>
+        /// <summary>
+        /// What the verification concluded.
+        /// </summary>
         public VerificationResult    ValidationStatus      { get; internal set; } = VerificationResult.Unvalidated;
 
-        /// <summary>Everything that made the verification of this document fail.</summary>
+        /// <summary>
+        /// Everything that made the verification of this document fail.
+        /// </summary>
         public List<Error>           Errors                { get; }               = [];
 
         #endregion

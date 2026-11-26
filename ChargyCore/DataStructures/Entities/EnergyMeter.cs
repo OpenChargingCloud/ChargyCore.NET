@@ -65,46 +65,74 @@ namespace cloud.charging.open.chargy
 
         #region Properties
 
-        /// <summary>The identification of the energy meter.</summary>
+        /// <summary>
+        /// The identification of the energy meter.
+        /// </summary>
         public String                    Id                   { get; }          = Id;
 
-        /// <summary>An optional JSON-LD context.</summary>
+        /// <summary>
+        /// An optional JSON-LD context.
+        /// </summary>
         public IReadOnlyList<String>     JSONLDContext        { get; }          = Context?.   ToArray() ?? [];
 
-        /// <summary>An optional multi-language description.</summary>
+        /// <summary>
+        /// An optional multi-language description.
+        /// </summary>
         public I18NString?               Description          { get; }          = Description;
 
-        /// <summary>An optional manufacturer.</summary>
+        /// <summary>
+        /// An optional manufacturer.
+        /// </summary>
         public Manufacturer?             Manufacturer         { get; }          = Manufacturer;
 
-        /// <summary>An optional device model.</summary>
+        /// <summary>
+        /// An optional device model.
+        /// </summary>
         public DeviceModel?              Model                { get; }          = Model;
 
-        /// <summary>An optional firmware.</summary>
+        /// <summary>
+        /// An optional firmware.
+        /// </summary>
         public Firmware?                 Firmware             { get; }          = Firmware;
 
-        /// <summary>An optional hardware revision.</summary>
+        /// <summary>
+        /// An optional hardware revision.
+        /// </summary>
         public Hardware?                 Hardware             { get; }          = Hardware;
 
-        /// <summary>Optional conformity and calibration certificates.</summary>
+        /// <summary>
+        /// Optional conformity and calibration certificates.
+        /// </summary>
         public LegalCompliance?          LegalCompliance      { get; }          = LegalCompliance;
 
-        /// <summary>Optional information about how this meter signs.</summary>
+        /// <summary>
+        /// Optional information about how this meter signs.
+        /// </summary>
         public SignatureInfos?           SignatureInfos       { get; }          = SignatureInfos;
 
-        /// <summary>An optional signature format identifier.</summary>
+        /// <summary>
+        /// An optional signature format identifier.
+        /// </summary>
         public String?                   SignatureFormat      { get; }          = SignatureFormat;
 
-        /// <summary>Optional public keys of the energy meter.</summary>
+        /// <summary>
+        /// Optional public keys of the energy meter.
+        /// </summary>
         public IReadOnlyList<PublicKey>  PublicKeys           { get; }          = PublicKeys?.ToArray() ?? [];
 
-        /// <summary>An optional identification of the charging pool.</summary>
+        /// <summary>
+        /// An optional identification of the charging pool.
+        /// </summary>
         public String?                   ChargingPoolId       { get; internal set; } = ChargingPoolId;
 
-        /// <summary>An optional identification of the charging station.</summary>
+        /// <summary>
+        /// An optional identification of the charging station.
+        /// </summary>
         public String?                   ChargingStationId    { get; internal set; } = ChargingStationId;
 
-        /// <summary>An optional identification of the EVSE.</summary>
+        /// <summary>
+        /// An optional identification of the EVSE.
+        /// </summary>
         public String?                   EVSEId               { get; internal set; } = EVSEId;
 
         /// <summary>

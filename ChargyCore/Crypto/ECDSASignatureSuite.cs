@@ -53,24 +53,36 @@ namespace cloud.charging.open.chargy.Crypto
 
         #region Properties
 
-        /// <summary>The name of the algorithm.</summary>
+        /// <summary>
+        /// The name of the algorithm.
+        /// </summary>
         public String             Algorithm            { get; } = Algorithm;
 
-        /// <summary>The SEC name of the curve.</summary>
+        /// <summary>
+        /// The SEC name of the curve.
+        /// </summary>
         public String             CurveName            { get; } = CurveName;
 
-        /// <summary>The hash the message is reduced with.</summary>
+        /// <summary>
+        /// The hash the message is reduced with.
+        /// </summary>
         public String             HashName             { get; } = HashName;
 
-        /// <summary>ECDSA signatures are DER encoded unless a caller asks for the compact layout.</summary>
+        /// <summary>
+        /// ECDSA signatures are DER encoded unless a caller asks for the compact layout.
+        /// </summary>
         public SignatureEncoding  SignatureEncoding
             => SignatureEncoding.DER;
 
-        /// <summary>The length of one signature scalar in bytes.</summary>
+        /// <summary>
+        /// The length of one signature scalar in bytes.
+        /// </summary>
         public Int32              ScalarLength
             => (domain.N.BitLength + 7) / 8;
 
-        /// <summary>The length of one point coordinate in bytes.</summary>
+        /// <summary>
+        /// The length of one point coordinate in bytes.
+        /// </summary>
         public Int32              CoordinateLength
             => (curve.Curve.FieldSize + 7) / 8;
 

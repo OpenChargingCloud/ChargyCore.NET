@@ -57,7 +57,9 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
 
         #region Data
 
-        /// <summary>The JSON-LD contexts of the newer chargeIT container format.</summary>
+        /// <summary>
+        /// The JSON-LD contexts of the newer chargeIT container format.
+        /// </summary>
         public static readonly IReadOnlySet<String> ContainerContexts = new HashSet<String>(StringComparer.Ordinal) {
             "https://www.lichtblick.de/contexts/charging-station-json-v0",
             "https://www.lichtblick.de/contexts/charging-station-json-v1",
@@ -75,7 +77,9 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
 
         #region Properties
 
-        /// <summary>The name of the data format.</summary>
+        /// <summary>
+        /// The name of the data format.
+        /// </summary>
         public String Name
             => "chargeIT mobility";
 
@@ -667,7 +671,9 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
 
             => SignedMeterValues.All(value => Text(value as JObject, "@context") == Context);
 
-        /// <summary>The address a container describes.</summary>
+        /// <summary>
+        /// The address a container describes.
+        /// </summary>
         private static Address? AddressOf(JObject?  JSON,
                                           String    DefaultCountry)
 
@@ -680,7 +686,9 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
                      )
                    : null;
 
-        /// <summary>The geographical location a container describes.</summary>
+        /// <summary>
+        /// The geographical location a container describes.
+        /// </summary>
         private static GeoCoordinate? GeoLocationOf(JObject? JSON)
         {
 
@@ -699,7 +707,9 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
 
         }
 
-        /// <summary>The charging tariffs a container declares, which are not validated yet.</summary>
+        /// <summary>
+        /// The charging tariffs a container declares, which are not validated yet.
+        /// </summary>
         private static IEnumerable<ChargingTariff>? ParseChargingTariffs(JArray? JSON)
         {
 
@@ -716,7 +726,9 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
 
         }
 
-        /// <summary>A string property, or null when it is absent or not a string.</summary>
+        /// <summary>
+        /// A string property, or null when it is absent or not a string.
+        /// </summary>
         private static String? Text(JObject?  JSON,
                                     String    Key)
 
@@ -724,7 +736,9 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
                    ? JSON[Key]!.Value<String>()
                    : null;
 
-        /// <summary>A numeric property, or null when it is absent or not a number.</summary>
+        /// <summary>
+        /// A numeric property, or null when it is absent or not a number.
+        /// </summary>
         private static Decimal? Number(JObject?  JSON,
                                        String    Key)
 

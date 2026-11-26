@@ -33,47 +33,6 @@ namespace cloud.charging.open.chargy.LiveLink
 {
 
     /// <summary>
-    /// Why a live session document, or an update of one, was not accepted.
-    /// </summary>
-    /// <param name="Message">What is wrong with it.</param>
-    public class LiveSessionException(String Message) : Exception(Message);
-
-
-    /// <summary>
-    /// A live session document as it was read and checked: the original JSON,
-    /// who it is about, its signed readings so far, and the reference the next
-    /// update has to name.
-    /// </summary>
-    /// <param name="JSON">The document, as it was read.</param>
-    /// <param name="Id">Its "@id".</param>
-    /// <param name="EVSEId">The EVSE it is about.</param>
-    /// <param name="MeterSerialNumber">The meter of that EVSE.</param>
-    /// <param name="Readings">The original OCMF documents received so far, cumulative.</param>
-    /// <param name="Reference">The SHA-256 of the canonical document, lowercase hexadecimal: what its successor names in "updates".</param>
-    public sealed record LiveSessionDocument(JObject                JSON,
-                                             String                 Id,
-                                             String                 EVSEId,
-                                             String                 MeterSerialNumber,
-                                             IReadOnlyList<String>  Readings,
-                                             String                 Reference);
-
-
-    /// <summary>
-    /// The operator, station and EVSE of a live session, and the document keys
-    /// of that operator — as a roaming network vouches for them, not as the
-    /// document lists them.
-    /// </summary>
-    /// <param name="EVSEId">The EVSE.</param>
-    /// <param name="ChargingStationId">Its charging station.</param>
-    /// <param name="OperatorId">The charging station operator.</param>
-    /// <param name="Keys">The operator's document keys.</param>
-    public sealed record LiveCPOAuthority(String                            EVSEId,
-                                          String                            ChargingStationId,
-                                          String                            OperatorId,
-                                          IReadOnlyList<DocumentPublicKey>  Keys);
-
-
-    /// <summary>
     /// Check that a live session document is the next one of the session it
     /// continues: signed over its whole self, following exactly the document it
     /// names as its predecessor, about the same session, EVSE, meter and
@@ -91,16 +50,24 @@ namespace cloud.charging.open.chargy.LiveLink
 
         #region Data
 
-        /// <summary>The JSON-LD context of a live session document.</summary>
+        /// <summary>
+        /// The JSON-LD context of a live session document.
+        /// </summary>
         public const  String  JSONLDContext            = "https://open.charging.cloud/contexts/chargeTransparency/live/link/1.0";
 
-        /// <summary>The longest document read, in characters.</summary>
+        /// <summary>
+        /// The longest document read, in characters.
+        /// </summary>
         public const  Int32   MaxDocumentLength        = 4 * 1024 * 1024;
 
-        /// <summary>The most readings a document may hold.</summary>
+        /// <summary>
+        /// The most readings a document may hold.
+        /// </summary>
         public const  Int32   MaxReadings              = 2000;
 
-        /// <summary>The key usage of a key that signs charge transparency documents.</summary>
+        /// <summary>
+        /// The key usage of a key that signs charge transparency documents.
+        /// </summary>
         public const  String  SignCTRs                 = "signCTRs";
 
         private static readonly String[] referencePipeline   = [ "SHA-256", "hex" ];

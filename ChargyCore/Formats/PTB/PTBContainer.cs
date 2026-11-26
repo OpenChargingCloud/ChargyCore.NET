@@ -33,50 +33,6 @@ namespace cloud.charging.open.chargy.Formats.PTB
 {
 
     /// <summary>
-    /// One thing wrong with a PTB container, and where it is.
-    /// </summary>
-    /// <param name="Path">Where the problem is, as a JSON path.</param>
-    /// <param name="Message">What is wrong with it.</param>
-    public class PTBValidationIssue(String  Path,
-                                    String  Message)
-    {
-
-        /// <summary>Where the problem is, as a JSON path.</summary>
-        public String  Path       { get; } = Path;
-
-        /// <summary>What is wrong with it.</summary>
-        public String  Message    { get; } = Message;
-
-        /// <summary>Return a text representation of this issue.</summary>
-        public override String ToString()
-            => $"{Path} {Message}";
-
-    }
-
-
-    /// <summary>
-    /// A PTB container was rejected, with everything found wrong.
-    /// </summary>
-    /// <param name="Message">A summary of the rejection.</param>
-    /// <param name="Issues">Everything found wrong.</param>
-    /// <param name="Certainty">How sure we are that this was meant to be a PTB container.</param>
-    public class PTBValidationResult(I18NString                     Message,
-                                     IEnumerable<PTBValidationIssue>  Issues,
-                                     Double                         Certainty = 1)
-
-        : SessionCryptoResult(SessionVerificationResult.InvalidSessionFormat,
-                              Message,
-                              Certainty: Certainty)
-
-    {
-
-        /// <summary>Everything found wrong.</summary>
-        public IReadOnlyList<PTBValidationIssue> Issues { get; } = Issues.ToArray();
-
-    }
-
-
-    /// <summary>
     /// The PTB container format.
     ///
     /// A small envelope around two OCMF documents — the one that opened a charging
@@ -106,7 +62,9 @@ namespace cloud.charging.open.chargy.Formats.PTB
 
         #region Properties
 
-        /// <summary>The name of the data format.</summary>
+        /// <summary>
+        /// The name of the data format.
+        /// </summary>
         public String Name
             => "PTB";
 
@@ -335,7 +293,9 @@ namespace cloud.charging.open.chargy.Formats.PTB
 
         #region (private, static) JSON helpers
 
-        /// <summary>A string property, or null when it is absent or not a string.</summary>
+        /// <summary>
+        /// A string property, or null when it is absent or not a string.
+        /// </summary>
         private static String? Text(JObject?  JSON,
                                     String    Key)
 
@@ -343,7 +303,9 @@ namespace cloud.charging.open.chargy.Formats.PTB
                    ? JSON[Key]!.Value<String>()
                    : null;
 
-        /// <summary>A numeric property, or null when it is absent or not a number.</summary>
+        /// <summary>
+        /// A numeric property, or null when it is absent or not a number.
+        /// </summary>
         private static Decimal? Number(JObject?  JSON,
                                        String    Key)
 

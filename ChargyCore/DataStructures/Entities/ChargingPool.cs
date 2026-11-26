@@ -51,31 +51,49 @@ namespace cloud.charging.open.chargy
 
         #region Properties
 
-        /// <summary>The identification of the charging pool.</summary>
+        /// <summary>
+        /// The identification of the charging pool.
+        /// </summary>
         public String                            Id                         { get; }               = Id;
 
-        /// <summary>An optional JSON-LD context.</summary>
+        /// <summary>
+        /// An optional JSON-LD context.
+        /// </summary>
         public IReadOnlyList<String>             JSONLDContext              { get; }               = Context?.         ToArray() ?? [];
 
-        /// <summary>An optional multi-language description.</summary>
+        /// <summary>
+        /// An optional multi-language description.
+        /// </summary>
         public I18NString?                       Description                { get; }               = Description;
 
-        /// <summary>An optional postal address.</summary>
+        /// <summary>
+        /// An optional postal address.
+        /// </summary>
         public Address?                          Address                    { get; }               = Address;
 
-        /// <summary>An optional geographical location.</summary>
+        /// <summary>
+        /// An optional geographical location.
+        /// </summary>
         public GeoCoordinate?                    GeoLocation                { get; }               = GeoLocation;
 
-        /// <summary>The charging stations of this charging pool.</summary>
+        /// <summary>
+        /// The charging stations of this charging pool.
+        /// </summary>
         public IReadOnlyList<ChargingStation>    ChargingStations           { get; }               = ChargingStations?.ToArray() ?? [];
 
-        /// <summary>Optional charging tariffs.</summary>
+        /// <summary>
+        /// Optional charging tariffs.
+        /// </summary>
         public IReadOnlyList<ChargingTariff>     ChargingTariffs            { get; }               = ChargingTariffs?. ToArray() ?? [];
 
-        /// <summary>Optional public keys of the charging pool.</summary>
+        /// <summary>
+        /// Optional public keys of the charging pool.
+        /// </summary>
         public IReadOnlyList<PublicKey>          PublicKeys                 { get; }               = PublicKeys?.      ToArray() ?? [];
 
-        /// <summary>An optional identification of the charging station operator.</summary>
+        /// <summary>
+        /// An optional identification of the charging station operator.
+        /// </summary>
         public String?                           ChargingStationOperatorId  { get; internal set; }
 
         /// <summary>

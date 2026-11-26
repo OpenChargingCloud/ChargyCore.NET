@@ -63,7 +63,9 @@ namespace cloud.charging.open.chargy.Formats.XMLContainer
 
         #region Properties
 
-        /// <summary>The name of the data format.</summary>
+        /// <summary>
+        /// The name of the data format.
+        /// </summary>
         public String Name
             => "XML container";
 
@@ -262,13 +264,17 @@ namespace cloud.charging.open.chargy.Formats.XMLContainer
 
         #region (private, static) XML helpers
 
-        /// <summary>Every descendant with the given local name, whatever its namespace.</summary>
+        /// <summary>
+        /// Every descendant with the given local name, whatever its namespace.
+        /// </summary>
         private static IEnumerable<XElement> ElementsByLocalName(XContainer  Parent,
                                                                  String      LocalName)
 
             => Parent.Descendants().Where(element => element.Name.LocalName == LocalName);
 
-        /// <summary>The trimmed, lower cased text of the first descendant with the given local name.</summary>
+        /// <summary>
+        /// The trimmed, lower cased text of the first descendant with the given local name.
+        /// </summary>
         private static String TextOf(XElement  Parent,
                                      String    LocalName)
 

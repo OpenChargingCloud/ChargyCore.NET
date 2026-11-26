@@ -81,22 +81,34 @@ namespace cloud.charging.open.chargy.IO
 
         #region Properties
 
-        /// <summary>The dictionary used to describe what went wrong.</summary>
+        /// <summary>
+        /// The dictionary used to describe what went wrong.
+        /// </summary>
         public I18NDictionary              I18N                      { get; } = I18N;
 
-        /// <summary>The charge transparency data formats to try.</summary>
+        /// <summary>
+        /// The charge transparency data formats to try.
+        /// </summary>
         public ChargeTransparencyFormats   Formats                   { get; } = Formats ?? ChargeTransparencyFormats.None;
 
-        /// <summary>An optional reader for PDF/A-3 attachments.</summary>
+        /// <summary>
+        /// An optional reader for PDF/A-3 attachments.
+        /// </summary>
         public IPDFAttachmentExtractor?    PDFAttachmentExtractor    { get; } = PDFAttachmentExtractor;
 
-        /// <summary>An optional reader for QR code images.</summary>
+        /// <summary>
+        /// An optional reader for QR code images.
+        /// </summary>
         public IQRCodeDecoder?             QRCodeDecoder             { get; } = QRCodeDecoder;
 
-        /// <summary>An optional resolver for URLs.</summary>
+        /// <summary>
+        /// An optional resolver for URLs.
+        /// </summary>
         public IURLResolver?               URLResolver               { get; } = URLResolver;
 
-        /// <summary>The plausibility rules to apply to a verified charging session.</summary>
+        /// <summary>
+        /// The plausibility rules to apply to a verified charging session.
+        /// </summary>
         public ValidationRules?            ValidationRules           { get; } = ValidationRules;
 
         #endregion

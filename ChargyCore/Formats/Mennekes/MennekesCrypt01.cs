@@ -52,7 +52,9 @@ namespace cloud.charging.open.chargy.Formats.Mennekes
 
         #region Data
 
-        /// <summary>How many bytes of the hash secp192r1 signs.</summary>
+        /// <summary>
+        /// How many bytes of the hash secp192r1 signs.
+        /// </summary>
         public const Int32 HashTruncation = 24;
 
         #endregion

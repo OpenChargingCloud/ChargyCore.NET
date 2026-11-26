@@ -28,22 +28,6 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 {
 
     /// <summary>
-    /// The result of scanning text for OCMF documents.
-    /// </summary>
-    /// <param name="Documents">The documents that were found.</param>
-    /// <param name="ErrorMessage">Why no documents were found, when none were.</param>
-    public readonly record struct OCMFScanResult(IReadOnlyList<OCMFDocument>  Documents,
-                                                 String?                      ErrorMessage = null)
-    {
-
-        /// <summary>Whether any documents were found.</summary>
-        public Boolean Success
-            => ErrorMessage is null && Documents.Count > 0;
-
-    }
-
-
-    /// <summary>
     /// Finds the OCMF documents in a piece of text.
     ///
     /// An OCMF document is "OCMF|{payload}|{signature}", and several of them may

@@ -63,7 +63,9 @@ namespace cloud.charging.open.chargy.Formats.OCPI
 
         #region Data
 
-        /// <summary>The JSON-LD context of the newer OCPI container.</summary>
+        /// <summary>
+        /// The JSON-LD context of the newer OCPI container.
+        /// </summary>
         public const String ContainerContext = "https://open.charging.cloud/contexts/ocpi-2.1";
 
         private readonly I18NDictionary      i18n      = I18N;
@@ -74,7 +76,9 @@ namespace cloud.charging.open.chargy.Formats.OCPI
 
         #region Properties
 
-        /// <summary>The name of the data format.</summary>
+        /// <summary>
+        /// The name of the data format.
+        /// </summary>
         public String Name
             => "OCPI";
 
@@ -291,7 +295,9 @@ namespace cloud.charging.open.chargy.Formats.OCPI
 
         #region (private, static) JSON helpers
 
-        /// <summary>A string property, or null when it is absent or not a string.</summary>
+        /// <summary>
+        /// A string property, or null when it is absent or not a string.
+        /// </summary>
         private static String? Text(JObject?  JSON,
                                     String    Key)
 
@@ -299,7 +305,9 @@ namespace cloud.charging.open.chargy.Formats.OCPI
                    ? JSON[Key]!.Value<String>()
                    : null;
 
-        /// <summary>A numeric property, or null when it is absent or not a number.</summary>
+        /// <summary>
+        /// A numeric property, or null when it is absent or not a number.
+        /// </summary>
         private static Decimal? Number(JObject?  JSON,
                                        String    Key)
 

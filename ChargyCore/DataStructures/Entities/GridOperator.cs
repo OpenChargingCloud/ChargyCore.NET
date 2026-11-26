@@ -63,34 +63,54 @@ namespace cloud.charging.open.chargy
 
         #region Properties
 
-        /// <summary>The identification of the grid operator.</summary>
+        /// <summary>
+        /// The identification of the grid operator.
+        /// </summary>
         public String                   Id               { get; } = Id;
 
-        /// <summary>An optional JSON-LD context.</summary>
+        /// <summary>
+        /// An optional JSON-LD context.
+        /// </summary>
         public IReadOnlyList<String>    JSONLDContext    { get; } = Context?.   ToArray() ?? [];
 
-        /// <summary>An optional multi-language name.</summary>
+        /// <summary>
+        /// An optional multi-language name.
+        /// </summary>
         public I18NString?              Name             { get; } = Name;
 
-        /// <summary>An optional multi-language description.</summary>
+        /// <summary>
+        /// An optional multi-language description.
+        /// </summary>
         public I18NString?              Description      { get; } = Description;
 
-        /// <summary>How to reach the grid operator.</summary>
+        /// <summary>
+        /// How to reach the grid operator.
+        /// </summary>
         public Contact?                 Contact          { get; } = Contact;
 
-        /// <summary>Where to get help.</summary>
+        /// <summary>
+        /// Where to get help.
+        /// </summary>
         public Support?                 Support          { get; } = Support;
 
-        /// <summary>Whom to ask about personal data.</summary>
+        /// <summary>
+        /// Whom to ask about personal data.
+        /// </summary>
         public PrivacyContact?          Privacy          { get; } = Privacy;
 
-        /// <summary>An optional geographical location.</summary>
+        /// <summary>
+        /// An optional geographical location.
+        /// </summary>
         public GeoCoordinate?           GeoLocation      { get; } = GeoLocation;
 
-        /// <summary>Optional URLs of images or logos.</summary>
+        /// <summary>
+        /// Optional URLs of images or logos.
+        /// </summary>
         public IReadOnlyList<String>    ImageURLs        { get; } = ImageURLs?. ToArray() ?? [];
 
-        /// <summary>Optional public keys of the grid operator.</summary>
+        /// <summary>
+        /// Optional public keys of the grid operator.
+        /// </summary>
         public IReadOnlyList<PublicKey> PublicKeys       { get; } = PublicKeys?.ToArray() ?? [];
 
         #endregion

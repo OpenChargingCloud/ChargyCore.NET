@@ -57,22 +57,34 @@ namespace cloud.charging.open.chargy
 
         #region Properties
 
-        /// <summary>The URL.</summary>
+        /// <summary>
+        /// The URL.
+        /// </summary>
         public String                 URL             { get; } = URL;
 
-        /// <summary>An optional HTTP method to use.</summary>
+        /// <summary>
+        /// An optional HTTP method to use.
+        /// </summary>
         public String?                Method          { get; } = Method;
 
-        /// <summary>An optional HTTP Accept type.</summary>
+        /// <summary>
+        /// An optional HTTP Accept type.
+        /// </summary>
         public String?                AcceptType      { get; } = AcceptType;
 
-        /// <summary>Optional actions the URL offers.</summary>
+        /// <summary>
+        /// Optional actions the URL offers.
+        /// </summary>
         public IReadOnlyList<String>  Actions         { get; } = Actions?.     ToArray() ?? [];
 
-        /// <summary>Optional service types the URL offers.</summary>
+        /// <summary>
+        /// Optional service types the URL offers.
+        /// </summary>
         public IReadOnlyList<String>  ServiceTypes    { get; } = ServiceTypes?.ToArray() ?? [];
 
-        /// <summary>Optional service specific data.</summary>
+        /// <summary>
+        /// Optional service specific data.
+        /// </summary>
         public JObject?               ServiceData     { get; } = ServiceData;
 
         #endregion

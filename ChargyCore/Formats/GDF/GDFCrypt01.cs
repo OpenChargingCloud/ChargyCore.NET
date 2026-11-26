@@ -52,10 +52,14 @@ namespace cloud.charging.open.chargy.Formats.GDF
 
         #region Data
 
-        /// <summary>The JSON-LD context of a GDF charging session.</summary>
+        /// <summary>
+        /// The JSON-LD context of a GDF charging session.
+        /// </summary>
         public const String SessionContext    = "https://open.charging.cloud/contexts/SessionSignatureFormats/GDFCrypt01+json";
 
-        /// <summary>The length of the block a GDF energy meter signs.</summary>
+        /// <summary>
+        /// The length of the block a GDF energy meter signs.
+        /// </summary>
         public const Int32  SignedDataLength  = 320;
 
         #endregion

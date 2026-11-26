@@ -58,10 +58,14 @@ namespace cloud.charging.open.chargy.Formats
 
         #region Properties
 
-        /// <summary>The dictionary used to describe what went wrong.</summary>
+        /// <summary>
+        /// The dictionary used to describe what went wrong.
+        /// </summary>
         public I18NDictionary   I18N               { get; } = I18N;
 
-        /// <summary>The plausibility rules to apply.</summary>
+        /// <summary>
+        /// The plausibility rules to apply.
+        /// </summary>
         public ValidationRules  ValidationRules    { get; } = ValidationRules ?? ValidationRules.Default;
 
         #endregion

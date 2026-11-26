@@ -30,88 +30,6 @@ namespace cloud.charging.open.chargy.Formats.PCDF
 {
 
     /// <summary>
-    /// A PCDF document is not shaped the way it claims to be.
-    /// </summary>
-    /// <param name="Code">A stable, language-neutral code for the reason.</param>
-    /// <param name="Message">What went wrong.</param>
-    /// <param name="Field">The field the reason is about, if any.</param>
-    public class PCDFParseException(String   Code,
-                                    String   Message,
-                                    String?  Field = null) : Exception(Message)
-    {
-
-        /// <summary>A stable, language-neutral code for the reason.</summary>
-        public String   Code     { get; } = Code;
-
-        /// <summary>The field the reason is about, if any.</summary>
-        public String?  Field    { get; } = Field;
-
-    }
-
-
-    /// <summary>
-    /// A PCDF document is shaped correctly but says something impossible.
-    /// </summary>
-    /// <param name="Errors">Everything found wrong, collected rather than reported one at a time.</param>
-    public class PCDFValidationException(IEnumerable<String> Errors)
-
-        : Exception(String.Join("; ", Errors))
-
-    {
-
-        /// <summary>Everything found wrong.</summary>
-        public IReadOnlyList<String> Errors { get; } = Errors.ToArray();
-
-    }
-
-
-    /// <summary>
-    /// The parts of a PCDF document, before anything has been made of them.
-    /// </summary>
-    /// <param name="Raw">The document, unwrapped and with everything before the prefix removed.</param>
-    /// <param name="Fields">The fourteen fields, by name.</param>
-    /// <param name="SignedPayload">Everything up to the signature — which is exactly what was signed.</param>
-    public class PCDFRawDocument(String                            Raw,
-                                 IReadOnlyDictionary<String, String>  Fields,
-                                 String                            SignedPayload)
-    {
-
-        /// <summary>The document, unwrapped and with everything before the prefix removed.</summary>
-        public String                               Raw              { get; } = Raw;
-
-        /// <summary>The fourteen fields, by name.</summary>
-        public IReadOnlyDictionary<String, String>  Fields           { get; } = Fields;
-
-        /// <summary>Everything up to the signature.</summary>
-        public String                               SignedPayload    { get; } = SignedPayload;
-
-    }
-
-
-    /// <summary>
-    /// Who authorized a PCDF charging session, and under which transaction.
-    /// </summary>
-    /// <param name="IdTag">The token the driver authorized with.</param>
-    /// <param name="IdTagType">What kind of token it is, "1" through "5".</param>
-    /// <param name="TransactionId">The identification of the transaction.</param>
-    public class PCDFSessionInfo(String  IdTag,
-                                 String  IdTagType,
-                                 String  TransactionId)
-    {
-
-        /// <summary>The token the driver authorized with.</summary>
-        public String  IdTag            { get; } = IdTag;
-
-        /// <summary>What kind of token it is.</summary>
-        public String  IdTagType        { get; } = IdTagType;
-
-        /// <summary>The identification of the transaction.</summary>
-        public String  TransactionId    { get; } = TransactionId;
-
-    }
-
-
-    /// <summary>
     /// One PCDF document — the Porsche Charging Data Format — read, checked and
     /// with its signature verified.
     ///
@@ -134,7 +52,9 @@ namespace cloud.charging.open.chargy.Formats.PCDF
 
         #region Data
 
-        /// <summary>The OBIS-like prefix every PCDF document opens with.</summary>
+        /// <summary>
+        /// The OBIS-like prefix every PCDF document opens with.
+        /// </summary>
         public const String Prefix = "128.8.0";
 
         /// <summary>
@@ -173,70 +93,114 @@ namespace cloud.charging.open.chargy.Formats.PCDF
 
         #region Properties
 
-        /// <summary>The document as it arrived, unwrapped.</summary>
+        /// <summary>
+        /// The document as it arrived, unwrapped.
+        /// </summary>
         public required String                               Raw                       { get; init; }
 
-        /// <summary>The fourteen fields, by name.</summary>
+        /// <summary>
+        /// The fourteen fields, by name.
+        /// </summary>
         public required IReadOnlyDictionary<String, String>  Fields                    { get; init; }
 
-        /// <summary>Exactly what the meter signed.</summary>
+        /// <summary>
+        /// Exactly what the meter signed.
+        /// </summary>
         public required String                               SignedPayload             { get; init; }
 
-        /// <summary>The hash of the signed payload, hexadecimal.</summary>
+        /// <summary>
+        /// The hash of the signed payload, hexadecimal.
+        /// </summary>
         public required String                               HashValue                 { get; init; }
 
-        /// <summary>When the charging session started.</summary>
+        /// <summary>
+        /// When the charging session started.
+        /// </summary>
         public required String                               StartTime                 { get; init; }
 
-        /// <summary>When it stopped.</summary>
+        /// <summary>
+        /// When it stopped.
+        /// </summary>
         public required String                               StopTime                  { get; init; }
 
-        /// <summary>How long it lasted, in seconds.</summary>
+        /// <summary>
+        /// How long it lasted, in seconds.
+        /// </summary>
         public required Int64                                DurationSeconds           { get; init; }
 
-        /// <summary>Whether the meter considered its clock to be right.</summary>
+        /// <summary>
+        /// Whether the meter considered its clock to be right.
+        /// </summary>
         public required Boolean                              TimeValid                 { get; init; }
 
-        /// <summary>Whether the meter considered the session billable.</summary>
+        /// <summary>
+        /// Whether the meter considered the session billable.
+        /// </summary>
         public required Boolean                              BillingValid              { get; init; }
 
-        /// <summary>How many charging sessions the meter has counted.</summary>
+        /// <summary>
+        /// How many charging sessions the meter has counted.
+        /// </summary>
         public required Int64                                ChargingSessionCounter    { get; init; }
 
-        /// <summary>Whether the closing reading is present.</summary>
+        /// <summary>
+        /// Whether the closing reading is present.
+        /// </summary>
         public required Boolean                              StopPresent               { get; init; }
 
-        /// <summary>The meter reading.</summary>
+        /// <summary>
+        /// The meter reading.
+        /// </summary>
         public required Decimal                              ReadingValue              { get; init; }
 
-        /// <summary>The unit of the reading.</summary>
+        /// <summary>
+        /// The unit of the reading.
+        /// </summary>
         public required String                               ReadingUnit               { get; init; }
 
-        /// <summary>Who authorized, and under which transaction.</summary>
+        /// <summary>
+        /// Who authorized, and under which transaction.
+        /// </summary>
         public required PCDFSessionInfo                      Session                   { get; init; }
 
-        /// <summary>The checksum of the meter's software.</summary>
+        /// <summary>
+        /// The checksum of the meter's software.
+        /// </summary>
         public required String                               SoftwareChecksum          { get; init; }
 
-        /// <summary>The serial number of the meter.</summary>
+        /// <summary>
+        /// The serial number of the meter.
+        /// </summary>
         public required String                               HardwareSerial            { get; init; }
 
-        /// <summary>Which kind of DC meter produced the document.</summary>
+        /// <summary>
+        /// Which kind of DC meter produced the document.
+        /// </summary>
         public required Int64                                DCMeterType               { get; init; }
 
-        /// <summary>The public key of the meter, as a bare point, hexadecimal.</summary>
+        /// <summary>
+        /// The public key of the meter, as a bare point, hexadecimal.
+        /// </summary>
         public required String                               PublicKeyHEX              { get; init; }
 
-        /// <summary>The signature, DER encoded, hexadecimal.</summary>
+        /// <summary>
+        /// The signature, DER encoded, hexadecimal.
+        /// </summary>
         public required String                               SignatureHEX              { get; init; }
 
-        /// <summary>The signature, as its two integers.</summary>
+        /// <summary>
+        /// The signature, as its two integers.
+        /// </summary>
         public required SignatureRS                          Signature                 { get; init; }
 
-        /// <summary>What checking the signature concluded.</summary>
+        /// <summary>
+        /// What checking the signature concluded.
+        /// </summary>
         public required VerificationResult                   ValidationStatus          { get; init; }
 
-        /// <summary>The hash algorithm, which is SHA-256.</summary>
+        /// <summary>
+        /// The hash algorithm, which is SHA-256.
+        /// </summary>
         public String                                        HashAlgorithm
             => "SHA256";
 
@@ -685,7 +649,9 @@ namespace cloud.charging.open.chargy.Formats.PCDF
 
         }
 
-        /// <summary>A charging duration: two digits each of hours, minutes and seconds.</summary>
+        /// <summary>
+        /// A charging duration: two digits each of hours, minutes and seconds.
+        /// </summary>
         private static Int64? ParseDuration(String        Value,
                                             List<String>  Errors)
         {
@@ -710,7 +676,9 @@ namespace cloud.charging.open.chargy.Formats.PCDF
 
         }
 
-        /// <summary>A flag, which is "0" or "1" and nothing else.</summary>
+        /// <summary>
+        /// A flag, which is "0" or "1" and nothing else.
+        /// </summary>
         private static Boolean? ParseFlag(String        Value,
                                           String        Field,
                                           List<String>  Errors)
@@ -725,7 +693,9 @@ namespace cloud.charging.open.chargy.Formats.PCDF
 
         }
 
-        /// <summary>An unsigned integer.</summary>
+        /// <summary>
+        /// An unsigned integer.
+        /// </summary>
         private static Int64? ParseInteger(String        Value,
                                            String        Field,
                                            List<String>  Errors)
@@ -769,7 +739,9 @@ namespace cloud.charging.open.chargy.Formats.PCDF
 
         }
 
-        /// <summary>Who authorized, what kind of token they used, and the transaction.</summary>
+        /// <summary>
+        /// Who authorized, what kind of token they used, and the transaction.
+        /// </summary>
         private static PCDFSessionInfo? ParseSession(String        Value,
                                                      List<String>  Errors)
         {

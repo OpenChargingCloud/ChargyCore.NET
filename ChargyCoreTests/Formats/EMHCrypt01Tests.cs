@@ -304,7 +304,9 @@ namespace cloud.charging.open.chargy.tests.Formats
         private sealed class TestableEMHCrypt01(I18NDictionary I18N) : EMHCrypt01(I18N)
         {
 
-            /// <summary>Record why a verification step failed.</summary>
+            /// <summary>
+            /// Record why a verification step failed.
+            /// </summary>
             public void Record(CryptoResult  CryptoResult,
                                String        ReasonKey,
                                Object?       Detail = null)

@@ -28,21 +28,6 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 {
 
     /// <summary>
-    /// Why a tariff text could not be read as a Bonn tariff.
-    /// </summary>
-    /// <param name="TariffText">The tariff text that could not be read.</param>
-    /// <param name="Message">What is wrong with it.</param>
-    public class OCMFBonnTariffParseException(String  TariffText,
-                                              String  Message) : Exception(Message)
-    {
-
-        /// <summary>The tariff text that could not be read.</summary>
-        public String TariffText { get; } = TariffText;
-
-    }
-
-
-    /// <summary>
     /// The tariff text extension agreed at the Bonner Eichrechtstage.
     ///
     /// OCMF signs a tariff as free text in "TT", which leaves an EV driver with a
@@ -70,31 +55,49 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
         #region Properties
 
-        /// <summary>The tariff text this was read from.</summary>
+        /// <summary>
+        /// The tariff text this was read from.
+        /// </summary>
         public String    Raw                               { get; private init; } = "";
 
-        /// <summary>The profile: "001", "002" or "003".</summary>
+        /// <summary>
+        /// The profile: "001", "002" or "003".
+        /// </summary>
         public String    Code                              { get; private init; } = "";
 
-        /// <summary>The currency, which the extension fixes to "EUR".</summary>
+        /// <summary>
+        /// The currency, which the extension fixes to "EUR".
+        /// </summary>
         public String    Currency                          { get; private init; } = "EUR";
 
-        /// <summary>What is charged for starting the charging session, in cents.</summary>
+        /// <summary>
+        /// What is charged for starting the charging session, in cents.
+        /// </summary>
         public Decimal   StartFeeCents                     { get; private init; }
 
-        /// <summary>What is charged per kWh, in cents. Profiles 001 and 002.</summary>
+        /// <summary>
+        /// What is charged per kWh, in cents. Profiles 001 and 002.
+        /// </summary>
         public Decimal?  EnergyFeeCentsPerKWh              { get; private init; }
 
-        /// <summary>What is charged per minute of blocking the charging point, in cents. Profiles 001 and 002.</summary>
+        /// <summary>
+        /// What is charged per minute of blocking the charging point, in cents. Profiles 001 and 002.
+        /// </summary>
         public Decimal?  BlockingFeeCentsPerMinute         { get; private init; }
 
-        /// <summary>The minute from which the blocking fee applies. Profile 001.</summary>
+        /// <summary>
+        /// The minute from which the blocking fee applies. Profile 001.
+        /// </summary>
         public Decimal?  BlockingFeeStartMinute            { get; private init; }
 
-        /// <summary>Whether the blocking fee applies from the end of charging. Profile 002.</summary>
+        /// <summary>
+        /// Whether the blocking fee applies from the end of charging. Profile 002.
+        /// </summary>
         public Boolean   BlockingFeeStartsAfterCharging    { get; private init; }
 
-        /// <summary>What is charged per minute of charging, in cents. Profile 003.</summary>
+        /// <summary>
+        /// What is charged per minute of charging, in cents. Profile 003.
+        /// </summary>
         public Decimal?  TimeFeeCentsPerMinute             { get; private init; }
 
         #endregion
@@ -375,12 +378,16 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
         #region (private, static) Price conversions
 
-        /// <summary>Cents to euros.</summary>
+        /// <summary>
+        /// Cents to euros.
+        /// </summary>
         private static Decimal EurosFromCents(Decimal Cents)
 
             => Cents / 100;
 
-        /// <summary>Cents per minute to euros per hour.</summary>
+        /// <summary>
+        /// Cents per minute to euros per hour.
+        /// </summary>
         private static Decimal EurosPerHourFromCentsPerMinute(Decimal Cents)
 
             => Cents / 100 * 60;

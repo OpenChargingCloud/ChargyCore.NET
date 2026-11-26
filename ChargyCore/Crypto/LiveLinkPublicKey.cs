@@ -93,13 +93,19 @@ namespace cloud.charging.open.chargy.Crypto
 
         #region Properties
 
-        /// <summary>The value, as the document lists it.</summary>
+        /// <summary>
+        /// The value, as the document lists it.
+        /// </summary>
         public String                 Value        { get; }
 
-        /// <summary>How the value was encoded, innermost first.</summary>
+        /// <summary>
+        /// How the value was encoded, innermost first.
+        /// </summary>
         public IReadOnlyList<String>  Encodings    { get; }
 
-        /// <summary>The key type the document states, e.g. "ECDSA-secp256r1".</summary>
+        /// <summary>
+        /// The key type the document states, e.g. "ECDSA-secp256r1".
+        /// </summary>
         public String?                Algorithm    { get; }
 
         /// <summary>
@@ -115,13 +121,19 @@ namespace cloud.charging.open.chargy.Crypto
         /// </summary>
         public VerificationResult?    Status       { get; }
 
-        /// <summary>The i18n key of the reason the key cannot be used.</summary>
+        /// <summary>
+        /// The i18n key of the reason the key cannot be used.
+        /// </summary>
         public String?                ReasonKey    { get; }
 
-        /// <summary>A technical detail of the reason, deliberately not localized.</summary>
+        /// <summary>
+        /// A technical detail of the reason, deliberately not localized.
+        /// </summary>
         public String?                Details      { get; }
 
-        /// <summary>Whether this key can be handed to a verifier.</summary>
+        /// <summary>
+        /// Whether this key can be handed to a verifier.
+        /// </summary>
         public Boolean                IsUsable
             => KeyHEX is not null;
 

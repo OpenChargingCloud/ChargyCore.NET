@@ -49,96 +49,154 @@ namespace cloud.charging.open.chargy
 
         #region Properties
 
-        /// <summary>The identification of the charging session.</summary>
+        /// <summary>
+        /// The identification of the charging session.
+        /// </summary>
         public String                      Id                            { get; }
 
-        /// <summary>An optional JSON-LD context.</summary>
+        /// <summary>
+        /// An optional JSON-LD context.
+        /// </summary>
         public IReadOnlyList<String>       JSONLDContext                 { get; }
 
-        /// <summary>An optional start of the charging session.</summary>
+        /// <summary>
+        /// An optional start of the charging session.
+        /// </summary>
         public String?                     Begin                         { get; }
 
-        /// <summary>An optional end of the charging session.</summary>
+        /// <summary>
+        /// An optional end of the charging session.
+        /// </summary>
         public String?                     End                           { get; }
 
-        /// <summary>An optional multi-language description.</summary>
+        /// <summary>
+        /// An optional multi-language description.
+        /// </summary>
         public I18NString?                 Description                   { get; }
 
-        /// <summary>An optional identification of the charging station operator.</summary>
+        /// <summary>
+        /// An optional identification of the charging station operator.
+        /// </summary>
         public String?                     ChargingStationOperatorId     { get; internal set; }
 
-        /// <summary>An optional identification of the charging pool.</summary>
+        /// <summary>
+        /// An optional identification of the charging pool.
+        /// </summary>
         public String?                     ChargingPoolId                { get; internal set; }
 
-        /// <summary>An optional identification of the charging station.</summary>
+        /// <summary>
+        /// An optional identification of the charging station.
+        /// </summary>
         public String?                     ChargingStationId             { get; internal set; }
 
-        /// <summary>An optional identification of the EVSE.</summary>
+        /// <summary>
+        /// An optional identification of the EVSE.
+        /// </summary>
         public String?                     EVSEId                        { get; internal set; }
 
-        /// <summary>An optional identification of the connector.</summary>
+        /// <summary>
+        /// An optional identification of the connector.
+        /// </summary>
         public String?                     ConnectorId                   { get; internal set; }
 
-        /// <summary>An optional identification of the energy meter.</summary>
+        /// <summary>
+        /// An optional identification of the energy meter.
+        /// </summary>
         public String?                     EnergyMeterId                 { get; internal set; }
 
-        /// <summary>An optional internal identification of the backend that produced this record.</summary>
+        /// <summary>
+        /// An optional internal identification of the backend that produced this record.
+        /// </summary>
         public String?                     InternalSessionId             { get; }
 
-        /// <summary>An optional public key to verify this charging session with.</summary>
+        /// <summary>
+        /// An optional public key to verify this charging session with.
+        /// </summary>
         public PublicKey?                  PublicKey                     { get; internal set; }
 
-        /// <summary>An optional original representation of this charging session, as it was signed.</summary>
+        /// <summary>
+        /// An optional original representation of this charging session, as it was signed.
+        /// </summary>
         public String?                     Original                      { get; internal set; }
 
-        /// <summary>An optional signature over the entire charging session.</summary>
+        /// <summary>
+        /// An optional signature over the entire charging session.
+        /// </summary>
         public Signature?                  Signature                     { get; internal set; }
 
-        /// <summary>An optional hash over the entire charging session.</summary>
+        /// <summary>
+        /// An optional hash over the entire charging session.
+        /// </summary>
         public String?                     HashValue                     { get; internal set; }
 
-        /// <summary>The measurements of this charging session.</summary>
+        /// <summary>
+        /// The measurements of this charging session.
+        /// </summary>
         public IReadOnlyList<Measurement>  Measurements
             => measurements;
 
-        /// <summary>An optional identification of the applied tariff.</summary>
+        /// <summary>
+        /// An optional identification of the applied tariff.
+        /// </summary>
         public String?                     TariffId                      { get; set; }
 
-        /// <summary>The tariffs that applied to this charging session.</summary>
+        /// <summary>
+        /// The tariffs that applied to this charging session.
+        /// </summary>
         public IReadOnlyList<ChargingTariff>             ChargingTariffs
             => chargingTariffs;
 
-        /// <summary>The billing periods of this charging session.</summary>
+        /// <summary>
+        /// The billing periods of this charging session.
+        /// </summary>
         public IReadOnlyList<ChargingPeriod>             ChargingPeriods
             => chargingPeriods;
 
-        /// <summary>The parking periods of this charging session.</summary>
+        /// <summary>
+        /// The parking periods of this charging session.
+        /// </summary>
         public IReadOnlyList<Parking>                    Parking
             => parking;
 
-        /// <summary>The legally relevant events that happened during this charging session.</summary>
+        /// <summary>
+        /// The legally relevant events that happened during this charging session.
+        /// </summary>
         public IReadOnlyList<LegallyRelevantLogMessage>  LegallyRelevantLogMessages
             => legallyRelevantLogMessages;
 
-        /// <summary>The total costs of this charging session.</summary>
+        /// <summary>
+        /// The total costs of this charging session.
+        /// </summary>
         public ChargingCosts?              TotalCosts                    { get; set; }
 
-        /// <summary>How the charging session was authorized.</summary>
+        /// <summary>
+        /// How the charging session was authorized.
+        /// </summary>
         public Authorization?              AuthorizationStart            { get; set; }
 
-        /// <summary>How the end of the charging session was authorized.</summary>
+        /// <summary>
+        /// How the end of the charging session was authorized.
+        /// </summary>
         public Authorization?              AuthorizationStop             { get; set; }
 
-        /// <summary>The charging product this session was booked under.</summary>
+        /// <summary>
+        /// The charging product this session was booked under.
+        /// </summary>
         public ChargingProduct?            Product                       { get; set; }
 
-        /// <summary>Which parts of this charging session influence its price.</summary>
+        /// <summary>
+        /// Which parts of this charging session influence its price.
+        /// </summary>
         public ChargingProductRelevance?   ChargingProductRelevance      { get; set; }
 
-        /// <summary>Where this charging session can be looked up and verified.</summary>
+        /// <summary>
+        /// Where this charging session can be looked up and verified.
+        /// </summary>
         public TransparencyInfos?          TransparencyInfos             { get; set; }
 
-        /// <summary>The result of verifying this charging session.</summary>
+        /// <summary>
+        /// The result of verifying this charging session.
+        /// </summary>
         public SessionCryptoResult?        VerificationResult            { get; set; }
 
         #endregion
@@ -148,25 +206,39 @@ namespace cloud.charging.open.chargy
         // These are filled in once the whole charge transparency record is known.
         // None of them is serialized — see ToJSON().
 
-        /// <summary>The charge transparency record this charging session belongs to.</summary>
+        /// <summary>
+        /// The charge transparency record this charging session belongs to.
+        /// </summary>
         public ChargeTransparencyRecord?   CTR                           { get; internal set; }
 
-        /// <summary>The operator of the charging station.</summary>
+        /// <summary>
+        /// The operator of the charging station.
+        /// </summary>
         public ChargingStationOperator?    ChargingStationOperator       { get; internal set; }
 
-        /// <summary>The charging pool.</summary>
+        /// <summary>
+        /// The charging pool.
+        /// </summary>
         public ChargingPool?               ChargingPool                  { get; internal set; }
 
-        /// <summary>The charging station.</summary>
+        /// <summary>
+        /// The charging station.
+        /// </summary>
         public ChargingStation?            ChargingStation               { get; internal set; }
 
-        /// <summary>The EVSE.</summary>
+        /// <summary>
+        /// The EVSE.
+        /// </summary>
         public EVSE?                       EVSE                          { get; internal set; }
 
-        /// <summary>The connector.</summary>
+        /// <summary>
+        /// The connector.
+        /// </summary>
         public Connector?                  Connector                     { get; internal set; }
 
-        /// <summary>The energy meter.</summary>
+        /// <summary>
+        /// The energy meter.
+        /// </summary>
         public EnergyMeter?                EnergyMeter                   { get; internal set; }
 
         #endregion

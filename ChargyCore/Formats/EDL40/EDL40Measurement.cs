@@ -62,56 +62,25 @@ namespace cloud.charging.open.chargy.Formats.EDL40
 
         #region Properties
 
-        /// <summary>The identification of the meter as the SML message spells it.</summary>
+        /// <summary>
+        /// The identification of the meter as the SML message spells it.
+        /// </summary>
         public String        ServerId     { get; } = ServerId;
 
-        /// <summary>The public key of the meter, hexadecimal.</summary>
+        /// <summary>
+        /// The public key of the meter, hexadecimal.
+        /// </summary>
         public String        PublicKey    { get; } = PublicKey;
 
-        /// <summary>Which of the two SML layouts the readings came in.</summary>
+        /// <summary>
+        /// Which of the two SML layouts the readings came in.
+        /// </summary>
         public EDL40Variant  Variant      { get; } = Variant;
 
-        /// <summary>The elliptic curve the signatures live on.</summary>
+        /// <summary>
+        /// The elliptic curve the signatures live on.
+        /// </summary>
         public ECCurve       Curve        { get; } = Curve;
-
-        #endregion
-
-    }
-
-
-    /// <summary>
-    /// One reading of an EDL40 or ISA energy meter, together with the document it
-    /// was read out of.
-    ///
-    /// An ISA document carries two readings — a start and a stop — so two of these
-    /// can share one document, and they then share its verdict: the signature
-    /// covers the pair, and neither half of it can be true on its own.
-    /// </summary>
-    /// <param name="Timestamp">When the value was measured, as an ISO 8601 string.</param>
-    /// <param name="Value">The measured value, in kWh.</param>
-    /// <param name="Document">The document this reading was read out of.</param>
-    /// <param name="Signatures">The signatures over this measurement value.</param>
-    /// <param name="StatusMeter">The status word of the energy meter.</param>
-    /// <param name="PaginationId">The pagination counter of the energy meter.</param>
-    public class EDL40MeasurementValue(String                   Timestamp,
-                                       Decimal                  Value,
-                                       EDL40Document            Document,
-                                       IEnumerable<Signature>?  Signatures    = null,
-                                       String?                  StatusMeter   = null,
-                                       String?                  PaginationId  = null)
-
-        : MeasurementValue(Timestamp,
-                           Value,
-                           Signatures,
-                           StatusMeter:   StatusMeter,
-                           PaginationId:  PaginationId)
-
-    {
-
-        #region Properties
-
-        /// <summary>The document this reading was read out of.</summary>
-        public EDL40Document Document { get; } = Document;
 
         #endregion
 
