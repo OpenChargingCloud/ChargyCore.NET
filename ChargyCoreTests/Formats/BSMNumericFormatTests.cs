@@ -57,7 +57,7 @@ namespace cloud.charging.open.chargy.tests.Formats
         #region (private, static) Helpers
 
         private static JObject Input()
-            => JObject.Parse(ReadTextFixture(Fixture));
+            => ChargyLib.ParseJSON(ReadTextFixture(Fixture));
 
         private static IEnumerable<JObject> Snapshots(JObject Input)
             => ((JArray) Input["signedMeterValues"]!).Cast<JObject>();
