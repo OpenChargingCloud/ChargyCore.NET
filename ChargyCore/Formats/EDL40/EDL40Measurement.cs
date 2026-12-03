@@ -56,7 +56,10 @@ namespace cloud.charging.open.chargy.Formats.EDL40
                       Context,
                       Unit:            Unit,
                       UnitEncoded:     UnitEncoded,
-                      SignatureInfos:  SignatureInfos)
+                      SignatureInfos:  SignatureInfos,
+                      // The parser hands the readings on in kWh already; the
+                      // scale only records how the meter's watt hours became them.
+                      AlreadyScaled:   true)
 
     {
 

@@ -67,7 +67,7 @@ namespace cloud.charging.open.chargy.tests
 
                 Assert.That(totalEnergyRule,                          Is.Not.Null);
                 Assert.That((String?) totalEnergyRule?["rule"]?[0],   Is.EqualTo(">"));
-                Assert.That((String?) totalEnergyRule?["rule"]?[1],   Is.EqualTo("500"));
+                Assert.That((String?) totalEnergyRule?["rule"]?[1],   Is.EqualTo("1500"));
                 Assert.That((String?) totalEnergyRule?["rule"]?[2],   Is.EqualTo("kWh"));
                 Assert.That((String?) totalEnergyRule?["level"],      Is.EqualTo("low"));
 
@@ -89,8 +89,8 @@ namespace cloud.charging.open.chargy.tests
 
             var fixtures = Directory.GetFiles(TestDataDirectory, "*", SearchOption.AllDirectories);
 
-            Assert.That(fixtures.Length,  Is.EqualTo(265),
-                        "ChargyCore.TS ships 265 test fixtures, all of which are shared with this port.");
+            Assert.That(fixtures.Length,  Is.EqualTo(266),
+                        "ChargyCore.TS ships 266 test fixtures, all of which are shared with this port.");
 
         }
 

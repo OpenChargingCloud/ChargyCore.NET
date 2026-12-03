@@ -207,7 +207,10 @@ namespace cloud.charging.open.chargy.Formats.PCDF
                                                        Curve:      ECCurve.secp256r1,
                                                        Format:     SignatureFormat.DER,
                                                        Encoding:   DataEncoding.Hex
-                                                   )
+                                                   ),
+                                  // The reading is handed on in its unit already;
+                                  // the scale only records what the meter wrote.
+                                  AlreadyScaled:   true
                               );
 
             #endregion
