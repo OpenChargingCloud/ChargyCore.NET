@@ -1180,10 +1180,12 @@ namespace cloud.charging.open.chargy.IO
             var keyId     = PublicKeyFiles.IdFromFileName(FileName);
             var publicKey = new PublicKey(
                                 parsed.ValueHEX,
-                                new OIDInfo(parsed.Algorithm, parsed.AlgorithmOID),
+                                // Named the way ChargyCore.TS names a key file's key,
+                                // because the name travels on to the record it belongs to.
+                                PublicKeyParser.KeyFileAlgorithmOf(parsed),
                                 Context:   [ "https://open.charging.cloud/contexts/publicKey+json" ],
                                 Subject:   keyId,
-                                Type:      new OIDInfo(parsed.KeyType),
+                                Type:      PublicKeyParser.KeyFileTypeOf(parsed),
                                 Encoding:  "hex",
                                 Certainty: 0
                             );

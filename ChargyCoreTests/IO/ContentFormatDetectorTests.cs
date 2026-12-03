@@ -175,6 +175,43 @@ namespace cloud.charging.open.chargy.tests.IO
 
         #endregion
 
+        #region ECCPublicKeyFiles_AreNamedAsChargyCoreTSNamesThem(Fixture, OID, Algorithm)
+
+        /// <summary>
+        /// An elliptic curve public key file given alone names its key type and
+        /// curve the way ChargyCore.TS does — "ecPublicKey" and "secp256r1",
+        /// each with its object identifier — not by the signature suite name
+        /// ("ECDSA-P256") this port uses internally.
+        /// </summary>
+        /// <param name="Fixture">A fixture path relative to "TestData".</param>
+        /// <param name="OID">The expected object identifier of the curve.</param>
+        /// <param name="Algorithm">The expected name of the curve.</param>
+        [TestCase("ChargePoint/Testdata-2020-02/0024b1000002e300_2.pem",  "1.3.132.0.32",         "secp224k1")]
+        [TestCase("OCMF/BET_TariffTextExtension/001/publicKey.pem",       "1.2.840.10045.3.1.7",  "secp256r1")]
+        public async Task ECCPublicKeyFiles_AreNamedAsChargyCoreTSNamesThem(String  Fixture,
+                                                                           String  OID,
+                                                                           String  Algorithm)
+        {
+
+            var result = await detector.DetectAndConvertContentFormat([
+                             FixtureFile(Fixture)
+                         ]);
+
+            Assert.That(result, Is.InstanceOf<PublicKeyLookup>());
+
+            var publicKey = ((PublicKeyLookup) result).PublicKeys.Single();
+
+            Assert.Multiple(() => {
+                Assert.That(publicKey.Algorithm?.Name,  Is.EqualTo(Algorithm));
+                Assert.That(publicKey.Algorithm?.OID,   Is.EqualTo(OID));
+                Assert.That(publicKey.Type?.Name,       Is.EqualTo("ecPublicKey"));
+                Assert.That(publicKey.Type?.OID,        Is.EqualTo("1.2.840.10045.2.1"));
+            });
+
+        }
+
+        #endregion
+
         #region ModernPublicKeyFiles_AreRecognized(Fixture, OID, Algorithm, KeyType, KeyLength)
 
         /// <summary>
