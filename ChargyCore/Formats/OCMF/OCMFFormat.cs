@@ -323,8 +323,14 @@ namespace cloud.charging.open.chargy.Formats.OCMF
             var meterSerial  = meterSerialNumber ?? gatewaySerial;
             var paging       = Text(payload, "PG");
 
-            if (meterSerial is null || paging is null)
-                return Invalid("UnknownOrInvalidChargingSessionFormat");
+            // ChargyCore.TS checks these, and "IS" — a boolean in OCMF 1.x, a
+            // word in the SAFE 0.1 reference data — in one condition, and a
+            // payload failing it falls through to a bare InvalidSessionFormat
+            // without a message. The same answer here, so that both say the
+            // same about the same document.
+            if (meterSerial is null || paging is null ||
+                payload["IS"]?.Type is not (JTokenType.Boolean or JTokenType.String))
+                return new SessionCryptoResult(SessionVerificationResult.InvalidSessionFormat);
 
             #endregion
 
