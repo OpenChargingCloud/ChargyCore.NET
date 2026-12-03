@@ -27,7 +27,15 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
     Eichrechtstage tariff text extension, and the Porsche Charging Data Format.
   - **Signatures:** ECDSA on secp192r1, secp192k1, secp224k1, secp256k1, P-256,
     P-384, P-521, brainpoolP256r1 and brainpoolP384r1; Ed25519 and Ed448;
-    ML-DSA-44, ML-DSA-65 and ML-DSA-87, with FIPS 204 context strings.
+    ML-DSA-44, ML-DSA-65 and ML-DSA-87, with FIPS 204 context strings. OCMF
+    verifies exactly the algorithms ChargyCore.TS verifies: a document signed on
+    secp192k1, secp192r1, brainpool256r1 or brainpool384r1 is recognised and
+    reported as `UnknownSignatureFormat`, as in Chargy Web, Desktop and Mobile.
+  - **Same answers as ChargyCore.TS** where the cross-platform conformance suite
+    compares them: a public key file given alone names its algorithm as upstream
+    does (`ecPublicKey` and `secp256r1`, with their object identifiers), and an OCMF
+    payload missing `MS`/`GS`, `PG` or `IS` is `InvalidSessionFormat` without a
+    message, as upstream's parser reports it.
   - **Representations:** plain files, the chargeIT, Chargy, SAFE XML, PTB, OCPI and
     generic XML containers, tar, ZIP, tar.gz and similar archives, and PDF/A-3
     files carrying a record as an embedded file.
@@ -108,10 +116,6 @@ here as well, short of an SML file nested deeper than any meter writes one and a
 Alfen record exported as record JSON and imported again, and the verdicts that differ
 are on records upstream declines to judge at all.
 
-- OCMF on secp192k1, secp192r1, brainpool256r1 and brainpool384r1 verifies here and is
-  `UnknownSignatureFormat` upstream (`InvalidPublicKey` before 0.19.0), because the
-  JavaScript curve library does not carry those curves. A key on another curve is
-  `InvalidPublicKey` here for these algorithms.
 - A public key with explicit curve parameters is read here and refused upstream.
 - SML lists may nest at most 64 levels, because a deeper recursion ends a .NET process
   instead of raising an exception.
