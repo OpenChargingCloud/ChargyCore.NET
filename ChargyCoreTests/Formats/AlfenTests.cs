@@ -91,6 +91,42 @@ namespace cloud.charging.open.chargy.tests.Formats
         #endregion
 
 
+        #region SignedNegativeScale_ComparesTheExactDelta(Operator, Expected)
+
+        /// <summary>
+        /// The two signed mantissas lie above 2^53 and differ by exactly one, at a
+        /// decimal scale of -1: a delta of 0.1 Wh. Doubles cannot tell the two
+        /// readings apart, so a plausibility check computing with them would see
+        /// no energy at all — "= 0.1 Wh" has to match, and "&gt; 0.1 Wh" must not.
+        /// </summary>
+        [TestCase("=", SessionVerificationResult.InplausibleMeasurement)]
+        [TestCase(">", SessionVerificationResult.ValidSignature)]
+        public async Task SignedNegativeScale_ComparesTheExactDelta(String                     Operator,
+                                                                    SessionVerificationResult  Expected)
+        {
+
+            var result = await VerifyFixtures(
+                                   [ "ALFEN/signed-negative-scale.alfen" ],
+                                   TotalEnergyRule(Operator, "0.1", "Wh")
+                               );
+
+            Assert.That(result, Is.InstanceOf<ChargeTransparencyRecord>(), VerificationReport.Format(result));
+
+            var session      = ((ChargeTransparencyRecord) result).ChargingSessions[0];
+            var measurement  = session.Measurements[0];
+
+            Assert.Multiple(() => {
+                Assert.That(measurement.Scale,                                               Is.EqualTo(-1));
+                Assert.That(measurement.Values.Select(value => value.Value),                 Is.EqualTo(new[] { 9007199254740992m, 9007199254740993m }));
+                Assert.That(measurement.Values.Select(value => value.Result?.Status),        Is.All.EqualTo(VerificationResult.ValidSignature));
+                Assert.That(session.VerificationResult?.Status,                              Is.EqualTo(Expected));
+            });
+
+        }
+
+        #endregion
+
+
         #region Testdata04_SignedYetImplausible()
 
         /// <summary>
