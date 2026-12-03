@@ -34,7 +34,16 @@ namespace cloud.charging.open.chargy.Formats.OCMF
     /// sit in one file, one per line — or, in a SAFE XML container, spread across
     /// several elements. So the text is scanned character by character rather than
     /// split on separators: a payload contains braces, quotes and pipes of its
-    /// own, and only tracking the brace depth finds where it really ends.
+    /// own, and only tracking the brace depth finds where it really ends. Braces
+    /// inside JSON strings do not count: a "{" in a user-supplied identification
+    /// would otherwise end the payload early, or let a crafted string swallow the
+    /// signature that follows it.
+    ///
+    /// Payload and signature are parsed without tolerating a member name twice.
+    /// JSON parsers disagree on which of two equal names wins, and a signed
+    /// document that one verifier reads differently from another is exactly what
+    /// an attacker needs: "RV" next to the same name with its "R" written as a
+    /// Unicode escape is a duplicate, too.
     ///
     /// The scanner keeps the raw payload text of every document it finds. That is
     /// the whole point of scanning this way: the signature covers those exact
@@ -60,6 +69,8 @@ namespace cloud.charging.open.chargy.Formats.OCMF
             // 4: reading the signature
             var structure       = 0;
             var depth           = 0;
+            var inString        = false;
+            var escaped         = false;
             var documentStart   = -1;
             var blockStart      = -1;
             var rawPayload      = "";
@@ -89,6 +100,8 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                     if ((structure == 1 || structure == 3) && combined[i] == '|')
                     {
                         structure++;
+                        inString  = false;
+                        escaped   = false;
                         continue;
                     }
 
@@ -96,6 +109,32 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
                     if (structure != 2 && structure != 4)
                         continue;
+
+                    #region JSON strings, whose braces do not count
+
+                    if (inString)
+                    {
+
+                        if (escaped)
+                            escaped  = false;
+
+                        else if (combined[i] == '\\')
+                            escaped  = true;
+
+                        else if (combined[i] == '"')
+                            inString = false;
+
+                        continue;
+
+                    }
+
+                    if (combined[i] == '"')
+                    {
+                        inString = true;
+                        continue;
+                    }
+
+                    #endregion
 
                     #region The payload and the signature, tracked by brace depth
 
@@ -133,7 +172,7 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
                             try
                             {
-                                payload = ChargyLib.ParseJSON(rawPayload);
+                                payload = ChargyLib.ParseJSONWithoutDuplicateKeys(rawPayload);
                             }
                             catch (Exception)
                             {
@@ -156,7 +195,7 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
                             try
                             {
-                                signature = ChargyLib.ParseJSON(combined[blockStart..(blockEnd + 1)]);
+                                signature = ChargyLib.ParseJSONWithoutDuplicateKeys(combined[blockStart..(blockEnd + 1)]);
                             }
                             catch (Exception)
                             {

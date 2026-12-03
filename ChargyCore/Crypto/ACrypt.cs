@@ -153,6 +153,29 @@ namespace cloud.charging.open.chargy.Crypto
         #endregion
 
 
+        #region (protected) CombineSessionStatus(Current, Next)
+
+        /// <summary>
+        /// Fold the status of one more measurement into the status of a charging
+        /// session: the first failure wins.
+        ///
+        /// A session holding several measurements — energy imported and exported,
+        /// or several registers of one meter — used to take the status of the last
+        /// one, so a broken signature on the first was hidden by a good second. A
+        /// session is only as good as its worst measurement, so once one of them
+        /// failed, that failure stays the session's status.
+        /// </summary>
+        /// <param name="Current">The status so far, or null before the first measurement.</param>
+        /// <param name="Next">The status of the next measurement.</param>
+        protected static SessionVerificationResult CombineSessionStatus(SessionVerificationResult?  Current,
+                                                                        SessionVerificationResult   Next)
+
+            => Current is null || Current == SessionVerificationResult.ValidSignature
+                   ? Next
+                   : Current.Value;
+
+        #endregion
+
         #region (protected) AddVerificationError(CryptoResult, ReasonKey, Detail = null)
 
         /// <summary>

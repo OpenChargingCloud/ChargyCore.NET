@@ -118,8 +118,18 @@ namespace cloud.charging.open.chargy.Formats.ChargePoint
 
                     if (measurement.Values.Count <= 1)
                     {
-                        sessionResult = SessionVerificationResult.AtLeastTwoMeasurementsRequired;
+
+                        // A broken document signature is the stronger verdict and
+                        // must not be replaced by the merely formal complaint that
+                        // a measurement lacks its second reading.
+                        if (sessionResult == SessionVerificationResult.ValidSignature ||
+                            sessionResult == SessionVerificationResult.UnknownSessionFormat)
+                        {
+                            sessionResult = SessionVerificationResult.AtLeastTwoMeasurementsRequired;
+                        }
+
                         continue;
+
                     }
 
                     foreach (var measurementValue in measurement.Values)

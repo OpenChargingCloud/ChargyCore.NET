@@ -61,29 +61,33 @@ namespace cloud.charging.open.chargy.Formats.BSM
         public override SessionCryptoResult VerifyChargingSession(ChargingSession ChargingSession)
         {
 
-            var sessionResult = SessionVerificationResult.UnknownSessionFormat;
+            SessionVerificationResult? sessionResult = null;
 
             foreach (var measurement in ChargingSession.Measurements)
             {
 
                 if (measurement.Values.Count <= 1)
                 {
-                    sessionResult = SessionVerificationResult.AtLeastTwoMeasurementsRequired;
+                    sessionResult = CombineSessionStatus(sessionResult, SessionVerificationResult.AtLeastTwoMeasurementsRequired);
                     continue;
                 }
 
                 foreach (var measurementValue in measurement.Values)
                     VerifyMeasurement(measurementValue);
 
-                // The session is only as good as its worst snapshot.
-                sessionResult = measurement.Values.All(value => value.Result?.Status == VerificationResult.ValidSignature)
-                                    ? SessionVerificationResult.ValidSignature
-                                    : SessionVerificationResult.InvalidSignature;
+                // A measurement is only as good as its worst reading, and the
+                // session only as good as its worst measurement.
+                sessionResult = CombineSessionStatus(
+                                    sessionResult,
+                                    measurement.Values.All(value => value.Result?.Status == VerificationResult.ValidSignature)
+                                        ? SessionVerificationResult.ValidSignature
+                                        : SessionVerificationResult.InvalidSignature
+                                );
 
             }
 
             return new SessionCryptoResult(
-                       sessionResult,
+                       sessionResult ?? SessionVerificationResult.UnknownSessionFormat,
                        Certainty: 0
                    );
 

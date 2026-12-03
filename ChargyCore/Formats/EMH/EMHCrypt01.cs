@@ -82,29 +82,33 @@ namespace cloud.charging.open.chargy.Formats.EMH
         public override SessionCryptoResult VerifyChargingSession(ChargingSession ChargingSession)
         {
 
-            var sessionResult = SessionVerificationResult.UnknownSessionFormat;
+            SessionVerificationResult? sessionResult = null;
 
             foreach (var measurement in ChargingSession.Measurements)
             {
 
                 if (measurement.Values.Count <= 1)
                 {
-                    sessionResult = SessionVerificationResult.AtLeastTwoMeasurementsRequired;
+                    sessionResult = CombineSessionStatus(sessionResult, SessionVerificationResult.AtLeastTwoMeasurementsRequired);
                     continue;
                 }
 
                 foreach (var measurementValue in measurement.Values)
                     VerifyMeasurement(measurementValue);
 
-                // The session is only as good as its worst reading.
-                sessionResult = measurement.Values.All(value => value.Result?.Status == VerificationResult.ValidSignature)
-                                    ? SessionVerificationResult.ValidSignature
-                                    : SessionVerificationResult.InvalidSignature;
+                // A measurement is only as good as its worst reading, and the
+                // session only as good as its worst measurement.
+                sessionResult = CombineSessionStatus(
+                                    sessionResult,
+                                    measurement.Values.All(value => value.Result?.Status == VerificationResult.ValidSignature)
+                                        ? SessionVerificationResult.ValidSignature
+                                        : SessionVerificationResult.InvalidSignature
+                                );
 
             }
 
             return new SessionCryptoResult(
-                       sessionResult,
+                       sessionResult ?? SessionVerificationResult.UnknownSessionFormat,
                        Certainty: 1
                    );
 
@@ -139,22 +143,38 @@ namespace cloud.charging.open.chargy.Formats.EMH
 
             Span<Byte> buffer = stackalloc Byte[SignedDataLength];
 
-            result.EnergyMeterId                = ChargyLib.SetHex        (buffer, measurement.EnergyMeterId,                                    0);
-            result.Timestamp                    = ChargyLib.SetTimestamp32(buffer, MeasurementValue.Timestamp,                                   10);
-            result.InfoStatus                   = ChargyLib.SetHex        (buffer, MeasurementValue.StatusMeter ?? "",                           14, false);
-            result.SecondsIndex                 = ChargyLib.SetUInt32     (buffer, (UInt32) (MeasurementValue.SecondsIndex ?? 0),                15, true);
-            result.PaginationId                 = ChargyLib.SetHex        (buffer, MeasurementValue.PaginationId ?? "",                          19, true);
-            // The OBIS code is part of what the meter signed, so a measurement
-            // that does not name what it measured leaves these bytes empty and
-            // fails its own signature — which is the honest outcome.
-            result.OBIS                         = ChargyLib.SetHex        (buffer, ChargyLib.OBIS2Hex(measurement.OBIS ?? ""),                  23, false);
-            result.UnitEncoded                  = ChargyLib.SetInt8       (buffer, measurement.UnitEncoded ?? 0,                                 29);
-            result.Scale                        = ChargyLib.SetInt8       (buffer, measurement.Scale,                                            30);
-            result.Value                        = ChargyLib.SetUInt64     (buffer, MeasurementValue.Value,                                       31, true);
-            result.LogBookIndex                 = ChargyLib.SetHex        (buffer, MeasurementValue.LogBookIndex ?? "",                          39, false);
-            result.AuthorizationStart           = ChargyLib.SetText       (buffer, chargingSession.AuthorizationStart?.Id ?? "",                 41);
-            result.AuthorizationStartTimestamp  = ChargyLib.SetTimestamp32(buffer, chargingSession.AuthorizationStart?.Timestamp
-                                                                                       ?? MeasurementValue.Timestamp,                          169);
+            // A reading the buffer cannot hold — a fraction, a negative value or
+            // one beyond 64 bits — or a timestamp that is none was never signed by
+            // a meter, so it is an invalid measurement rather than an invalid
+            // signature.
+            try
+            {
+
+                result.EnergyMeterId                = ChargyLib.SetHex        (buffer, measurement.EnergyMeterId,                                    0);
+                result.Timestamp                    = ChargyLib.SetTimestamp32(buffer, MeasurementValue.Timestamp,                                   10);
+                result.InfoStatus                   = ChargyLib.SetHex        (buffer, MeasurementValue.StatusMeter ?? "",                           14, false);
+                result.SecondsIndex                 = ChargyLib.SetUInt32     (buffer, (UInt32) (MeasurementValue.SecondsIndex ?? 0),                15, true);
+                result.PaginationId                 = ChargyLib.SetHex        (buffer, MeasurementValue.PaginationId ?? "",                          19, true);
+                // The OBIS code is part of what the meter signed, so a measurement
+                // that does not name what it measured leaves these bytes empty and
+                // fails its own signature — which is the honest outcome.
+                result.OBIS                         = ChargyLib.SetHex        (buffer, ChargyLib.OBIS2Hex(measurement.OBIS ?? ""),                  23, false);
+                result.UnitEncoded                  = ChargyLib.SetInt8       (buffer, measurement.UnitEncoded ?? 0,                                 29);
+                result.Scale                        = ChargyLib.SetInt8       (buffer, measurement.Scale,                                            30);
+                result.Value                        = ChargyLib.SetUInt64D    (buffer, MeasurementValue.Value,                                       31, true);
+                result.LogBookIndex                 = ChargyLib.SetHex        (buffer, MeasurementValue.LogBookIndex ?? "",                          39, false);
+                result.AuthorizationStart           = ChargyLib.SetText       (buffer, chargingSession.AuthorizationStart?.Id ?? "",                 41);
+                result.AuthorizationStartTimestamp  = ChargyLib.SetTimestamp32(buffer, chargingSession.AuthorizationStart?.Timestamp
+                                                                                           ?? MeasurementValue.Timestamp,                          169);
+
+            }
+            catch (Exception exception)
+            {
+                var invalidResult = new CryptoResult(VerificationResult.InvalidMeasurement);
+                AddVerificationError(invalidResult, "Verification_UnexpectedError", exception);
+                MeasurementValue.Result = invalidResult;
+                return invalidResult;
+            }
 
             #endregion
 

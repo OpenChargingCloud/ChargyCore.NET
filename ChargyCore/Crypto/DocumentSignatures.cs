@@ -265,11 +265,14 @@ namespace cloud.charging.open.chargy.Crypto
             var encodings   = AsStringArray(entry["encodings"]);
             var signedData  = entry["signedData"] as JObject;
 
+            // Set once worked out below, and a copy: the caller's document is never changed.
+            List<String>? excludedProperties = null;
+
             // Everything the result can say about this entry, whatever happens below.
             DocumentSignatureResult Described(DocumentSignatureStatus  Status,
                                               String?                  Details = null)
 
-                => new (Index, keyId, algorithm, Status, Details);
+                => new (Index, keyId, algorithm, Status, Details, excludedProperties);
 
             if (keyId     is null || keyId.    Length == 0 ||
                 algorithm is null || algorithm.Length == 0 ||
@@ -287,7 +290,7 @@ namespace cloud.charging.open.chargy.Crypto
                 return Described(DocumentSignatureStatus.UnsupportedAlgorithm,
                                  $"Only [ {String.Join(", ", canonicalJSONEncodings)} ] signed data is understood here.");
 
-            var excludedProperties = (AsStringArray(signedData?["excludedProperties"]) ?? defaultExcludedProperties).ToList();
+            excludedProperties = [ .. AsStringArray(signedData?["excludedProperties"]) ?? defaultExcludedProperties ];
 
             // The signature can never cover itself, so a document that forgets to
             // say so is still read the only way it could have been signed.

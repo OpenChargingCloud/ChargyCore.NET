@@ -52,26 +52,30 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         /// energy was delivered. And the session is only as good as its worst
         /// reading — the first reading that is not a valid signature decides,
         /// because a session where half the evidence holds is not half-verified.
+        /// The same holds across measurements: the first one that fails decides
+        /// for the whole session, and a later good one cannot hide it.
         /// </summary>
         /// <param name="ChargingSession">A charging session.</param>
         public override SessionCryptoResult VerifyChargingSession(ChargingSession ChargingSession)
         {
 
-            var sessionResult = SessionVerificationResult.Unvalidated;
+            SessionVerificationResult? sessionResult = null;
 
             foreach (var measurement in ChargingSession.Measurements)
             {
 
                 if (measurement.Values.Count <= 1)
                 {
-                    sessionResult = SessionVerificationResult.AtLeastTwoMeasurementsRequired;
+                    sessionResult = CombineSessionStatus(sessionResult, SessionVerificationResult.AtLeastTwoMeasurementsRequired);
                     continue;
                 }
+
+                var measurementStatus = SessionVerificationResult.Unvalidated;
 
                 foreach (var measurementValue in measurement.Values)
                 {
 
-                    sessionResult = measurementValue.Result?.Status switch {
+                    measurementStatus = measurementValue.Result?.Status switch {
 
                                         VerificationResult.EnergyMeterNotFound       => SessionVerificationResult.EnergyMeterNotFound,
                                         VerificationResult.UnknownSignatureFormat    => SessionVerificationResult.UnknownSignatureFormat,
@@ -81,19 +85,21 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                                         VerificationResult.InvalidSignature          => SessionVerificationResult.InvalidSignature,
                                         VerificationResult.ValidSignature            => SessionVerificationResult.ValidSignature,
 
-                                        _                                            => sessionResult
+                                        _                                            => measurementStatus
 
                                     };
 
-                    if (sessionResult != SessionVerificationResult.ValidSignature)
+                    if (measurementStatus != SessionVerificationResult.ValidSignature)
                         break;
 
                 }
 
+                sessionResult = CombineSessionStatus(sessionResult, measurementStatus);
+
             }
 
             return new SessionCryptoResult(
-                       sessionResult,
+                       sessionResult ?? SessionVerificationResult.Unvalidated,
                        Certainty: 0.5
                    );
 
