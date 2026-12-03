@@ -101,17 +101,22 @@ namespace cloud.charging.open.chargy.tests
 
         #endregion
 
-        #region RegisteredCurvesVerifyAsCOSEKeys(CurveName, SA)
+        #region RegisteredCurvesVerifyAsCOSEKeys(CurveName, SA, Expected)
 
         /// <summary>
         /// secp256k1 and the brainpool curves are in the registry as well, so a
-        /// meter on one of them can publish its key as a COSE key.
+        /// meter on one of them can publish its key as a COSE key. The key is read
+        /// either way; an OCMF signature on a brainpool curve is nevertheless an
+        /// unknown signature format, because ChargyCore.TS does not verify those
+        /// algorithms and every Chargy has to give the same answer.
         /// </summary>
-        [TestCase("secp256k1",        "ECDSA-secp256k1-SHA256")]
-        [TestCase("brainpoolP256r1",  "ECDSA-brainpool256r1-SHA256")]
-        [TestCase("brainpoolP384r1",  "ECDSA-brainpool384r1-SHA384")]
-        public void RegisteredCurvesVerifyAsCOSEKeys(String  CurveName,
-                                                     String  SA)
+        [TestCase("secp256k1",        "ECDSA-secp256k1-SHA256",       VerificationResult.ValidSignature,          SessionVerificationResult.ValidSignature)]
+        [TestCase("brainpoolP256r1",  "ECDSA-brainpool256r1-SHA256",  VerificationResult.UnknownSignatureFormat,  SessionVerificationResult.UnknownSignatureFormat)]
+        [TestCase("brainpoolP384r1",  "ECDSA-brainpool384r1-SHA384",  VerificationResult.UnknownSignatureFormat,  SessionVerificationResult.UnknownSignatureFormat)]
+        public void RegisteredCurvesVerifyAsCOSEKeys(String                     CurveName,
+                                                     String                     SA,
+                                                     VerificationResult         Expected,
+                                                     SessionVerificationResult  ExpectedSession)
         {
 
             var keyPair   = OCMFTestSigner.NewKeyPair(CurveName);
@@ -130,10 +135,10 @@ namespace cloud.charging.open.chargy.tests
                             );
 
             Assert.Multiple(() => {
-                Assert.That(StatusesOf(record),                                     Is.All.EqualTo(VerificationResult.ValidSignature), VerificationReport.Format(record));
+                Assert.That(StatusesOf(record),                                     Is.All.EqualTo(Expected), VerificationReport.Format(record));
                 // Every reading of the session, each signed anew.
                 Assert.That(StatusesOf(record),                                     Has.Length.EqualTo(StatusesOf(MeterValues(LiveLink())).Length));
-                Assert.That(record.ChargingSessions[0].VerificationResult?.Status,  Is.EqualTo(SessionVerificationResult.ValidSignature));
+                Assert.That(record.ChargingSessions[0].VerificationResult?.Status,  Is.EqualTo(ExpectedSession));
             });
 
         }
@@ -219,16 +224,19 @@ namespace cloud.charging.open.chargy.tests
 
         #endregion
 
-        #region ASecp192r1MeterKeyStillVerifies(Encodings)
+        #region ASecp192r1MeterKeyIsReadButItsOCMFSignaturesAreNotVerified(Encodings)
 
         /// <summary>
         /// The way those curves do travel: a SubjectPublicKeyInfo, which names the
         /// curve by its object identifier, or the bare point next to an algorithm
-        /// that names the curve.
+        /// that names the curve. The key is read; the OCMF signatures it would
+        /// check are an unknown signature format all the same, because
+        /// ChargyCore.TS does not verify "ECDSA-secp192r1-SHA256" and every Chargy
+        /// has to give the same answer.
         /// </summary>
         [TestCase("SubjectPublicKeyInfo")]
         [TestCase("ECPoint")]
-        public void ASecp192r1MeterKeyStillVerifies(String Structure)
+        public void ASecp192r1MeterKeyIsReadButItsOCMFSignaturesAreNotVerified(String Structure)
         {
 
             var keyPair    = OCMFTestSigner.NewKeyPair("secp192r1");
@@ -242,10 +250,10 @@ namespace cloud.charging.open.chargy.tests
             var record     = MeterValues(SignedWith(keyPair, "ECDSA-secp192r1-SHA256", meterKey));
 
             Assert.Multiple(() => {
-                Assert.That(StatusesOf(record),                                     Is.All.EqualTo(VerificationResult.ValidSignature), VerificationReport.Format(record));
+                Assert.That(StatusesOf(record),                                     Is.All.EqualTo(VerificationResult.UnknownSignatureFormat), VerificationReport.Format(record));
                 // Every reading of the session, each signed anew.
                 Assert.That(StatusesOf(record),                                     Has.Length.EqualTo(StatusesOf(MeterValues(LiveLink())).Length));
-                Assert.That(record.ChargingSessions[0].VerificationResult?.Status,  Is.EqualTo(SessionVerificationResult.ValidSignature));
+                Assert.That(record.ChargingSessions[0].VerificationResult?.Status,  Is.EqualTo(SessionVerificationResult.UnknownSignatureFormat));
             });
 
         }

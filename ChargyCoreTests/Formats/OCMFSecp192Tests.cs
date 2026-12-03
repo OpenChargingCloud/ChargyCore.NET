@@ -27,22 +27,14 @@ namespace cloud.charging.open.chargy.tests.Formats
     /// <summary>
     /// Tests for the two secp192 curves of OCMF.
     ///
-    /// This is a deliberate difference from ChargyCore.TS, which recognises
-    /// "ECDSA-secp192k1-SHA256" and "ECDSA-secp192r1-SHA256" but cannot verify
-    /// either, because its JavaScript curve library does not carry them.
-    /// BouncyCastle does, so this port verifies them rather than declining to
-    /// look at a charging session that is perfectly checkable.
-    ///
-    /// The difference is one-directional and safe: a record that verifies in
-    /// ChargyCore.TS verifies here, and the only records treated differently are
-    /// the ones the TypeScript implementation refuses to judge at all.
-    ///
-    /// There are no secp192 OCMF fixtures to compare against, so the documents
-    /// are signed here and verified through the ordinary path — public key as
-    /// DER, signature as DER, hashed exactly as the algorithm name prescribes.
-    /// A round trip proves the wiring; it cannot prove agreement with a third
-    /// party, and if a real secp192 record ever turns up it should become a
-    /// fixture.
+    /// ChargyCore.TS recognises "ECDSA-secp192k1-SHA256" and
+    /// "ECDSA-secp192r1-SHA256" but does not verify either: its JavaScript curve
+    /// library does not carry them, and it reports UnknownSignatureFormat.
+    /// BouncyCastle could check them, and this port did so for a while. It no
+    /// longer does, because Chargy Web, Desktop and Mobile run ChargyCore.TS and
+    /// an EV driver must get the same answer from every Chargy. A genuine
+    /// signature and a forged one are therefore both UnknownSignatureFormat —
+    /// "this cannot be checked", never "this is valid".
     /// </summary>
     [TestFixture]
     public class OCMFSecp192Tests : AChargyTests
@@ -64,80 +56,34 @@ namespace cloud.charging.open.chargy.tests.Formats
         #endregion
 
 
-        #region BothSecp192Curves_AreRecognizedAndVerifiable(CurveName, SA)
+        #region BothSecp192Curves_AreRecognizedButNotVerified(CurveName, SA, Tampered)
 
         /// <summary>
-        /// Both secp192 curves now carry a curve name rather than none, and a
-        /// document signed on them verifies.
+        /// Both algorithms are known, carry no curve, and a document signed on
+        /// them is an unknown signature format whether its signature is genuine
+        /// or the payload was changed after signing.
         /// </summary>
-        [TestCase("secp192k1", "ECDSA-secp192k1-SHA256")]
-        [TestCase("secp192r1", "ECDSA-secp192r1-SHA256")]
-        public void BothSecp192Curves_AreRecognizedAndVerifiable(String  CurveName,
-                                                                 String  SA)
+        [TestCase("secp192k1", "ECDSA-secp192k1-SHA256", false)]
+        [TestCase("secp192r1", "ECDSA-secp192r1-SHA256", false)]
+        [TestCase("secp192k1", "ECDSA-secp192k1-SHA256", true)]
+        [TestCase("secp192r1", "ECDSA-secp192r1-SHA256", true)]
+        public void BothSecp192Curves_AreRecognizedButNotVerified(String   CurveName,
+                                                                  String   SA,
+                                                                  Boolean  Tampered)
         {
 
-            Assert.That(OCMFSignatureAlgorithm.TryGet(SA)?.CurveName,  Is.EqualTo(CurveName),
-                        $"'{SA}' should name a curve this port can verify.");
+            Assert.That(OCMFSignatureAlgorithm.TryGet(SA),             Is.Not.Null);
+            Assert.That(OCMFSignatureAlgorithm.TryGet(SA)!.CurveName,  Is.Null);
 
             var (publicKeyHEX, signatureHEX) = OCMFTestSigner.Sign(CurveName, payload);
 
-            var document = scanner.Scan([ $"OCMF|{payload}|{{\"SD\":\"{signatureHEX}\",\"SA\":\"{SA}\"}}" ]).Documents[0];
+            var signed   = Tampered ? payload.Replace("42.5", "43.5") : payload;
+            var document = scanner.Scan([ $"OCMF|{signed}|{{\"SD\":\"{signatureHEX}\",\"SA\":\"{SA}\"}}" ]).Documents[0];
 
-            Assert.That(validator.Validate(document, publicKeyHEX, "hex"),
-                        Is.EqualTo(VerificationResult.ValidSignature),
-                        String.Join("; ", document.Errors.Select(error => error.ToString())));
-
-        }
-
-        #endregion
-
-        #region BothSecp192Curves_RejectATamperedPayload(CurveName, SA)
-
-        /// <summary>
-        /// Changing the meter reading breaks the signature on these curves too.
-        ///
-        /// Being able to verify a curve is only worth something if it can also
-        /// refuse: a check that always says yes is worse than no check at all.
-        /// </summary>
-        [TestCase("secp192k1", "ECDSA-secp192k1-SHA256")]
-        [TestCase("secp192r1", "ECDSA-secp192r1-SHA256")]
-        public void BothSecp192Curves_RejectATamperedPayload(String  CurveName,
-                                                             String  SA)
-        {
-
-            var (publicKeyHEX, signatureHEX) = OCMFTestSigner.Sign(CurveName, payload);
-
-            var tampered = payload.Replace("42.5", "43.5");
-
-            var document = scanner.Scan([ $"OCMF|{tampered}|{{\"SD\":\"{signatureHEX}\",\"SA\":\"{SA}\"}}" ]).Documents[0];
-
-            Assert.That(validator.Validate(document, publicKeyHEX, "hex"),
-                        Is.EqualTo(VerificationResult.InvalidSignature));
-
-        }
-
-        #endregion
-
-        #region BothSecp192Curves_RejectAKeyFromTheOtherCurve()
-
-        /// <summary>
-        /// A secp192k1 key must not verify a secp192r1 signature.
-        ///
-        /// The two curves have the same field size, so their keys and signatures
-        /// are the same length and neither is rejected on shape alone — which is
-        /// exactly why this is worth asserting.
-        /// </summary>
-        [Test]
-        public void BothSecp192Curves_RejectAKeyFromTheOtherCurve()
-        {
-
-            var (_,            signatureHEX) = OCMFTestSigner.Sign("secp192r1", payload);
-            var (wrongKeyHEX,  _)            = OCMFTestSigner.Sign("secp192k1", payload);
-
-            var document = scanner.Scan([ $"OCMF|{payload}|{{\"SD\":\"{signatureHEX}\",\"SA\":\"ECDSA-secp192r1-SHA256\"}}" ]).Documents[0];
-
-            Assert.That(validator.Validate(document, wrongKeyHEX, "hex"),
-                        Is.Not.EqualTo(VerificationResult.ValidSignature));
+            Assert.Multiple(() => {
+                Assert.That(validator.Validate(document, publicKeyHEX, "hex"),  Is.EqualTo(VerificationResult.UnknownSignatureFormat));
+                Assert.That(document.Errors.Select(error => error.Code),       Does.Contain("Verification_UnknownSignatureFormat"));
+            });
 
         }
 

@@ -294,10 +294,12 @@ namespace cloud.charging.open.chargy.tests.Formats
         #region ARecognizedButUnsupportedCurve_IsNotReportedAsABadSignature()
 
         /// <summary>
-        /// Chargy recognises more OCMF algorithm names than it can verify — the
-        /// brainpool curves among them. Those have to be reported as a key
-        /// problem, because calling them an invalid signature would accuse a
-        /// charging station of something this library simply cannot check.
+        /// Chargy recognises more OCMF algorithm names than it verifies — the
+        /// brainpool curves among them, which ChargyCore.TS does not verify
+        /// either. Those are an unknown signature format, whatever the key: an
+        /// invalid signature would accuse a charging station of something
+        /// nobody checked, and an invalid key would be a verdict on a key nobody
+        /// looked at.
         /// </summary>
         [Test]
         public void ARecognizedButUnsupportedCurve_IsNotReportedAsABadSignature()
@@ -307,7 +309,7 @@ namespace cloud.charging.open.chargy.tests.Formats
 
             Assert.That(document.SignatureAlgorithm?.Name,  Is.EqualTo("ECDSA-brainpool256r1-SHA256"));
             Assert.That(validator.Validate(document, "abcdef"),
-                        Is.EqualTo(VerificationResult.InvalidPublicKey));
+                        Is.EqualTo(VerificationResult.UnknownSignatureFormat));
 
         }
 

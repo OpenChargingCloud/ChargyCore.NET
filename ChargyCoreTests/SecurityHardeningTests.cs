@@ -251,16 +251,14 @@ namespace cloud.charging.open.chargy.tests
 
         #endregion
 
-        #region OCMF_brainpool_signed_with_a_P256_key_is_an_invalid_public_key()
+        #region OCMF_brainpool_signed_with_a_P256_key_is_an_unknown_signature_format()
 
         /// <summary>
-        /// The ChargyCore.TS test of this case expects UnknownSignatureFormat,
-        /// because ChargyCore.TS cannot verify brainpool at all. This port can
-        /// (a documented deviation), so the key is looked at — and turned down,
-        /// because its SubjectPublicKeyInfo names P-256, not brainpoolP256r1.
+        /// ChargyCore.TS does not verify brainpool, and neither does this port, so
+        /// the key is never looked at: UnknownSignatureFormat, as upstream.
         /// </summary>
         [Test]
-        public void OCMF_brainpool_signed_with_a_P256_key_is_an_invalid_public_key()
+        public void OCMF_brainpool_signed_with_a_P256_key_is_an_unknown_signature_format()
         {
 
             const String payload = "{\"FV\":\"1.0\",\"GI\":\"TestVendor\",\"GS\":\"GS-BP-1\",\"GV\":\"1.0\",\"PG\":\"T1\",\"MS\":\"METER-BP-1\",\"IS\":true," +
@@ -278,7 +276,7 @@ namespace cloud.charging.open.chargy.tests
                                                     );
 
             Assert.That(result.ChargingSessions[0].Measurements[0].Values[0].Result?.Status,
-                        Is.EqualTo(VerificationResult.InvalidPublicKey));
+                        Is.EqualTo(VerificationResult.UnknownSignatureFormat));
 
         }
 

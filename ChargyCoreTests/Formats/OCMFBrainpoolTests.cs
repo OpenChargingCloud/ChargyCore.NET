@@ -31,21 +31,14 @@ namespace cloud.charging.open.chargy.tests.Formats
     /// OCMF names three algorithms on the RFC 5639 curves —
     /// "ECDSA-brainpool256r1-SHA256", "ECDSA-brainpool384r1-SHA256" and
     /// "ECDSA-brainpool384r1-SHA384" — and ChargyCore.TS recognises all three
-    /// without being able to check any of them, because its JavaScript curve
-    /// library does not carry them. BouncyCastle does. This is the same decision
-    /// as for the secp192 pair, and the same direction: a record that verifies
-    /// there verifies here, and the records treated differently are the ones the
-    /// TypeScript implementation declines to judge at all.
+    /// without checking any of them: it reports UnknownSignatureFormat. This
+    /// port answers the same, although BouncyCastle carries the curves, because
+    /// Chargy Web, Desktop and Mobile run ChargyCore.TS and an EV driver must get
+    /// the same answer from every Chargy.
     ///
-    /// The names are the trap. OCMF writes "brainpool256r1" while RFC 5639 and
-    /// the object identifier registry write "brainpoolP256r1" — one letter
-    /// apart, and a lookup that misses simply reports a charging session as
-    /// unverifiable.
-    ///
-    /// There are no brainpool OCMF fixtures in either implementation, so the
-    /// documents are signed here and verified through the ordinary path. A round
-    /// trip proves the wiring; it cannot prove agreement with a third party, and
-    /// if a real brainpool record ever turns up it should become a fixture.
+    /// The curves themselves stay known to <see cref="ECCurveVerifier"/>: live
+    /// link keys may be on them, and OCMF spells them without the "P" that
+    /// RFC 5639 writes.
     /// </summary>
     [TestFixture]
     public class OCMFBrainpoolTests : AChargyTests
@@ -54,6 +47,17 @@ namespace cloud.charging.open.chargy.tests.Formats
         #region Data
 
         private const String payload = "{\"FV\":\"1.0\",\"GI\":\"CI-Tests\",\"RD\":[{\"TM\":\"2026-08-16T10:00:00,000+0000 U\",\"RV\":42.5,\"RI\":\"1-b:1.8.0\",\"RU\":\"kWh\"}]}";
+
+        /// <summary>
+        /// The OCMF algorithms ChargyCore.TS recognises but does not verify.
+        /// </summary>
+        private static readonly String[] notVerifiedByChargyCoreTS = [
+            "ECDSA-secp192k1-SHA256",
+            "ECDSA-secp192r1-SHA256",
+            "ECDSA-brainpool256r1-SHA256",
+            "ECDSA-brainpool384r1-SHA256",
+            "ECDSA-brainpool384r1-SHA384"
+        ];
 
         private readonly OCMFDocumentScanner     scanner   = new ();
         private          OCMFSignatureValidator  validator = null!;
@@ -67,134 +71,39 @@ namespace cloud.charging.open.chargy.tests.Formats
         #endregion
 
 
-        #region EveryBrainpoolAlgorithm_IsRecognizedAndVerifiable(SA, CurveName, HashName)
+        #region EveryBrainpoolAlgorithm_IsRecognizedButNotVerified(SA, CurveName, HashName, KeyCurve)
 
         /// <summary>
-        /// All three brainpool algorithms name a curve now, and a document signed
-        /// on that curve with the digest the name prescribes verifies.
-        ///
-        /// The two 384 bit entries differ only in their digest, and one of them
-        /// pairs a 384 bit curve with SHA-256 — cryptographically the wrong
-        /// digest for the curve, but meters were built that way and their
-        /// signatures have to keep verifying.
+        /// A genuine signature, a tampered payload and a key from the NIST curve
+        /// of the same size all give the same answer: the signature format is
+        /// unknown. None of them may ever come back as a valid signature.
         /// </summary>
-        /// <param name="SA">The OCMF signature algorithm.</param>
-        /// <param name="CurveName">The curve it should name.</param>
-        /// <param name="HashName">The digest it prescribes.</param>
-        [TestCase("ECDSA-brainpool256r1-SHA256",  "brainpoolP256r1",  "SHA256")]
-        [TestCase("ECDSA-brainpool384r1-SHA256",  "brainpoolP384r1",  "SHA256")]
-        [TestCase("ECDSA-brainpool384r1-SHA384",  "brainpoolP384r1",  "SHA384")]
-        public void EveryBrainpoolAlgorithm_IsRecognizedAndVerifiable(String  SA,
-                                                                      String  CurveName,
-                                                                      String  HashName)
+        [TestCase("ECDSA-brainpool256r1-SHA256",  "brainpoolP256r1",  "SHA256",  "brainpoolP256r1", false)]
+        [TestCase("ECDSA-brainpool384r1-SHA256",  "brainpoolP384r1",  "SHA256",  "brainpoolP384r1", false)]
+        [TestCase("ECDSA-brainpool384r1-SHA384",  "brainpoolP384r1",  "SHA384",  "brainpoolP384r1", false)]
+        [TestCase("ECDSA-brainpool256r1-SHA256",  "brainpoolP256r1",  "SHA256",  "brainpoolP256r1", true)]
+        [TestCase("ECDSA-brainpool256r1-SHA256",  "brainpoolP256r1",  "SHA256",  "secp256r1",       false)]
+        public void EveryBrainpoolAlgorithm_IsRecognizedButNotVerified(String   SA,
+                                                                       String   CurveName,
+                                                                       String   HashName,
+                                                                       String   KeyCurve,
+                                                                       Boolean  Tampered)
         {
 
-            Assert.That(OCMFSignatureAlgorithm.TryGet(SA)?.CurveName,  Is.EqualTo(CurveName),
-                        $"'{SA}' should name a curve this port can verify.");
+            Assert.That(OCMFSignatureAlgorithm.TryGet(SA),             Is.Not.Null);
+            Assert.That(OCMFSignatureAlgorithm.TryGet(SA)!.CurveName,  Is.Null);
 
-            var (publicKeyHEX, signatureHEX) = OCMFTestSigner.Sign(CurveName, payload, HashName);
+            var (_,            signatureHEX) = OCMFTestSigner.Sign(CurveName, payload, HashName);
+            var (publicKeyHEX, _)            = KeyCurve == CurveName
+                                                   ? OCMFTestSigner.Sign(CurveName, payload, HashName)
+                                                   : OCMFTestSigner.Sign(KeyCurve,  payload);
 
-            var document = scanner.Scan([ $"OCMF|{payload}|{{\"SD\":\"{signatureHEX}\",\"SA\":\"{SA}\"}}" ]).Documents[0];
-
-            Assert.That(validator.Validate(document, publicKeyHEX, "hex"),
-                        Is.EqualTo(VerificationResult.ValidSignature),
-                        String.Join("; ", document.Errors.Select(error => error.ToString())));
-
-        }
-
-        #endregion
-
-        #region EveryBrainpoolAlgorithm_RejectsATamperedPayload(SA, CurveName, HashName)
-
-        /// <summary>
-        /// Changing the meter reading breaks the signature on these curves too.
-        ///
-        /// Being able to verify a curve is only worth something if it can also
-        /// refuse: a check that always says yes is worse than no check at all.
-        /// </summary>
-        /// <param name="SA">The OCMF signature algorithm.</param>
-        /// <param name="CurveName">The curve it names.</param>
-        /// <param name="HashName">The digest it prescribes.</param>
-        [TestCase("ECDSA-brainpool256r1-SHA256",  "brainpoolP256r1",  "SHA256")]
-        [TestCase("ECDSA-brainpool384r1-SHA256",  "brainpoolP384r1",  "SHA256")]
-        [TestCase("ECDSA-brainpool384r1-SHA384",  "brainpoolP384r1",  "SHA384")]
-        public void EveryBrainpoolAlgorithm_RejectsATamperedPayload(String  SA,
-                                                                    String  CurveName,
-                                                                    String  HashName)
-        {
-
-            var (publicKeyHEX, signatureHEX) = OCMFTestSigner.Sign(CurveName, payload, HashName);
-
-            var tampered = payload.Replace("42.5", "43.5");
-
-            var document = scanner.Scan([ $"OCMF|{tampered}|{{\"SD\":\"{signatureHEX}\",\"SA\":\"{SA}\"}}" ]).Documents[0];
-
-            Assert.That(validator.Validate(document, publicKeyHEX, "hex"),
-                        Is.EqualTo(VerificationResult.InvalidSignature));
-
-        }
-
-        #endregion
-
-        #region TheTwo384BitAlgorithms_DoNotAcceptEachOthersDigest()
-
-        /// <summary>
-        /// A document signed over SHA-384 does not verify while claiming SHA-256.
-        ///
-        /// Both names point at the same curve, so nothing about key or signature
-        /// length gives this away — only the digest differs, and it is the digest
-        /// that is signed. If the hash were taken from the curve rather than from
-        /// the algorithm name, this would pass and both 384 bit entries would
-        /// silently mean the same thing.
-        /// </summary>
-        [Test]
-        public void TheTwo384BitAlgorithms_DoNotAcceptEachOthersDigest()
-        {
-
-            var (publicKeyHEX, signatureHEX) = OCMFTestSigner.Sign("brainpoolP384r1", payload, "SHA384");
-
-            var document = scanner.Scan([ $"OCMF|{payload}|{{\"SD\":\"{signatureHEX}\",\"SA\":\"ECDSA-brainpool384r1-SHA256\"}}" ]).Documents[0];
-
-            Assert.That(validator.Validate(document, publicKeyHEX, "hex"),
-                        Is.EqualTo(VerificationResult.InvalidSignature));
-
-        }
-
-        #endregion
-
-        #region ABrainpoolDocument_RejectsAKeyFromTheNISTCurveOfTheSameSize()
-
-        /// <summary>
-        /// A secp256r1 key must not verify a brainpoolP256r1 signature.
-        ///
-        /// The two curves are the same size, so their keys and signatures are the
-        /// same length and neither is rejected on shape alone. The key is turned
-        /// down because its SubjectPublicKeyInfo names a different curve than the
-        /// signature algorithm does (ChargyCore.TS 0946b61), before its point is
-        /// even looked at.
-        ///
-        /// The second assertion is what makes the first one mean anything: it
-        /// says the key was rejected for naming the wrong curve, not for any
-        /// other reason a key can be invalid.
-        /// </summary>
-        [Test]
-        public void ABrainpoolDocument_RejectsAKeyFromTheNISTCurveOfTheSameSize()
-        {
-
-            var (_,           signatureHEX) = OCMFTestSigner.Sign("brainpoolP256r1", payload);
-            var (wrongKeyHEX, _)            = OCMFTestSigner.Sign("secp256r1",       payload);
-
-            var document = scanner.Scan([ $"OCMF|{payload}|{{\"SD\":\"{signatureHEX}\",\"SA\":\"ECDSA-brainpool256r1-SHA256\"}}" ]).Documents[0];
-
-            var status   = validator.Validate(document, wrongKeyHEX, "hex");
+            var signed   = Tampered ? payload.Replace("42.5", "43.5") : payload;
+            var document = scanner.Scan([ $"OCMF|{signed}|{{\"SD\":\"{signatureHEX}\",\"SA\":\"{SA}\"}}" ]).Documents[0];
 
             Assert.Multiple(() => {
-
-                Assert.That(status,                                Is.EqualTo(VerificationResult.InvalidPublicKey));
-
-                Assert.That(document.Errors.FirstOrDefault()?.Details,  Is.EqualTo("SPKI curve OID '1.2.840.10045.3.1.7' does not match signature algorithm curve OID '1.3.36.3.3.2.8.1.1.7'."),
-                            "The key has to be rejected for naming another curve.");
-
+                Assert.That(validator.Validate(document, publicKeyHEX, "hex"),  Is.EqualTo(VerificationResult.UnknownSignatureFormat));
+                Assert.That(document.Errors.Select(error => error.Code),       Does.Contain("Verification_UnknownSignatureFormat"));
             });
 
         }
@@ -231,31 +140,34 @@ namespace cloud.charging.open.chargy.tests.Formats
 
         #endregion
 
-        #region EveryECDSAAlgorithmOCMFNames_ResolvesToAVerifier()
+        #region EveryECDSAAlgorithm_IsVerifiedExactlyWhereChargyCoreTSVerifiesIt()
 
         /// <summary>
-        /// Every OCMF algorithm that hashes before signing names a curve, and
-        /// every one of those names reaches a verifier.
+        /// Every OCMF algorithm that hashes before signing either names a curve a
+        /// verifier answers to, or is one of the five ChargyCore.TS does not
+        /// verify — and those five name none.
         ///
-        /// This is the invariant the brainpool work established, and the reason
-        /// to state it as a rule rather than curve by curve: the next algorithm
-        /// added to the table gets a curve name from whoever adds it, and a name
-        /// the verifier cannot resolve would turn a checkable charging session
-        /// into an unverifiable one without any test going red.
+        /// Stated as a rule rather than curve by curve: the next algorithm added
+        /// to the table gets a curve from whoever adds it, and a name no verifier
+        /// resolves would quietly turn a checkable charging session into an
+        /// unverifiable one, while a curve on one of the five would make this
+        /// port answer differently from every other Chargy.
         /// </summary>
         [Test]
-        public void EveryECDSAAlgorithmOCMFNames_ResolvesToAVerifier()
+        public void EveryECDSAAlgorithm_IsVerifiedExactlyWhereChargyCoreTSVerifiesIt()
         {
 
             Assert.Multiple(() => {
                 foreach (var algorithm in OCMFSignatureAlgorithm.All.Where(algorithm => !algorithm.SignsMessageDirectly))
                 {
 
-                    Assert.That(algorithm.CurveName,                             Is.Not.Null,
-                                $"'{algorithm.Name}' hashes before signing and therefore has to name a curve.");
+                    if (notVerifiedByChargyCoreTS.Contains(algorithm.Name))
+                        Assert.That(algorithm.CurveName,                         Is.Null,
+                                    $"ChargyCore.TS does not verify '{algorithm.Name}', so neither may this port.");
 
-                    Assert.That(ECCurveVerifier.TryGet(algorithm.CurveName),     Is.Not.Null,
-                                $"'{algorithm.Name}' names the curve '{algorithm.CurveName}', which no verifier answers to.");
+                    else
+                        Assert.That(ECCurveVerifier.TryGet(algorithm.CurveName), Is.Not.Null,
+                                    $"'{algorithm.Name}' names the curve '{algorithm.CurveName}', which no verifier answers to.");
 
                 }
             });

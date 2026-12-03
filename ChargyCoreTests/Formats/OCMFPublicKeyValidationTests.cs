@@ -124,23 +124,22 @@ namespace cloud.charging.open.chargy.tests.Formats
 
         #endregion
 
-        #region Legacy_and_brainpool_curves_are_checked_rather_than_refused(SignatureAlgorithm)
+        #region Curves_ChargyCoreTS_does_not_verify_are_unknown_formats(SignatureAlgorithm)
 
         /// <summary>
-        /// ChargyCore.TS answers UnknownSignatureFormat for these, because it cannot
-        /// verify them. This port can (a documented deviation, PORTING_PLAN.md §8),
-        /// so it looks at the key — and a P-256 key is not one of theirs.
+        /// ChargyCore.TS answers UnknownSignatureFormat for these, whatever the
+        /// key, and so does this port (see OCMFSignatureAlgorithm).
         /// </summary>
         [TestCase("ECDSA-secp192k1-SHA256")]
         [TestCase("ECDSA-secp192r1-SHA256")]
         [TestCase("ECDSA-brainpool256r1-SHA256")]
         [TestCase("ECDSA-brainpool384r1-SHA256")]
         [TestCase("ECDSA-brainpool384r1-SHA384")]
-        public void Legacy_and_brainpool_curves_are_checked_rather_than_refused(String SignatureAlgorithm)
+        public void Curves_ChargyCoreTS_does_not_verify_are_unknown_formats(String SignatureAlgorithm)
 
             => Assert.That(FirstResult($"{{\"SA\":\"{SignatureAlgorithm}\",\"SD\":\"3006020101020101\"}}",
                                        OCMFTestSigner.PublicKeyHEX(OCMFTestSigner.NewKeyPair("secp256r1"))),
-                           Is.EqualTo(VerificationResult.InvalidPublicKey));
+                           Is.EqualTo(VerificationResult.UnknownSignatureFormat));
 
         #endregion
 

@@ -88,43 +88,35 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         /// <summary>
         /// Every signature algorithm OCMF documents have been seen to use.
         ///
-        /// A null curve means Chargy recognises the algorithm but cannot verify
-        /// it, which is reported as an unsupported curve rather than as a bad
-        /// signature — the difference between "this library cannot check this"
-        /// and "this charging session is not what it claims". Only the algorithms
-        /// that sign the message directly have a null curve now; every ECDSA entry
-        /// names a curve this port can check.
+        /// A null curve means Chargy recognises the algorithm but does not verify
+        /// it, which is reported as an unsupported curve (UnknownSignatureFormat)
+        /// rather than as a bad signature — the difference between "this cannot
+        /// be checked here" and "this charging session is not what it claims".
         ///
-        /// The two secp192 curves and the two brainpool curves are a deliberate
-        /// difference from ChargyCore.TS, which leaves all four unverifiable
-        /// because its JavaScript curve library does not carry them. BouncyCastle
-        /// does, so this port verifies them rather than declining to look. A
-        /// charging session signed on brainpoolP256r1 is checkable here and is
-        /// reported as unverifiable there; nothing that verifies in one
-        /// implementation fails in the other.
-        ///
-        /// The curve names are spelled as RFC 5639 and the object identifier
-        /// registry spell them, not as OCMF does: OCMF drops the "P" from
-        /// "brainpoolP256r1". The name here has to be the one the verifier can
-        /// resolve, and it is the one a parsed public key will report as well.
+        /// The two secp192 curves and the two brainpool curves have no curve here
+        /// on purpose. ChargyCore.TS does not verify them, and Chargy Web, Desktop
+        /// and Mobile all run ChargyCore.TS: an EV driver has to get the same
+        /// answer from this port as from those, even though BouncyCastle could
+        /// check these curves. The curve each of them would be is kept in the
+        /// comment beside it, should ChargyCore.TS ever add them.
         /// </summary>
         private static readonly OCMFSignatureAlgorithm[] known = [
 
             // The OCMF standard algorithms.
             new ("ECDSA-secp256r1-SHA256",       "secp256r1",        "SHA256",  "SHA256"),
-            new ("ECDSA-secp192k1-SHA256",       "secp192k1",        "SHA256",  "SHA256"),
-            new ("ECDSA-secp192r1-SHA256",       "secp192r1",        "SHA256",  "SHA256, 256 Bits, hex"),
+            new ("ECDSA-secp192k1-SHA256",       null,               "SHA256",  "SHA256"),                  // secp192k1
+            new ("ECDSA-secp192r1-SHA256",       null,               "SHA256",  "SHA256, 256 Bits, hex"),   // secp192r1
             new ("ECDSA-secp256k1-SHA256",       "secp256k1",        "SHA256",  "SHA256, 256 Bits, hex"),
-            new ("ECDSA-brainpool256r1-SHA256",  "brainpoolP256r1",  "SHA256",  "SHA256, 256 Bits, hex"),
+            new ("ECDSA-brainpool256r1-SHA256",  null,               "SHA256",  "SHA256, 256 Bits, hex"),   // brainpoolP256r1
 
             // Cryptographically the wrong digest for the curve — but meters were
             // built this way, so their signatures have to keep verifying.
             new ("ECDSA-secp384r1-SHA256",       "secp384r1",        "SHA256",  "SHA256, 256 Bits, hex"),
-            new ("ECDSA-brainpool384r1-SHA256",  "brainpoolP384r1",  "SHA256",  "SHA256, 256 Bits, hex"),
+            new ("ECDSA-brainpool384r1-SHA256",  null,               "SHA256",  "SHA256, 256 Bits, hex"),   // brainpoolP384r1
 
             // Not part of the OCMF standard, but in use.
             new ("ECDSA-secp384r1-SHA384",       "secp384r1",        "SHA384",  "SHA384, 384 Bits, hex"),
-            new ("ECDSA-brainpool384r1-SHA384",  "brainpoolP384r1",  "SHA384",  "SHA384, 384 Bits, hex"),
+            new ("ECDSA-brainpool384r1-SHA384",  null,               "SHA384",  "SHA384, 384 Bits, hex"),   // brainpoolP384r1
             new ("ECDSA-secp521r1-SHA512",       "secp521r1",        "SHA512",  "SHA512, 512 Bits, hex"),
 
             // These sign the payload itself, with no separate digest step.
