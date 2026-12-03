@@ -169,15 +169,13 @@ namespace cloud.charging.open.chargy.tests.Formats
         ///
         /// The two curves are the same size, so their keys and signatures are the
         /// same length and neither is rejected on shape alone. The key is turned
-        /// down because its point does not lie on the curve the algorithm named.
+        /// down because its SubjectPublicKeyInfo names a different curve than the
+        /// signature algorithm does (ChargyCore.TS 0946b61), before its point is
+        /// even looked at.
         ///
-        /// The second assertion is what makes the first one mean anything. A
-        /// curve this library cannot resolve at all is reported as
-        /// `InvalidPublicKey` too, so the verdict alone would be satisfied by
-        /// the very gap this whole fixture exists to close — it passed before
-        /// the brainpool curves were wired up. What has to be true is that the
-        /// key was rejected by the point check, and the absent technical detail
-        /// is what says so.
+        /// The second assertion is what makes the first one mean anything: it
+        /// says the key was rejected for naming the wrong curve, not for any
+        /// other reason a key can be invalid.
         /// </summary>
         [Test]
         public void ABrainpoolDocument_RejectsAKeyFromTheNISTCurveOfTheSameSize()
@@ -194,8 +192,8 @@ namespace cloud.charging.open.chargy.tests.Formats
 
                 Assert.That(status,                                Is.EqualTo(VerificationResult.InvalidPublicKey));
 
-                Assert.That(document.Errors.FirstOrDefault()?.Details,  Is.Null,
-                            "The key has to be rejected by the point check, not by a curve this port cannot resolve.");
+                Assert.That(document.Errors.FirstOrDefault()?.Details,  Is.EqualTo("SPKI curve OID '1.2.840.10045.3.1.7' does not match signature algorithm curve OID '1.3.36.3.3.2.8.1.1.7'."),
+                            "The key has to be rejected for naming another curve.");
 
             });
 

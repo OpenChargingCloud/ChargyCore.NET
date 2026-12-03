@@ -186,6 +186,16 @@ namespace cloud.charging.open.chargy.Crypto
             if (PublicKey.Length == 0)
                 return null;
 
+            // Only the two SEC1 encodings ChargyCore.TS accepts: compressed (0x02,
+            // 0x03) and uncompressed (0x04). BouncyCastle would also read the
+            // hybrid form (0x06, 0x07), which no meter writes, and which would give
+            // the same key a third spelling.
+            var isUncompressed = PublicKey.Length == 1 + 2 * CoordinateLength && PublicKey[0] == 0x04;
+            var isCompressed   = PublicKey.Length == 1 +     CoordinateLength && PublicKey[0] is 0x02 or 0x03;
+
+            if (!isUncompressed && !isCompressed)
+                return null;
+
             try
             {
 
@@ -398,25 +408,26 @@ namespace cloud.charging.open.chargy.Crypto
 
         }
 
+        /// <summary>
+        /// The two integers of a DER encoded signature, or nulls when it is not
+        /// canonical DER (see <see cref="ASN1DER"/>). BouncyCastle would read BER
+        /// as well, and with it a second spelling of the same signature.
+        /// </summary>
         private static (BigInteger?, BigInteger?) DecodeDER(ReadOnlySpan<Byte> Signature)
         {
 
             try
             {
 
-                if (Asn1Object.FromByteArray(Signature.ToArray()) is not Asn1Sequence sequence ||
-                    sequence.Count != 2)
-                {
-                    return (null, null);
-                }
+                var decoded = ASN1DER.DecodeECDSASignature(Signature);
 
                 return (
-                    ((DerInteger) sequence[0]).PositiveValue,
-                    ((DerInteger) sequence[1]).PositiveValue
+                    decoded.R,
+                    decoded.S
                 );
 
             }
-            catch
+            catch (FormatException)
             {
                 return (null, null);
             }

@@ -19,8 +19,6 @@
 
 using System.Globalization;
 
-using Org.BouncyCastle.Asn1;
-
 #endregion
 
 namespace cloud.charging.open.chargy.Crypto
@@ -287,6 +285,10 @@ namespace cloud.charging.open.chargy.Crypto
         /// and s separately, so both forms are needed. The values are returned
         /// without a sign byte and without leading zeroes, which is how every
         /// charge transparency format writes them.
+        ///
+        /// Only canonical DER is taken apart (see <see cref="ASN1DER"/>): a length
+        /// with a leading zero, an integer with a redundant sign byte or bytes after
+        /// the end would each be a second spelling of the same signature.
         /// </summary>
         /// <param name="Signature">A DER encoded ECDSA signature.</param>
         public static (String R, String S)? TryDecodeDERSignature(ReadOnlySpan<Byte> Signature)
@@ -295,25 +297,15 @@ namespace cloud.charging.open.chargy.Crypto
             try
             {
 
-                if (Asn1Object.FromByteArray(Signature.ToArray()) is not Asn1Sequence sequence ||
-                    sequence.Count != 2)
-                {
-                    return null;
-                }
-
-                var r = DerInteger.GetInstance(sequence[0]).PositiveValue;
-                var s = DerInteger.GetInstance(sequence[1]).PositiveValue;
-
-                if (r.SignValue <= 0 || s.SignValue <= 0)
-                    return null;
+                var decoded = ASN1DER.DecodeECDSASignature(Signature);
 
                 return (
-                           r.ToString(16),
-                           s.ToString(16)
+                           decoded.RHex,
+                           decoded.SHex
                        );
 
             }
-            catch (Exception)
+            catch (FormatException)
             {
                 return null;
             }

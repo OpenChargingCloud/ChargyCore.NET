@@ -20,6 +20,8 @@
 using System.Text;
 using System.Text.RegularExpressions;
 
+using Org.BouncyCastle.Asn1.X9;
+
 using org.GraphDefined.Vanaheimr.Illias;
 
 using cloud.charging.open.chargy.Crypto;
@@ -53,6 +55,12 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         #region Data
 
         private readonly I18NDictionary i18n = I18N;
+
+        /// <summary>
+        /// id-ecPublicKey (RFC 5480), the algorithm of every elliptic curve
+        /// public key — the curve itself is named in the parameters.
+        /// </summary>
+        private const String ECPublicKeyOID = "1.2.840.10045.2.1";
 
         #endregion
 
@@ -235,10 +243,12 @@ namespace cloud.charging.open.chargy.Formats.OCMF
             // this library simply does not implement.
             var curve = ECCurveVerifier.TryGet(Algorithm.CurveName);
 
+            // That is a statement about the signature format, not about the key:
+            // nothing is known to be wrong with a key that was never looked at.
             if (curve is null)
             {
-                AddError(Document, "Verification_PublicKeyDecodingFailed", $"Unsupported ECC curve '{Algorithm.Name}'!");
-                Document.ValidationStatus = VerificationResult.InvalidPublicKey;
+                AddError(Document, "Verification_UnknownSignatureFormat", $"Unsupported ECC curve '{Algorithm.Name}'!");
+                Document.ValidationStatus = VerificationResult.UnknownSignatureFormat;
                 return Document.ValidationStatus;
             }
 
@@ -261,19 +271,34 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
                 Document.PublicKeyEncoding = encoding;
 
-                // An OCMF public key is a DER encoded SubjectPublicKeyInfo holding
-                // an uncompressed point.
-                var parsed = PublicKeyParser.TryParseDER(publicKeyBytes);
+                // An OCMF public key is a canonically DER encoded SubjectPublicKeyInfo
+                // of an elliptic curve key on exactly the curve the signature
+                // algorithm names, holding an uncompressed point of exactly that
+                // curve's size. Each of these is checked on its own, because each
+                // one is a way to have a key accepted that is not the key it looks
+                // like: a key of another algorithm, a key on another curve, a
+                // compressed point whose other half is left to be guessed, or
+                // bytes appended to a valid point.
+                var spki = ASN1DER.DecodeSubjectPublicKeyInfo(publicKeyBytes);
 
-                if (parsed is null)
-                {
-                    AddError(Document, "Verification_PublicKeyDecodingFailed");
-                    Document.ValidationStatus = VerificationResult.InvalidPublicKey;
-                    return Document.ValidationStatus;
-                }
+                if (spki.AlgorithmOID != ECPublicKeyOID)
+                    throw new FormatException($"Unexpected SPKI algorithm OID '{spki.AlgorithmOID}' (expected id-ecPublicKey {ECPublicKeyOID}).");
+
+                var expectedCurveOID = ECNamedCurveTable.GetOid(curve.CurveName)?.Id;
+
+                if (expectedCurveOID is not null && (spki.ParameterOID ?? "") != expectedCurveOID)
+                    throw new FormatException($"SPKI curve OID '{spki.ParameterOID ?? ""}' does not match signature algorithm curve OID '{expectedCurveOID}'.");
+
+                var rawPoint = spki.PublicKey;
+
+                if (rawPoint.Length < 3 || rawPoint[0] != 0x04)
+                    throw new FormatException("Expected an uncompressed EC public key point (leading 0x04 byte).");
+
+                if (rawPoint.Length != 1 + 2 * curve.CoordinateLength)
+                    throw new FormatException($"Invalid EC public key coordinate length ({rawPoint.Length - 1} bytes).");
 
                 // Fails when the point does not lie on the curve the algorithm named.
-                verificationKey = curve.ParsePublicKey(Convert.ToHexStringLower(parsed.Value));
+                verificationKey = curve.ParsePublicKey(Convert.ToHexStringLower(rawPoint));
 
                 if (verificationKey is null)
                 {
@@ -282,7 +307,7 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                     return Document.ValidationStatus;
                 }
 
-                SetPublicKeyCoordinates(Document, parsed.Value, curve.CoordinateLength);
+                SetPublicKeyCoordinates(Document, rawPoint, curve.CoordinateLength);
 
             }
             catch (Exception exception)

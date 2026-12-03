@@ -125,8 +125,9 @@ namespace cloud.charging.open.chargy.tests.Formats
         ///
         /// SAFE-Testdata-04 is signed with "ECDSA-secp192k1-SHA256". ChargyCore.TS
         /// recognises that algorithm but has no curve for it, so it reports
-        /// InvalidPublicKey — not because anything is wrong with the record, but
-        /// because its JavaScript curve library does not carry secp192k1.
+        /// UnknownSignatureFormat (InvalidPublicKey before 0946b61) — not because
+        /// anything is wrong with the record, but because its JavaScript curve
+        /// library does not carry secp192k1.
         /// BouncyCastle does, so this port checks the signature and finds it good.
         ///
         /// The expectation is therefore the golden file with exactly that one
@@ -143,7 +144,7 @@ namespace cloud.charging.open.chargy.tests.Formats
             var actual    = VerificationReport.Format(result);
 
             var expected  = ReadExpectedReport("SAFE/SAFE-Testdata-04.expected.txt").
-                                Replace("InvalidPublicKey", "ValidSignature");
+                                Replace("UnknownSignatureFormat", "ValidSignature");
 
             AssertReportLines(actual, expected);
 

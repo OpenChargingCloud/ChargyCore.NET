@@ -95,6 +95,13 @@ namespace cloud.charging.open.chargy.Crypto
             try
             {
 
+                // BouncyCastle reads BER, so the bytes are first checked to be
+                // canonical DER: definite and minimal lengths, nothing after the
+                // end, a BIT STRING without unused bits and with key material.
+                // Explicit curve parameters pass this check only as well-formed
+                // DER; whether they describe a known curve is decided below.
+                ASN1DER.DecodeSubjectPublicKeyInfo(DER, AllowExplicitParameters: true);
+
                 var info      = SubjectPublicKeyInfo.GetInstance(Asn1Object.FromByteArray(DER.ToArray()));
                 var algorithm = info.Algorithm.Algorithm.Id;
                 var keyBytes  = info.PublicKey.GetBytes();
