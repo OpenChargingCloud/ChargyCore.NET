@@ -47,6 +47,26 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
     Every host it connects to, the event stream's too, is looked up with the DNS
     client it is given (or one of Hermod's own), never with the resolver of the
     operating system.
+  - **CTR-EV** (upstream `c5cd6df` to `238934d`): a charge transparency record may
+    carry the vehicle's own evidence next to the station's, under the additional
+    context `ChargeTransparencyRecord.CTREVExtensionContext`. The `EV` namespace
+    verifies it: signed EV measurement series with hash chains
+    (`EVMeasurementVerification`), clock-offset comparisons with drift, interpolation
+    and clock step detection (`EVClockAlignment`), EV confirmations bound to the
+    original OCMF, EDL40 or PCDF bytes of the station reading they confirm
+    (`EVConfirmationVerification`), scheduled meter reading requests
+    (`ScheduledReadingVerification`), Control Pilot events and the energy balance
+    between station and vehicle (`EVReconciliation`), and the merge of a station's and
+    a vehicle's record of the same session (`EVDualCTRMerge`). Every signature is
+    checked against the JCS v1 policy of `EVSignaturePolicy`: complete coverage, a
+    signature context naming the session, and a unique trusted key of the expected
+    issuer permitted for exactly this kind of receipt; keys pinned by the caller
+    (`ContentFormatDetector`'s `EVPublicKeys`) are the only ones that can prove an
+    issuer. `EVMetrologicalCBOR` encodes and decodes CTR-EV objects as metrological
+    CBOR (tag 44252) and signs, countersigns and verifies them as COSE_Sign1, byte for
+    byte as upstream does, through Styx. Energy is compared in exact joules
+    (`EnergyQuantities`, `ExactDecimal`). A verified charging session publishes its
+    `evVerificationResult` under upstream's JSON property names.
 
 - **`cloud.charging.open.chargy.qrcodes`**, a separate package that reads records from
   QR code images (PNG, JPEG, GIF, WEBP, BMP and SVG), so that consumers who never see a
@@ -85,3 +105,9 @@ the verdicts that differ are on records upstream declines to judge at all.
   OCMF reading carries its own document's pagination counter, and
   `Authorization.IdentificationStatusText` keeps the word a SAFE 0.1 record wrote in
   `IS`.
+- CTR-EV findings carry upstream's codes and severities, but their details are worded
+  here. A CTR-EV quantity with an uncertainty and more than 28 significant digits is
+  not read, because Styx keeps metrological values as `System.Decimal`; a plain one is
+  read exactly. A CTR-EV record needs an `@id` like every other record, and a record
+  merged from several files lists no `electricVehicles`, although each session keeps its
+  EV evidence and its verification.
