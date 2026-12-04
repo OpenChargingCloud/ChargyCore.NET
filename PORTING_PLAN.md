@@ -1477,6 +1477,43 @@ three now give upstream's answer:
 into one parameterised test, `ECCPublicKeyFiles_AreNamedAsChargyCoreTSNamesThem` pins
 the key file names, and the PTB demo fixtures assert the missing message.
 
+### `238934d`…`813079b` — ChargyCore 0.20.0 and 0.21.0
+
+Baseline moves to `813079b`: upstream v0.21.0. The CTR-EV support that went into
+v0.20.0 was ported from `238934d` already (see the changelog). Since then, no fixture
+or golden report has changed; fixtures, `i18n.json` and `validationRules.json` are
+byte-identical with upstream's blobs. The documentation had fallen behind in that
+CTR-EV sync and is carried byte for byte now: `AUDIT.md` (bilingual since `3c6c892`,
+`AUDIT.de.md` is new), `README.md` and `SoftwareArchitecture.md` changed, and
+`CTR_EV_JCS.md` (the CTR-EV signature profile) and upstream's CTR-EV work plan are
+new. The whole `documentation/` tree matches upstream's blobs again.
+
+The three fixes of v0.21.0 came out of the
+cross-platform conformance suite. This port already behaved the way upstream
+behaves now, so no code moves:
+
+* **`3e2ad80` — links inside a verified record are no longer enumerable.** Upstream's
+  session, measurement and reading pointed at their parents and at their verifier
+  with ordinary properties. A cycle-tolerant serializer therefore wrote the KEBA
+  record, with its 285 readings, as about 238 MB. Here the links (`ChargingSession.CTR`,
+  `Measurement.ChargingSession`, `MeasurementValue.Measurement`, `EVSE.ChargingStation`,
+  `EnergyMeter.EVSE` and `EnergyMeter.ChargingStation`) were never written by
+  `ToJSON()`. No reading keeps a link to its verifier. ✅ **pinned** by
+  `ContainerTests.KEBASerializesAsDataOnly`, the counterpart of upstream's new KEBA
+  test.
+* **`8f732fc` — an empty default XML namespace is no namespace.** Firefox reports
+  `xmlns=""` as `""`, not `null`, and upstream's separate `case ""` also handed
+  valid SAFE results to the XML container parser. `XDocument` reports `""` for an
+  empty namespace and for a missing one alike, and `ContentFormatDetector.ProcessXML`
+  takes the same branch for both. Already covered by
+  `OCMFTests.SAFETestdata02_AllNamespaceVariants`.
+* **`c2d78b6` — SVG QR codes in browsers.** The browser adapter now rasterises SVGs
+  the way the Node adapter does, at 1024 pixels or more. `QRCodeDecoder.RasterizeSVG`
+  has always done so, on a white background. Its upper bound is 8192 pixels; the
+  browser's is 4096, which a browser canvas needs and a server does not.
+
+948 tests pass, one more than before this sync.
+
 ---
 
 ## 7c. Known limitations of this port

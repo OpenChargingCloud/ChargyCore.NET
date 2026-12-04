@@ -19,6 +19,7 @@
 
 using System.Xml.Linq;
 
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 using cloud.charging.open.chargy.Formats.OCMF;
@@ -52,6 +53,61 @@ namespace cloud.charging.open.chargy.tests.Formats
                    "KEBA/KEBA_container.xml",
                    "KEBA/KEBA_container.expected.txt"
                );
+
+        #endregion
+
+        #region KEBASerializesAsDataOnly()
+
+        /// <summary>
+        /// The verified KEBA record serializes as data only, and the links between
+        /// its parts stay usable.
+        ///
+        /// ChargyCore.TS 0.21.0 made its links (session to record, measurement to
+        /// session, reading to measurement and to its verifier) non-enumerable:
+        /// as ordinary properties they made every record cyclic, and a
+        /// cycle-tolerant serializer wrote this one as about 238 MB, because each
+        /// reading carried the whole record again. Here ToJSON() never wrote these
+        /// links; this test keeps it that way.
+        /// </summary>
+        [Test]
+        public async Task KEBASerializesAsDataOnly()
+        {
+
+            var result       = await VerifyFixtures([ "KEBA/KEBA_container.xml" ]);
+
+            Assert.That(result, Is.InstanceOf<ChargeTransparencyRecord>());
+
+            var record       = (ChargeTransparencyRecord) result;
+            var session      = record.ChargingSessions[0];
+            var measurement  = session.Measurements[0];
+            var value        = measurement.Values[0];
+
+            var json         = record.ToJSON();
+            var text         = json.ToString(Formatting.None);
+
+            var parsed       = JObject.Parse(text);
+            var parsedValues = parsed["chargingSessions"]?[0]?["measurements"]?[0]?["values"] as JArray;
+
+            Assert.Multiple(() => {
+
+                // The links are there to be used...
+                Assert.That(session.CTR,                 Is.SameAs(record));
+                Assert.That(measurement.ChargingSession, Is.SameAs(session));
+                Assert.That(value.Measurement,           Is.SameAs(measurement));
+
+                // ...but they are not data.
+                Assert.That(text.Length,                 Is.LessThan(2_000_000));
+                Assert.That(json.Descendants().OfType<JProperty>().Select(property => property.Name),
+                            Has.None.AnyOf("ctr", "method", "chargingSession", "measurement"));
+
+                // Still the full data: every reading, with its verification result.
+                Assert.That(parsedValues?.Count,                       Is.EqualTo(measurement.Values.Count));
+                Assert.That(parsedValues?[0]?["result"]?["status"]?.Value<String>(),
+                            Is.EqualTo(value.Result?.Status.AsText()));
+
+            });
+
+        }
 
         #endregion
 
