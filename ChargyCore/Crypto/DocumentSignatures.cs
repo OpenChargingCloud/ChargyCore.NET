@@ -71,10 +71,19 @@ namespace cloud.charging.open.chargy.Crypto
         #region CollectDocumentPublicKeys(Document)
 
         /// <summary>
-        /// Every public key a document lists, in the order they appear: those of
-        /// the charging station operator, the one of the energy meter of the EVSE,
-        /// and those of the grid operator, which signs the power constraints it
-        /// sends rather than the document carrying them.
+        /// Every public key a document lists, in the order they appear: the
+        /// document's own "publicKeys", those of the charging station operator,
+        /// of the charging station and of the energy meter of its EVSE, those of
+        /// the grid operator, which signs the power constraints it sends rather
+        /// than the document carrying them, those of the electric vehicle, and
+        /// finally those of every entry of "electricVehicles",
+        /// "chargingStations" and "chargingStationOperators", their EVSEs and
+        /// the energy meters of those (CTR-EV, upstream c5cd6df).
+        ///
+        /// Every key remembers where it was found, its explicit "@id", its
+        /// "subject" and its "certificateRole", because a CTR-EV signature names
+        /// its key by that id, and a conflict between two keys claiming the same
+        /// id has to be reported with both places.
         ///
         /// A key that does not carry the three things needed to use it — an
         /// algorithm, an encodings pipeline and a value — is skipped rather than
@@ -86,19 +95,28 @@ namespace cloud.charging.open.chargy.Crypto
 
             var publicKeys = new List<DocumentPublicKey>();
 
-            void CollectFrom(JToken? Candidates)
+            void CollectFrom(JToken? Candidates, String Path)
             {
 
                 if (Candidates is not JArray candidates)
                     return;
 
-                foreach (var entry in candidates.OfType<JObject>())
+                var index = -1;
+
+                foreach (var candidate in candidates)
                 {
 
-                    var algorithm  = AsString     (entry["algorithm"]);
-                    var value      = AsString     (entry["value"]);
-                    var encodings  = AsStringArray(entry["encodings"]);
-                    var keyUsage   = AsStringArray(entry["keyUsage"]) ?? [];
+                    index++;
+
+                    if (candidate is not JObject entry)
+                        continue;
+
+                    var id               = AsString     (entry["@id"]);
+                    var certificateRole  = AsString     (entry["certificateRole"]);
+                    var algorithm        = AsString     (entry["algorithm"]);
+                    var value            = AsString     (entry["value"]);
+                    var encodings        = AsStringArray(entry["encodings"]);
+                    var keyUsage         = AsStringArray(entry["keyUsage"]) ?? [];
 
                     if (algorithm is null || algorithm.Length == 0 ||
                         value     is null || value.    Length == 0 ||
@@ -107,19 +125,97 @@ namespace cloud.charging.open.chargy.Crypto
                         continue;
                     }
 
-                    publicKeys.Add(new DocumentPublicKey(algorithm, encodings, value, keyUsage));
+                    publicKeys.Add(new DocumentPublicKey(algorithm, encodings, value, keyUsage) {
+                                       Source           = $"{Path}[{index}]",
+                                       Subject          = AsString(entry["subject"]),
+                                       Id               = id              is not null && id.             Length > 0 ? id              : null,
+                                       CertificateRole  = certificateRole is not null && certificateRole.Length > 0 ? certificateRole : null
+                                   });
 
                 }
 
             }
 
-            CollectFrom(Document["chargingStationOperator"]?["publicKeys"]);
-            CollectFrom(Document["chargingStation"]?["EVSE"]?["energyMeter"]?["publicKeys"]);
-            CollectFrom(Document["gridOperator"]?["publicKeys"]);
+            void CollectFromEntities(JToken? Entities, String Path)
+            {
+
+                if (Entities is not JArray entities)
+                    return;
+
+                var index = -1;
+
+                foreach (var entity in entities)
+                {
+
+                    index++;
+
+                    if (entity is not JObject entityJSON)
+                        continue;
+
+                    var entityPath = $"{Path}[{index}]";
+
+                    CollectFrom(entityJSON["publicKeys"], entityPath + ".publicKeys");
+
+                    if (entityJSON["EVSEs"] is not JArray evses)
+                        continue;
+
+                    var evseIndex = -1;
+
+                    foreach (var evse in evses)
+                    {
+                        evseIndex++;
+                        var evsePath = $"{entityPath}.EVSEs[{evseIndex}]";
+                        CollectFrom((evse as JObject)?["publicKeys"],                                evsePath + ".publicKeys");
+                        CollectFrom(((evse as JObject)?["energyMeter"] as JObject)?["publicKeys"],   evsePath + ".energyMeter.publicKeys");
+                    }
+
+                }
+
+            }
+
+            var chargingStation = Document["chargingStation"] as JObject;
+
+            CollectFrom        (Document["publicKeys"],                                                             "publicKeys");
+            CollectFrom        ((Document["chargingStationOperator"] as JObject)?["publicKeys"],                    "chargingStationOperator.publicKeys");
+            CollectFrom        (chargingStation?["publicKeys"],                                                     "chargingStation.publicKeys");
+            CollectFrom        (((chargingStation?["EVSE"] as JObject)?["energyMeter"] as JObject)?["publicKeys"],  "chargingStation.EVSE.energyMeter.publicKeys");
+            CollectFrom        ((Document["gridOperator"]            as JObject)?["publicKeys"],                    "gridOperator.publicKeys");
+            CollectFrom        ((Document["electricVehicle"]         as JObject)?["publicKeys"],                    "electricVehicle.publicKeys");
+            CollectFromEntities(Document["electricVehicles"],                                                       "electricVehicles");
+            CollectFromEntities(Document["chargingStations"],                                                       "chargingStations");
+            CollectFromEntities(Document["chargingStationOperators"],                                               "chargingStationOperators");
 
             return publicKeys;
 
         }
+
+        #endregion
+
+        #region DocumentKeyFingerprint(PublicKey)
+
+        /// <summary>
+        /// The identity of the key material itself, whatever encoding a document
+        /// chose for it: the SHA-256 of the raw key. Two entries with the same
+        /// fingerprint are the same key; two with the same id and different
+        /// fingerprints are a conflict.
+        /// </summary>
+        /// <param name="PublicKey">A public key.</param>
+        public static String? DocumentKeyFingerprint(DocumentPublicKey PublicKey)
+
+            => ComputeKeyId(PublicKey, [ "raw", "SHA-256", "hex" ]);
+
+        #endregion
+
+        #region DocumentKeyIdGeneration(Document)
+
+        /// <summary>
+        /// How a document derives the ids of its keys: its "keyIdGeneration", or
+        /// the default pipeline.
+        /// </summary>
+        /// <param name="Document">A JSON document.</param>
+        public static IReadOnlyList<String> DocumentKeyIdGeneration(JObject Document)
+
+            => AsStringArray(Document["keyIdGeneration"]) ?? [ .. DefaultKeyIdGeneration ];
 
         #endregion
 
@@ -202,24 +298,88 @@ namespace cloud.charging.open.chargy.Crypto
         /// <param name="EnclosingDocument">The document listing the keys.</param>
         public static DocumentSignaturesResult VerifyEmbeddedSignatures(JObject  Embedded,
                                                                         JObject  EnclosingDocument)
+
+            => VerifyEmbeddedSignaturesWithProperty(Embedded, EnclosingDocument, "signatures");
+
+        #endregion
+
+        #region VerifyEmbeddedSignaturesWithProperty(Embedded, EnclosingDocument, SignaturePropertyName = "signatures", PublicKeys = null)
+
+        /// <summary>
+        /// Verify the signatures an object carries under any property name, such
+        /// as "signatures" or the "stationCountersignatures" of a CTR-EV receipt,
+        /// with the keys the enclosing document lists or, when given, with the
+        /// keys of the caller.
+        ///
+        /// A countersignature covers the "signatures" of the object unless its
+        /// entry explicitly excludes them: that is what makes it a signature of
+        /// the signed receipt rather than of the bare data.
+        /// </summary>
+        /// <param name="Embedded">The signed object.</param>
+        /// <param name="EnclosingDocument">The document listing the keys and its "keyIdGeneration".</param>
+        /// <param name="SignaturePropertyName">The property holding the signatures.</param>
+        /// <param name="PublicKeys">Optional keys of the caller, used instead of those of the document.</param>
+        public static DocumentSignaturesResult VerifyEmbeddedSignaturesWithProperty(JObject                          Embedded,
+                                                                                    JObject                          EnclosingDocument,
+                                                                                    String                           SignaturePropertyName   = "signatures",
+                                                                                    IEnumerable<DocumentPublicKey>?  PublicKeys              = null)
         {
 
-            if (Embedded["signatures"] is not JArray signatures || signatures.Count == 0)
+            if (Embedded[SignaturePropertyName] is not JArray signatures || signatures.Count == 0)
                 return new DocumentSignaturesResult(DocumentSignaturesStatus.Unsigned, []);
 
             return VerifySignaturesOf(
                        Embedded,
                        signatures,
-                       CollectDocumentPublicKeys(EnclosingDocument),
-                       AsStringArray(EnclosingDocument["keyIdGeneration"]) ?? [ .. DefaultKeyIdGeneration ]
+                       PublicKeys is not null
+                           ? [ .. PublicKeys ]
+                           : CollectDocumentPublicKeys(EnclosingDocument),
+                       DocumentKeyIdGeneration(EnclosingDocument),
+                       SignaturePropertyName
                    );
 
         }
 
         #endregion
 
+        #region ComputeCanonicalObjectHash(Value, ExcludedProperties = null)
 
-        #region (private, static) VerifySignaturesOf(SignedObject, Signatures, PublicKeys, KeyIdGeneration)
+        /// <summary>
+        /// What derived verifier fields a canonical object hash leaves out by default.
+        /// </summary>
+        private static readonly String[] defaultHashExcludedProperties = [ "result", "errors", "warnings", "verificationResult" ];
+
+        /// <summary>
+        /// The SHA-256 of the canonical RFC 8785 (JCS) form of a JSON object, as
+        /// "sha256:" followed by lowercase hex: the link of the hash chains of
+        /// CTR-EV measurement values, clock-offset samples and confirmations.
+        ///
+        /// By default the fields a verifier derives — "result", "errors",
+        /// "warnings" and "verificationResult" — are left out, while "signatures"
+        /// stays in, so that the chain commits to the signed entry.
+        /// </summary>
+        /// <param name="Value">A JSON object.</param>
+        /// <param name="ExcludedProperties">The top-level properties to leave out.</param>
+        public static String ComputeCanonicalObjectHash(JObject               Value,
+                                                        IEnumerable<String>?  ExcludedProperties   = null)
+        {
+
+            var excluded  = ExcludedProperties?.ToArray() ?? defaultHashExcludedProperties;
+
+            var filtered  = new JObject(
+                                Value.Properties().
+                                      Where (property => !excluded.Contains(property.Name)).
+                                      Select(property => new JProperty(property.Name, property.Value.DeepClone()))
+                            );
+
+            return "sha256:" + Convert.ToHexStringLower(SHA256.HashData(CanonicalJSON.ToUTF8Bytes(filtered)));
+
+        }
+
+        #endregion
+
+
+        #region (private, static) VerifySignaturesOf(SignedObject, Signatures, PublicKeys, KeyIdGeneration, SignaturePropertyName = "signatures")
 
         /// <summary>
         /// What both of the above do once they know which object is signed, which
@@ -228,10 +388,11 @@ namespace cloud.charging.open.chargy.Crypto
         private static DocumentSignaturesResult VerifySignaturesOf(JObject                           SignedObject,
                                                                    JArray                            Signatures,
                                                                    IReadOnlyList<DocumentPublicKey>  PublicKeys,
-                                                                   IReadOnlyList<String>             KeyIdGeneration)
+                                                                   IReadOnlyList<String>             KeyIdGeneration,
+                                                                   String                            SignaturePropertyName   = "signatures")
         {
 
-            var results     = Signatures.Select((signature, index) => VerifySignature(SignedObject, signature, index, PublicKeys, KeyIdGeneration)).
+            var results     = Signatures.Select((signature, index) => VerifyDocumentSignature(SignedObject, signature, index, PublicKeys, KeyIdGeneration, SignaturePropertyName)).
                                          ToArray();
 
             var validCount  = results.Count(result => result.Status == DocumentSignatureStatus.ValidSignature);
@@ -247,13 +408,28 @@ namespace cloud.charging.open.chargy.Crypto
 
         #endregion
 
-        #region (private, static) VerifySignature   (SignedObject, Signature, Index, PublicKeys, KeyIdGeneration)
+        #region VerifyDocumentSignature(SignedObject, Signature, Index, PublicKeys, KeyIdGeneration, SignaturePropertyName = "signatures")
 
-        private static DocumentSignatureResult VerifySignature(JObject                           SignedObject,
-                                                               JToken                            Signature,
-                                                               Int32                             Index,
-                                                               IReadOnlyList<DocumentPublicKey>  PublicKeys,
-                                                               IReadOnlyList<String>             KeyIdGeneration)
+        /// <summary>
+        /// Verify one entry of a signature array over the object carrying it.
+        ///
+        /// The entry can never cover the array it is part of, so that array is
+        /// always excluded, whatever the entry says. An entry under another name
+        /// than "signatures" — a station countersignature, say — covers the
+        /// "signatures" of the object unless it explicitly excludes them.
+        /// </summary>
+        /// <param name="SignedObject">The signed object.</param>
+        /// <param name="Signature">The signature entry.</param>
+        /// <param name="Index">The position of the entry within its array.</param>
+        /// <param name="PublicKeys">The keys that may have signed.</param>
+        /// <param name="KeyIdGeneration">How the ids of those keys are derived.</param>
+        /// <param name="SignaturePropertyName">The property holding the signature array.</param>
+        public static DocumentSignatureResult VerifyDocumentSignature(JObject                           SignedObject,
+                                                                      JToken                            Signature,
+                                                                      Int32                             Index,
+                                                                      IReadOnlyList<DocumentPublicKey>  PublicKeys,
+                                                                      IReadOnlyList<String>             KeyIdGeneration,
+                                                                      String                            SignaturePropertyName   = "signatures")
         {
 
             if (Signature is not JObject entry)
@@ -265,11 +441,13 @@ namespace cloud.charging.open.chargy.Crypto
             var encodings   = AsStringArray(entry["encodings"]);
             var signedData  = entry["signedData"] as JObject;
 
+            List<String>? excludedProperties = null;
+
             // Everything the result can say about this entry, whatever happens below.
             DocumentSignatureResult Described(DocumentSignatureStatus  Status,
                                               String?                  Details = null)
 
-                => new (Index, keyId, algorithm, Status, Details);
+                => new (Index, keyId, algorithm, Status, Details, excludedProperties);
 
             if (keyId     is null || keyId.    Length == 0 ||
                 algorithm is null || algorithm.Length == 0 ||
@@ -287,12 +465,17 @@ namespace cloud.charging.open.chargy.Crypto
                 return Described(DocumentSignatureStatus.UnsupportedAlgorithm,
                                  $"Only [ {String.Join(", ", canonicalJSONEncodings)} ] signed data is understood here.");
 
-            var excludedProperties = (AsStringArray(signedData?["excludedProperties"]) ?? defaultExcludedProperties).ToList();
+            // A signature under another name than "signatures" covers them unless
+            // it says otherwise (CTR-EV station countersignatures, upstream c5cd6df).
+            excludedProperties = (AsStringArray(signedData?["excludedProperties"]) ??
+                                     (SignaturePropertyName == "signatures"
+                                          ? defaultExcludedProperties
+                                          : [ SignaturePropertyName ])).ToList();
 
             // The signature can never cover itself, so a document that forgets to
             // say so is still read the only way it could have been signed.
-            if (!excludedProperties.Contains("signatures"))
-                excludedProperties.Add("signatures");
+            if (!excludedProperties.Contains(SignaturePropertyName))
+                excludedProperties.Add(SignaturePropertyName);
 
             Byte[] signedBytes;
 
@@ -322,10 +505,13 @@ namespace cloud.charging.open.chargy.Crypto
             if (suiteName is null)
                 return Described(DocumentSignatureStatus.UnsupportedAlgorithm, $"Unsupported signature algorithm: {algorithm}");
 
-            // Which key signed follows from the id alone. Comparing
-            // case-insensitively costs nothing and spares every writer of a
-            // document the question whether hexadecimal ids are upper or lower case.
-            var publicKey = PublicKeys.FirstOrDefault(candidate => String.Equals(ComputeKeyId(candidate, KeyIdGeneration), keyId, StringComparison.OrdinalIgnoreCase));
+            // Which key signed follows from the id alone: either the explicit
+            // "@id" of the key entry, the URN of a CTR-EV key say, or the id the
+            // key id pipeline computes. Comparing case-insensitively costs nothing
+            // and spares every writer of a document the question whether
+            // hexadecimal ids are upper or lower case.
+            var publicKey = PublicKeys.FirstOrDefault(candidate => String.Equals(candidate.Id,                               keyId, StringComparison.OrdinalIgnoreCase) ||
+                                                                   String.Equals(ComputeKeyId(candidate, KeyIdGeneration), keyId, StringComparison.OrdinalIgnoreCase));
 
             if (publicKey is null)
                 return Described(DocumentSignatureStatus.UnknownPublicKey, $"No public key of this document has the key id {keyId}.");

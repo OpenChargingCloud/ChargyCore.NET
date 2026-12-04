@@ -15,6 +15,12 @@
  * limitations under the License.
  */
 
+#region Usings
+
+using Newtonsoft.Json.Linq;
+
+#endregion
+
 namespace cloud.charging.open.chargy.Crypto
 {
 
@@ -26,11 +32,13 @@ namespace cloud.charging.open.chargy.Crypto
     /// <param name="Algorithm">The algorithm the signature names, when it names one.</param>
     /// <param name="Status">How the signature came out.</param>
     /// <param name="Details">A technical detail for developers; never localized, never shown as it is.</param>
+    /// <param name="ExcludedProperties">The properties left out of the signed payload, once they were evaluated.</param>
     public sealed class DocumentSignatureResult(Int32                    Index,
                                                 String?                  KeyId,
                                                 String?                  Algorithm,
                                                 DocumentSignatureStatus  Status,
-                                                String?                  Details = null)
+                                                String?                  Details              = null,
+                                                IEnumerable<String>?     ExcludedProperties   = null)
     {
 
         #region Properties
@@ -59,6 +67,46 @@ namespace cloud.charging.open.chargy.Crypto
         /// A technical detail for developers.
         /// </summary>
         public String?                  Details      { get; } = Details;
+
+        /// <summary>
+        /// The properties left out of the signed payload, once they were
+        /// evaluated: a CTR-EV policy decides from them whether a signature
+        /// covers what it has to.
+        /// </summary>
+        public IReadOnlyList<String>?   ExcludedProperties    { get; } = ExcludedProperties?.ToArray();
+
+        #endregion
+
+        #region ToJSON()
+
+        /// <summary>
+        /// Return a JSON representation of this result, with the property names
+        /// and status texts of ChargyCore.TS.
+        /// </summary>
+        public JObject ToJSON()
+        {
+
+            var json = new JObject(
+                           new JProperty("index", Index)
+                       );
+
+            if (KeyId              is not null)
+                json.Add("keyId",               KeyId);
+
+            if (Algorithm          is not null)
+                json.Add("algorithm",           Algorithm);
+
+            if (ExcludedProperties is not null)
+                json.Add("excludedProperties",  new JArray(ExcludedProperties));
+
+            json.Add("status", Status.AsText());
+
+            if (Details            is not null)
+                json.Add("details",             Details);
+
+            return json;
+
+        }
 
         #endregion
 

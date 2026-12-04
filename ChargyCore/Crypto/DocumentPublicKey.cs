@@ -51,6 +51,36 @@ namespace cloud.charging.open.chargy.Crypto
         /// </summary>
         public IReadOnlyList<String>  KeyUsage     { get; } = [ .. KeyUsage ];
 
+        /// <summary>
+        /// The explicit "@id" of the key entry, e.g. the URN a CTR-EV signature
+        /// names its key by.
+        /// </summary>
+        public String?                Id           { get; init; }
+
+        /// <summary>
+        /// The party the key belongs to, e.g. the "@id" of an electric vehicle
+        /// or of a charging station. For a key the caller provides, this is the
+        /// identity the caller verified; for one a document lists, it is a claim.
+        /// </summary>
+        public String?                Subject      { get; init; }
+
+        /// <summary>
+        /// Where a document lists the key, e.g. "electricVehicles[0].publicKeys[1]".
+        /// </summary>
+        public String?                Source       { get; init; }
+
+        /// <summary>
+        /// An optional restriction of the caller: the EV energy meters whose
+        /// measurements this key may sign.
+        /// </summary>
+        public IReadOnlyList<String>? EnergyMeterIds    { get; init; }
+
+        /// <summary>
+        /// The certificate role of the key, e.g. "station", "oem-measurement" or
+        /// "iso15118-20-vehicle".
+        /// </summary>
+        public String?                CertificateRole   { get; init; }
+
     }
 
 }

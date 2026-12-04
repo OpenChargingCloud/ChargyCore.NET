@@ -15,6 +15,12 @@
  * limitations under the License.
  */
 
+#region Usings
+
+using Newtonsoft.Json.Linq;
+
+#endregion
+
 namespace cloud.charging.open.chargy.Crypto
 {
 
@@ -44,6 +50,22 @@ namespace cloud.charging.open.chargy.Crypto
         /// </summary>
         public Int32                                   ValidCount
             => Signatures.Count(signature => signature.Status == DocumentSignatureStatus.ValidSignature);
+
+        #endregion
+
+        #region ToJSON()
+
+        /// <summary>
+        /// Return a JSON representation of this result, with the property names
+        /// and status texts of ChargyCore.TS.
+        /// </summary>
+        public JObject ToJSON()
+
+            => new (
+                   new JProperty("status",      Status.AsText()),
+                   new JProperty("signatures",  new JArray(Signatures.Select(signature => signature.ToJSON()))),
+                   new JProperty("validCount",  ValidCount)
+               );
 
         #endregion
 

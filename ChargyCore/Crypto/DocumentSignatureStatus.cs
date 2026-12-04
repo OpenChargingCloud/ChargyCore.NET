@@ -51,4 +51,28 @@ namespace cloud.charging.open.chargy.Crypto
 
     }
 
+
+    /// <summary>
+    /// Extension methods for <see cref="DocumentSignatureStatus"/>.
+    /// </summary>
+    public static class DocumentSignatureStatusExtensions
+    {
+
+        /// <summary>
+        /// The text ChargyCore.TS uses for the given status, e.g. in JSON.
+        /// </summary>
+        /// <param name="Status">A status.</param>
+        public static String AsText(this DocumentSignatureStatus Status)
+
+            => Status switch {
+                   DocumentSignatureStatus.ValidSignature        => "validSignature",
+                   DocumentSignatureStatus.InvalidSignature      => "invalidSignature",
+                   DocumentSignatureStatus.UnknownPublicKey      => "unknownPublicKey",
+                   DocumentSignatureStatus.UnsupportedAlgorithm  => "unsupportedAlgorithm",
+                   DocumentSignatureStatus.Malformed             => "malformed",
+                   _                                             => Status.ToString()
+               };
+
+    }
+
 }

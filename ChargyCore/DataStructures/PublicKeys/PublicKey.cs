@@ -115,6 +115,17 @@ namespace cloud.charging.open.chargy
         public String?                             Y            { get; } = Y;
 
         /// <summary>
+        /// The certificate role of this key (CTR-EV), e.g. "iso15118-20-vehicle",
+        /// "iso15118-2-contract", "oem-measurement" or "station".
+        /// </summary>
+        public String?                             CertificateRole         { get; init; }
+
+        /// <summary>
+        /// The base64-encoded X.509 certificate chain of this key (CTR-EV).
+        /// </summary>
+        public IReadOnlyList<String>?              X509CertificateChain    { get; init; }
+
+        /// <summary>
         /// Whether this key is given as a pair of coordinates rather than as a single value.
         /// </summary>
         public Boolean                             IsXY
@@ -222,7 +233,15 @@ namespace cloud.charging.open.chargy
                             JSON["certainty"]?.Value<Double>(),
                             x,
                             y
-                        );
+                        ) {
+                            CertificateRole       = JSON["certificateRole"]?.Type == JTokenType.String
+                                                        ? JSON["certificateRole"]!.Value<String>()
+                                                        : null,
+                            X509CertificateChain  = JSON["x509CertificateChain"] is JArray chain
+                                                        ? [.. chain.Where (element => element.Type == JTokenType.String).
+                                                                    Select(element => element.Value<String>()!)]
+                                                        : null
+                        };
 
             return true;
 
@@ -323,6 +342,12 @@ namespace cloud.charging.open.chargy
 
             if (Certainty.HasValue)
                 json.Add(new JProperty("certainty",   Certainty.Value));
+
+            if (CertificateRole      is not null)
+                json.Add(new JProperty("certificateRole",       CertificateRole));
+
+            if (X509CertificateChain is not null)
+                json.Add(new JProperty("x509CertificateChain",  new JArray(X509CertificateChain)));
 
             return json;
 
