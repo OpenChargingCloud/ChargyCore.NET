@@ -89,8 +89,8 @@ namespace cloud.charging.open.chargy.tests
 
             var fixtures = Directory.GetFiles(TestDataDirectory, "*", SearchOption.AllDirectories);
 
-            Assert.That(fixtures.Length,  Is.EqualTo(265),
-                        "ChargyCore.TS ships 265 test fixtures, all of which are shared with this port.");
+            Assert.That(fixtures.Length,  Is.EqualTo(273),
+                        "ChargyCore.TS ships 273 test fixtures up to its CTR-EV extensions (238934d, without the hardening fixture ALFEN/signed-negative-scale.alfen), all of which are shared with this port.");
 
         }
 
