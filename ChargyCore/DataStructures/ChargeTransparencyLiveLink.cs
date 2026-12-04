@@ -139,6 +139,37 @@ namespace cloud.charging.open.chargy
         public IReadOnlyList<Warning>      Warnings
             => warnings;
 
+        /// <summary>
+        /// The electric vehicle identity, measuring points and keys (CTR-EV), as written.
+        /// </summary>
+        public JObject?                    ElectricVehicle
+            => OriginalJSON?["electricVehicle"] as JObject;
+
+        /// <summary>
+        /// The clock comparison series between the EV clock and the station
+        /// and meter clocks (CTR-EV), as written.
+        /// </summary>
+        public JArray?                     ClockComparisons
+            => OriginalJSON?["clockComparisons"] as JArray;
+
+        /// <summary>
+        /// The EV-side measurement series (CTR-EV), as written.
+        /// </summary>
+        public JArray?                     EVMeasurements
+            => OriginalJSON?["evMeasurements"] as JArray;
+
+        /// <summary>
+        /// The digitally signed EV confirmations (CTR-EV), as written.
+        /// </summary>
+        public JArray?                     EVConfirmations
+            => OriginalJSON?["evConfirmations"] as JArray;
+
+        /// <summary>
+        /// The bidirectional scheduled signed meter reading requests (CTR-EV), as written.
+        /// </summary>
+        public JArray?                     ScheduledReadingRequests
+            => OriginalJSON?["scheduledReadingRequests"] as JArray;
+
         #endregion
 
         #region Data (private)

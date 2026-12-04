@@ -21,6 +21,8 @@ using Newtonsoft.Json.Linq;
 
 using org.GraphDefined.Vanaheimr.Illias;
 
+using cloud.charging.open.chargy.EV;
+
 #endregion
 
 namespace cloud.charging.open.chargy
@@ -198,6 +200,74 @@ namespace cloud.charging.open.chargy
         /// The result of verifying this charging session.
         /// </summary>
         public SessionCryptoResult?        VerificationResult            { get; set; }
+
+        #endregion
+
+        #region CTR-EV
+
+        /// <summary>
+        /// The JSON this charging session was read from, if it was read from
+        /// JSON. The CTR-EV evidence (electricVehicleId, clockComparisons,
+        /// evMeasurements, evConfirmations, scheduledReadingRequests,
+        /// evReconciliation) is verified on it exactly as written, so it must
+        /// not be modified.
+        /// </summary>
+        public JObject?                     SourceJSON                    { get; set; }
+
+        /// <summary>
+        /// The CTR-EV verification of this charging session, published as
+        /// "evVerificationResult"; null without CTR-EV evidence.
+        /// </summary>
+        public EVSessionVerificationResult? EVVerificationResult          { get; set; }
+
+        /// <summary>
+        /// The electric vehicle of this charging session (CTR-EV), as written.
+        /// </summary>
+        public JToken?                      ElectricVehicleId
+            => SourceJSON?.Property("electricVehicleId")?.Value;
+
+        /// <summary>
+        /// The clock comparison series between the EV clock and the station
+        /// and meter clocks (CTR-EV), as written.
+        /// </summary>
+        public JArray?                      ClockComparisons
+            => SourceJSON?["clockComparisons"] as JArray;
+
+        /// <summary>
+        /// The EV-side measurement series (CTR-EV), as written.
+        /// </summary>
+        public JArray?                      EVMeasurements
+            => SourceJSON?["evMeasurements"] as JArray;
+
+        /// <summary>
+        /// The digitally signed EV confirmations (CTR-EV), as written.
+        /// </summary>
+        public JArray?                      EVConfirmations
+            => SourceJSON?["evConfirmations"] as JArray;
+
+        /// <summary>
+        /// The bidirectional scheduled signed meter reading requests (CTR-EV), as written.
+        /// </summary>
+        public JArray?                      ScheduledReadingRequests
+            => SourceJSON?["scheduledReadingRequests"] as JArray;
+
+        /// <summary>
+        /// The declared energy balance between station and EV (CTR-EV), as written.
+        /// </summary>
+        public JToken?                      EVReconciliation
+            => SourceJSON?.Property("evReconciliation")?.Value;
+
+        /// <summary>
+        /// The CTR-EV properties of a charging session, in the order they are published.
+        /// </summary>
+        public static readonly IReadOnlyList<String> EVPropertyNames = [
+            "electricVehicleId",
+            "clockComparisons",
+            "evMeasurements",
+            "evConfirmations",
+            "scheduledReadingRequests",
+            "evReconciliation"
+        ];
 
         #endregion
 
@@ -521,6 +591,8 @@ namespace cloud.charging.open.chargy
                 TransparencyInfos.       TryParse(transparencyInfosJSON,  out var transparencyInfos))
                 chargingSession.TransparencyInfos        = transparencyInfos;
 
+            chargingSession.SourceJSON = JSON;
+
             ChargingSession = chargingSession;
 
             return true;
@@ -633,6 +705,29 @@ namespace cloud.charging.open.chargy
 
             if (VerificationResult         is not null)
                 json.Add(new JProperty("verificationResult",          VerificationResult.ToJSON()));
+
+            #region CTR-EV evidence, with the fresh verification results published inline
+
+            if (SourceJSON is not null)
+            {
+
+                var ev = new JObject();
+
+                foreach (var propertyName in EVPropertyNames)
+                    if (SourceJSON.Property(propertyName) is JProperty property)
+                        ev.Add(propertyName, property.Value.DeepClone());
+
+                EVSessionPublication.PublishProcessed(ev, EVVerificationResult);
+
+                foreach (var property in ev.Properties())
+                    json.Add(new JProperty(property.Name, property.Value));
+
+            }
+
+            else if (EVVerificationResult is not null)
+                json.Add(new JProperty("evVerificationResult",        EVVerificationResult.ToJSON()));
+
+            #endregion
 
             return json;
 

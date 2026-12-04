@@ -75,6 +75,13 @@ namespace cloud.charging.open.chargy
         private readonly List<Contract>                 contracts                 = [];
         private readonly List<ExtendedFileInfo>         invalidDataSets           = [];
 
+        /// <summary>
+        /// The JSON-LD context a charge transparency record adds next to
+        /// "https://open.charging.cloud/contexts/CTR+json" when it carries
+        /// CTR-EV evidence.
+        /// </summary>
+        public const String CTREVExtensionContext = "https://open.charging.cloud/contexts/CTR-EV/v1+json";
+
         #endregion
 
         #region Properties
@@ -125,6 +132,19 @@ namespace cloud.charging.open.chargy
         /// </summary>
         public IReadOnlyList<PublicKey>         PublicKeys
             => publicKeys;
+
+        /// <summary>
+        /// The JSON this record was read from, if it was read from JSON. The
+        /// CTR-EV evidence is verified against it exactly as written (its keys,
+        /// electric vehicles and charging stations), so it must not be modified.
+        /// </summary>
+        public JObject?                         SourceJSON            { get; set; }
+
+        /// <summary>
+        /// The electric vehicles, their energy meters and keys (CTR-EV), as written.
+        /// </summary>
+        public JArray?                          ElectricVehicles
+            => SourceJSON?["electricVehicles"] as JArray;
 
         /// <summary>
         /// Everything that made the verification of this record fail.
@@ -461,6 +481,8 @@ namespace cloud.charging.open.chargy
                     if (Contract.         TryParse(contractJSON, out var contract))
                         record.AddContract(contract!);
 
+            record.SourceJSON = JSON;
+
             ChargeTransparencyRecord = record;
 
             return true;
@@ -510,6 +532,9 @@ namespace cloud.charging.open.chargy
 
             if (chargingStations.        Count > 0)
                 json.Add(new JProperty("chargingStations",          new JArray(chargingStations.        Select(station          => station.         ToJSON()))));
+
+            if (ElectricVehicles is JArray electricVehicles)
+                json.Add(new JProperty("electricVehicles",          electricVehicles.DeepClone()));
 
             if (chargingTariffs.         Count > 0)
                 json.Add(new JProperty("chargingTariffs",           new JArray(chargingTariffs.         Select(tariff           => tariff.          ToJSON()))));

@@ -17,7 +17,10 @@
 
 #region Usings
 
+using Newtonsoft.Json.Linq;
+
 using cloud.charging.open.chargy.Crypto;
+using cloud.charging.open.chargy.EV;
 using cloud.charging.open.chargy.Formats.Alfen;
 using cloud.charging.open.chargy.Formats.BSM;
 using cloud.charging.open.chargy.Formats.ChargePoint;
@@ -52,8 +55,13 @@ namespace cloud.charging.open.chargy.Formats
     /// The plausibility rules to apply. A signature says the meter really
     /// reported this; it does not say the meter was right.
     /// </param>
-    public class ChargeTransparencyRecordProcessor(I18NDictionary    I18N,
-                                                   ValidationRules?  ValidationRules = null)
+    /// <param name="EVPublicKeys">
+    /// Caller-pinned trusted keys for the CTR-EV evidence; null to fall back to
+    /// the keys the record lists, which can never prove an issuer.
+    /// </param>
+    public class ChargeTransparencyRecordProcessor(I18NDictionary                     I18N,
+                                                   ValidationRules?                   ValidationRules   = null,
+                                                   IReadOnlyList<DocumentPublicKey>?  EVPublicKeys      = null)
     {
 
         #region Properties
@@ -67,6 +75,12 @@ namespace cloud.charging.open.chargy.Formats
         /// The plausibility rules to apply.
         /// </summary>
         public ValidationRules  ValidationRules    { get; } = ValidationRules ?? ValidationRules.Default;
+
+        /// <summary>
+        /// Caller-pinned trusted keys for the CTR-EV evidence; null to fall back
+        /// to the keys the record lists.
+        /// </summary>
+        public IReadOnlyList<DocumentPublicKey>? EVPublicKeys { get; } = EVPublicKeys;
 
         #endregion
 
@@ -140,6 +154,21 @@ namespace cloud.charging.open.chargy.Formats
                 #endregion
 
                 chargingSession.VerificationResult = verificationResult;
+
+                #region The CTR-EV evidence of the session, if any
+
+                // Verified on the session and the record exactly as they were
+                // read, so the EV signatures see the original EV fields. A
+                // session that was not read from JSON carries no CTR-EV evidence.
+                chargingSession.EVVerificationResult = chargingSession.SourceJSON is JObject sessionJSON
+                                                           ? EVMeasurementVerification.VerifySessionEVData(
+                                                                 sessionJSON,
+                                                                 Record.SourceJSON ?? Record.ToJSON(),
+                                                                 EVPublicKeys
+                                                             )
+                                                           : null;
+
+                #endregion
 
             }
 

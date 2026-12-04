@@ -58,12 +58,17 @@ namespace cloud.charging.open.chargy.IO
     /// The plausibility rules to apply. A signature says the meter really
     /// reported this; it does not say the meter was right.
     /// </param>
-    public class ContentFormatDetector(I18NDictionary              I18N,
-                                       ChargeTransparencyFormats?  Formats                 = null,
-                                       IPDFAttachmentExtractor?    PDFAttachmentExtractor  = null,
-                                       IQRCodeDecoder?             QRCodeDecoder           = null,
-                                       IURLResolver?               URLResolver             = null,
-                                       ValidationRules?            ValidationRules         = null)
+    /// <param name="EVPublicKeys">
+    /// Caller-pinned trusted keys for the CTR-EV evidence; null to fall back to
+    /// the keys a document lists, which can never prove an issuer.
+    /// </param>
+    public class ContentFormatDetector(I18NDictionary                     I18N,
+                                       ChargeTransparencyFormats?         Formats                 = null,
+                                       IPDFAttachmentExtractor?           PDFAttachmentExtractor  = null,
+                                       IQRCodeDecoder?                    QRCodeDecoder           = null,
+                                       IURLResolver?                      URLResolver             = null,
+                                       ValidationRules?                   ValidationRules         = null,
+                                       IReadOnlyList<DocumentPublicKey>?  EVPublicKeys            = null)
     {
 
         #region Data
@@ -110,6 +115,12 @@ namespace cloud.charging.open.chargy.IO
         /// The plausibility rules to apply to a verified charging session.
         /// </summary>
         public ValidationRules?            ValidationRules           { get; } = ValidationRules;
+
+        /// <summary>
+        /// Caller-pinned trusted keys for the CTR-EV evidence; null to fall back
+        /// to the keys a document lists.
+        /// </summary>
+        public IReadOnlyList<DocumentPublicKey>? EVPublicKeys        { get; } = EVPublicKeys;
 
         #endregion
 
@@ -261,7 +272,7 @@ namespace cloud.charging.open.chargy.IO
 
             ReportUnusableKeys(record, [ .. publicKeys.Where(publicKey => !publicKey.IsUsable) ]);
 
-            return new ChargeTransparencyRecordProcessor(I18N, ValidationRules).Process(record);
+            return new ChargeTransparencyRecordProcessor(I18N, ValidationRules, EVPublicKeys).Process(record);
 
         }
 
@@ -485,7 +496,7 @@ namespace cloud.charging.open.chargy.IO
         private Object? Processed(Object? Result)
 
             => Result is ChargeTransparencyRecord record
-                   ? new ChargeTransparencyRecordProcessor(I18N, ValidationRules).Process(record)
+                   ? new ChargeTransparencyRecordProcessor(I18N, ValidationRules, EVPublicKeys).Process(record)
                    : Result;
 
         #endregion
@@ -1033,7 +1044,24 @@ namespace cloud.charging.open.chargy.IO
 
             #region A format that names itself through its JSON-LD context
 
-            var context = json["@context"]?.Value<String>();
+            #region A charge transparency record whose context is an array (CTR-EV)
+
+            if (json["@context"] is JArray contexts &&
+                contexts.Any(entry => entry.Type == JTokenType.String && entry.Value<String>() == "https://open.charging.cloud/contexts/CTR+json"))
+            {
+                return ChargeTransparencyRecord.TryParse(json, out var record) && record is not null
+                           ? record
+                           : new SessionCryptoResult(
+                                 SessionVerificationResult.InvalidSessionFormat,
+                                 I18N.GetMultilanguageText("UnknownOrInvalidJSONChargeTransparencyFormat")
+                             );
+            }
+
+            #endregion
+
+            var context = json["@context"]?.Type == JTokenType.String
+                              ? json["@context"]!.Value<String>()
+                              : null;
 
             if (context is not null)
             {
