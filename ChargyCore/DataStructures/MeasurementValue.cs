@@ -241,6 +241,19 @@ namespace cloud.charging.open.chargy
                                    JSON["statusAdapter"]?.Value<String>()
                                );
 
+            // A charge transparency record may carry the result a reading was
+            // given when the record was written, e.g. the station readings of a
+            // CTR-EV record. ChargyCore.TS keeps it until a session format
+            // verifies the reading anew; so does this port. Only a status this
+            // port knows by name is kept.
+            if (JSON["result"] is JObject resultJSON &&
+                resultJSON["status"]?.Type == JTokenType.String &&
+                VerificationResultExtensions.TryParse(resultJSON["status"]!.Value<String>()!, out var status) &&
+                status.AsText() == resultJSON["status"]!.Value<String>())
+            {
+                MeasurementValue.Result = new CryptoResult(status);
+            }
+
             return true;
 
         }

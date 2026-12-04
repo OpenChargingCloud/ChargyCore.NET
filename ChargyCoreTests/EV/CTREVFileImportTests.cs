@@ -186,6 +186,45 @@ namespace cloud.charging.open.chargy.tests.EV
 
         #endregion
 
+        #region KeepsTheStoredResultsOfStationReadings()
+
+        /// <summary>
+        /// The station readings of a record whose session names no format keep
+        /// the result they were stored with, as in ChargyCore.TS; a status that
+        /// is not one of the known names is not kept.
+        /// </summary>
+        [Test]
+        public async Task KeepsTheStoredResultsOfStationReadings()
+        {
+
+            var record = await LoadAsRecord(ParseJSON(ReadTextFixture("CTR-EV/full-session-ctr-ev.json")));
+            var values = record.ChargingSessions[0].Measurements[0].Values;
+
+            Assert.That(values,                                         Is.Not.Empty);
+            Assert.That(values.Select(value => value.Result?.Status),   Is.All.EqualTo(VerificationResult.ValidSignature));
+
+            var json = ParseJSON(ReadTextFixture("CTR-EV/full-session-ctr-ev.json"));
+
+            foreach (var value in ((JArray) json["chargingSessions"]![0]!["measurements"]![0]!["values"]!).OfType<JObject>())
+                value["result"] = new JObject(new JProperty("status", "1"));
+
+            Assert.That((await LoadAsRecord(json)).ChargingSessions[0].Measurements[0].Values.Select(value => value.Result),  Is.All.Null);
+
+        }
+
+        private static async Task<ChargeTransparencyRecord> LoadAsRecord(JObject JSON)
+        {
+
+            var record = await ImportRecord(JSON);
+
+            Assert.That(record, Is.InstanceOf<ChargeTransparencyRecord>(), VerificationReport.Format(record));
+
+            return (ChargeTransparencyRecord) record;
+
+        }
+
+        #endregion
+
     }
 
 }
