@@ -95,6 +95,13 @@ namespace cloud.charging.open.chargy.Crypto
             try
             {
 
+                // BouncyCastle reads BER, so the bytes are first checked to be
+                // canonical DER: definite and minimal lengths, nothing after the
+                // end, a BIT STRING without unused bits and with key material.
+                // Explicit curve parameters pass this check only as well-formed
+                // DER; whether they describe a known curve is decided below.
+                ASN1DER.DecodeSubjectPublicKeyInfo(DER, AllowExplicitParameters: true);
+
                 var info      = SubjectPublicKeyInfo.GetInstance(Asn1Object.FromByteArray(DER.ToArray()));
                 var algorithm = info.Algorithm.Algorithm.Id;
                 var keyBytes  = info.PublicKey.GetBytes();
@@ -161,6 +168,64 @@ namespace cloud.charging.open.chargy.Crypto
             {
                 return null;
             }
+
+        }
+
+        #endregion
+
+        #region KeyFileTypeOf     (Key)
+
+        /// <summary>
+        /// The key type a public key file is reported with, as ChargyCore.TS
+        /// names it: "ecPublicKey" with the ANSI X9.62 object identifier for an
+        /// elliptic curve key, and "EdDSA" or "ML-DSA" otherwise.
+        /// </summary>
+        /// <param name="Key">A parsed public key.</param>
+        public static OIDInfo KeyFileTypeOf(ParsedPublicKey Key)
+
+            => Key.KeyType == "ECC"
+                   ? new OIDInfo("ecPublicKey", X9ObjectIdentifiers.IdECPublicKey.Id)
+                   : new OIDInfo(Key.KeyType);
+
+        #endregion
+
+        #region KeyFileAlgorithmOf(Key)
+
+        /// <summary>
+        /// The algorithm a public key file is reported with, as ChargyCore.TS
+        /// names it.
+        ///
+        /// ChargyCore.TS names an elliptic curve key after its curve, and knows
+        /// four curves by name: secp224k1, secp256r1, secp384r1 and secp521r1.
+        /// Every other curve — secp256k1, the secp192 and the brainpool curves —
+        /// is "unknown" there, with the curve's object identifier. A key file is
+        /// handed on to whatever record it belongs to, so the same name has to
+        /// travel here: a verifier that found "secp192r1" here and "unknown"
+        /// there would judge the same record differently. The names Chargy uses
+        /// for signing ("ECDSA-P256" and friends) stay with
+        /// <see cref="ParsedPublicKey.Algorithm"/>.
+        /// </summary>
+        /// <param name="Key">A parsed public key.</param>
+        public static OIDInfo KeyFileAlgorithmOf(ParsedPublicKey Key)
+        {
+
+            if (Key.KeyType != "ECC")
+                return new OIDInfo(Key.Algorithm, Key.AlgorithmOID);
+
+            var curveOID = Key.CurveName is not null
+                               ? ECNamedCurveTable.GetOid(Key.CurveName)?.Id
+                               : null;
+
+            return new OIDInfo(
+                       Key.CurveName switch {
+                           "secp224k1"  => "secp224k1",
+                           "secp256r1"  => "secp256r1",
+                           "secp384r1"  => "secp384r1",
+                           "secp521r1"  => "secp521r1",
+                           _            => "unknown"
+                       },
+                       curveOID ?? Key.AlgorithmOID
+                   );
 
         }
 

@@ -19,6 +19,8 @@
 
 using System.Reflection;
 
+using Newtonsoft.Json.Linq;
+
 using org.GraphDefined.Vanaheimr.Illias;
 
 using cloud.charging.open.chargy.IO;
@@ -133,13 +135,16 @@ namespace cloud.charging.open.chargy.tests
         /// application would.
         /// </summary>
         /// <param name="Files">The files an EV driver handed over.</param>
-        public static Task<Object> Verify(IEnumerable<FileInfo> Files)
+        /// <param name="ValidationRules">Optional plausibility rules instead of the embedded defaults.</param>
+        public static Task<Object> Verify(IEnumerable<FileInfo>  Files,
+                                          ValidationRules?       ValidationRules = null)
 
             => new ContentFormatDetector(
                    I18NDictionary.Default(),
                    ChargeTransparencyFormats.All(I18NDictionary.Default()),
                    new PDFAttachmentExtractor(),
-                   new QRCodeDecoder()
+                   new QRCodeDecoder(),
+                   ValidationRules: ValidationRules
                ).DetectAndConvertContentFormat(Files);
 
         #endregion
@@ -150,7 +155,9 @@ namespace cloud.charging.open.chargy.tests
         /// Run the given test fixtures through the whole Chargy pipeline.
         /// </summary>
         /// <param name="FixtureNames">Fixture paths relative to "TestData".</param>
-        public static Task<Object> VerifyFixtures(IEnumerable<String> FixtureNames)
+        /// <param name="ValidationRules">Optional plausibility rules instead of the embedded defaults.</param>
+        public static Task<Object> VerifyFixtures(IEnumerable<String>  FixtureNames,
+                                                  ValidationRules?     ValidationRules = null)
 
             => Verify(
                    FixtureNames.Select(fixtureName => {
@@ -164,12 +171,39 @@ namespace cloud.charging.open.chargy.tests
                                   MIMETypeOf(fixtureName)
                               );
 
-                   })
+                   }),
+                   ValidationRules
                );
 
         #endregion
 
-        #region ExpectReport         (FixtureName, ExpectedFixture, ValidationRules = null)
+        #region TotalEnergyRule      (Operator, Threshold, Unit)
+
+        /// <summary>
+        /// Plausibility rules holding nothing but the given total energy rule, as
+        /// a caller of ChargyCore.TS passes them in.
+        /// </summary>
+        /// <param name="Operator">The comparison, e.g. "&gt;".</param>
+        /// <param name="Threshold">The threshold, as text.</param>
+        /// <param name="Unit">The unit of the threshold, e.g. "kWh".</param>
+        public static ValidationRules TotalEnergyRule(String  Operator,
+                                                      String  Threshold,
+                                                      String  Unit)
+
+            => ValidationRules.Parse(
+                   new JObject(
+                       new JProperty("chargingSession", new JObject(
+                           new JProperty("totalEnergy", new JObject(
+                               new JProperty("rule",  new JArray(Operator, Threshold, Unit)),
+                               new JProperty("level", "low")
+                           ))
+                       ))
+                   )
+               );
+
+        #endregion
+
+        #region ExpectReport         (FixtureName, ExpectedFixture)
 
         /// <summary>
         /// Verify a fixture and compare the report against its golden file.
@@ -183,7 +217,7 @@ namespace cloud.charging.open.chargy.tests
 
         #endregion
 
-        #region ExpectReport         (FixtureNames, ExpectedFixture, ValidationRules = null)
+        #region ExpectReport         (FixtureNames, ExpectedFixture)
 
         /// <summary>
         /// Verify several fixtures together and compare the report against its

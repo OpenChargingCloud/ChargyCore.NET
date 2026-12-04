@@ -405,10 +405,14 @@ RFC 5639 curves brainpoolP256r1 and brainpoolP384r1 — which OCMF names without
 Ed25519, Ed25519ctx, Ed25519ph, Ed448 and Ed448ph; and the FIPS 204 parameter sets
 ML-DSA-44, ML-DSA-65 and ML-DSA-87.
 
-Every ECDSA algorithm OCMF names can therefore be checked. Two of them, `brainpool384r1`
-paired with SHA-256 and `secp384r1` paired with SHA-256, use a digest that does not match
-their curve — but meters were built that way and signed real charging sessions with it, so
-Chargy verifies them exactly as they were signed rather than "correcting" anything.
+OCMF, however, is verified on exactly the curves ChargyCore.TS verifies it on, because
+Chargy Web, Desktop and Mobile run ChargyCore.TS and a charging session has to get the
+same verdict whichever Chargy checks it. A document signed on secp192k1, secp192r1,
+`brainpool256r1` or `brainpool384r1` is recognised and reported as `UnknownSignatureFormat`,
+as it is there. Of the algorithms that are verified, `secp384r1` paired with SHA-256 uses a
+digest that does not match its curve — but meters were built that way and signed real
+charging sessions with it, so Chargy verifies them exactly as they were signed rather than
+"correcting" anything.
 
 That every one of these curves is checkable rests on the public keys arriving as a DER
 `SubjectPublicKeyInfo`, which names its curve by object identifier — and every curve has

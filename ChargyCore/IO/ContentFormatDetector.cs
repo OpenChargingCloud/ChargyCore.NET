@@ -71,19 +71,6 @@ namespace cloud.charging.open.chargy.IO
                                        IReadOnlyList<DocumentPublicKey>?  EVPublicKeys            = null)
     {
 
-        #region Data
-
-        /// <summary>
-        /// How often the archive expansion may go round.
-        ///
-        /// Archives nest — a ChargePoint download is a ZIP of "tar.bz2" payloads —
-        /// so the loop has to repeat, and therefore has to be bounded: a
-        /// self-referential archive must exhaust a counter rather than the machine.
-        /// </summary>
-        private const Int32 MaxArchiveDepth = 8;
-
-        #endregion
-
         #region Properties
 
         /// <summary>
@@ -580,14 +567,25 @@ namespace cloud.charging.open.chargy.IO
         ///
         /// A ChargePoint download is a ZIP holding one "tar.bz2" per charging
         /// session, so a single pass would leave the actual data still packed.
+        ///
+        /// Unpacking is bounded the way ChargyCore.TS bounds it: archives nest
+        /// at most <see cref="ArchiveReader.MaxArchiveNestingDepth"/> deep, a
+        /// round yields at most <see cref="ArchiveReader.MaxArchiveEntries"/>
+        /// files, and all archives together decompress into at most
+        /// <see cref="ArchiveReader.MaxDecompressedBytes"/>. An archive that
+        /// cannot be unpacked — beyond a limit, or simply damaged — is kept as a
+        /// file with the reason as its error, so that the EV driver learns that
+        /// part of what they handed over was not looked at.
         /// </summary>
         /// <param name="Files">The files an EV driver handed over.</param>
         public IReadOnlyList<FileInfo> DecompressFiles(IReadOnlyList<FileInfo> Files)
         {
 
-            var currentFiles = Files;
+            var currentFiles        = Files;
+            var nestingDepth        = 0;
+            var totalExtractedSize  = 0L;
 
-            for (var round = 0; round < MaxArchiveDepth; round++)
+            while (true)
             {
 
                 var archiveFound   = false;
@@ -635,10 +633,53 @@ namespace cloud.charging.open.chargy.IO
                     if (ContentTypes.IsArchive(detectedType))
                     {
 
-                        var entries = ArchiveReader.Extract(file.Name, file.Data, detectedType!);
-
-                        if (entries.Count == 0)
+                        // A self-referential archive must exhaust a counter
+                        // rather than the machine.
+                        if (nestingDepth >= ArchiveReader.MaxArchiveNestingDepth)
+                        {
+                            expandedFiles.Add(KeptWithError(file, $"Archive nesting depth exceeded limit ({ArchiveReader.MaxArchiveNestingDepth})."));
                             continue;
+                        }
+
+                        IReadOnlyList<ArchiveEntry> entries;
+
+                        try
+                        {
+
+                            var remainingEntries  = ArchiveReader.MaxArchiveEntries    - expandedFiles.Count;
+                            var remainingBytes    = ArchiveReader.MaxDecompressedBytes - totalExtractedSize;
+
+                            if (remainingEntries <= 0)
+                                throw new ArchiveLimitException($"Archive entry count exceeded limit ({ArchiveReader.MaxArchiveEntries}).");
+
+                            if (remainingBytes   <= 0)
+                                throw new ArchiveLimitException($"Decompressed archive size exceeded limit ({ArchiveReader.MaxDecompressedBytes} bytes).");
+
+                            entries = ArchiveReader.ExtractWithinLimits(
+                                          file.Name,
+                                          file.Data,
+                                          detectedType!,
+                                          remainingEntries,
+                                          remainingBytes
+                                      );
+
+                            if (entries.Count == 0)
+                                continue;
+
+                            totalExtractedSize += entries.Sum(entry => (Int64) entry.Data.Length);
+
+                            if (totalExtractedSize > ArchiveReader.MaxDecompressedBytes)
+                                throw new ArchiveLimitException($"Decompressed archive size exceeded limit ({ArchiveReader.MaxDecompressedBytes} bytes).");
+
+                            if (expandedFiles.Count + entries.Count > ArchiveReader.MaxArchiveEntries)
+                                throw new ArchiveLimitException($"Archive entry count exceeded limit ({ArchiveReader.MaxArchiveEntries}).");
+
+                        }
+                        catch (Exception exception)
+                        {
+                            expandedFiles.Add(KeptWithError(file, exception.Message));
+                            continue;
+                        }
 
                         archiveFound = true;
 
@@ -703,11 +744,35 @@ namespace cloud.charging.open.chargy.IO
                 if (!archiveFound)
                     break;
 
+                nestingDepth++;
+
             }
 
             return currentFiles;
 
         }
+
+        #endregion
+
+        #region (private, static) KeptWithError(File, Error)
+
+        /// <summary>
+        /// The given file, unchanged, but carrying the reason it could not be
+        /// unpacked.
+        /// </summary>
+        /// <param name="File">An archive that could not be unpacked.</param>
+        /// <param name="Error">Why not.</param>
+        private static FileInfo KeptWithError(FileInfo  File,
+                                              String    Error)
+
+            => new (
+                   File.Name,
+                   File.Data,
+                   File.Type,
+                   File.Path,
+                   File.Info,
+                   Error
+               );
 
         #endregion
 
@@ -1143,10 +1208,12 @@ namespace cloud.charging.open.chargy.IO
             var keyId     = PublicKeyFiles.IdFromFileName(FileName);
             var publicKey = new PublicKey(
                                 parsed.ValueHEX,
-                                new OIDInfo(parsed.Algorithm, parsed.AlgorithmOID),
+                                // Named the way ChargyCore.TS names a key file's key,
+                                // because the name travels on to the record it belongs to.
+                                PublicKeyParser.KeyFileAlgorithmOf(parsed),
                                 Context:   [ "https://open.charging.cloud/contexts/publicKey+json" ],
                                 Subject:   keyId,
-                                Type:      new OIDInfo(parsed.KeyType),
+                                Type:      PublicKeyParser.KeyFileTypeOf(parsed),
                                 Encoding:  "hex",
                                 Certainty: 0
                             );
@@ -1353,41 +1420,15 @@ namespace cloud.charging.open.chargy.IO
             if (records.Length == 0)
                 return null;
 
-            #region The overall time span is the earliest begin and the latest end
-
-            String? begin = null;
-            String? end   = null;
-
-            foreach (var record in records)
-            {
-
-                if (record.Begin is not null && record.Begin.Length > 0 &&
-                   (begin is null || begin.Length == 0 || String.CompareOrdinal(begin, record.Begin) > 0))
-                    begin = record.Begin;
-
-                if (record.End is not null && record.End.Length > 0 &&
-                   (end is null || end.Length == 0 || String.CompareOrdinal(end, record.End) < 0))
-                    end = record.End;
-
-            }
-
-            #endregion
-
             // There is nothing to merge when one file held the only record, and
             // merging it into a fresh one would quietly drop whatever the format
-            // put on it beyond the common model: its warnings, its certainty, and
-            // the format-specific fields of a record such as OCMF's. Handing over
-            // a public key alongside a charging session must not cost the session
+            // put on it beyond the common model: its certainty, and the
+            // format-specific fields of a record such as OCMF's. Handing over a
+            // public key alongside a charging session must not cost the session
             // half of what was read out of it.
             var merged = records.Length == 1
                              ? records[0]
-                             : new ChargeTransparencyRecord(
-                                   records[0].Id,
-                                   records[0].Context,
-                                   begin,
-                                   end,
-                                   records.Select(record => record.Description).FirstOrDefault(description => description is not null)
-                               );
+                             : ChargeTransparencyRecordMerger.NewMergeTarget(records);
 
             foreach (var processedFile in ProcessedFiles)
                 switch (processedFile.Result)
@@ -1397,22 +1438,7 @@ namespace cloud.charging.open.chargy.IO
                         break;
 
                     case ChargeTransparencyRecord record:
-                        {
-
-                            foreach (var chargingStationOperator in record.ChargingStationOperators)  merged.AddChargingStationOperator(chargingStationOperator);
-                            // Forgetting these here is how upstream lost a party
-                            // in every merge until a02c7a0.
-                            foreach (var gridOperator            in record.GridOperators)             merged.AddGridOperator           (gridOperator);
-                            foreach (var chargingPool            in record.ChargingPools)             merged.AddChargingPool           (chargingPool);
-                            foreach (var chargingStation         in record.ChargingStations)          merged.AddChargingStation        (chargingStation);
-                            foreach (var chargingTariff          in record.ChargingTariffs)           merged.AddChargingTariff         (chargingTariff);
-                            foreach (var chargingSession         in record.ChargingSessions)          merged.AddChargingSession        (chargingSession);
-                            foreach (var eMobilityProvider       in record.EMobilityProviders)        merged.AddEMobilityProvider      (eMobilityProvider);
-                            foreach (var mediationService        in record.MediationServices)         merged.AddMediationService       (mediationService);
-                            foreach (var contract                in record.Contracts)                 merged.AddContract               (contract);
-                            foreach (var publicKey               in record.PublicKeys)                merged.AddPublicKey              (publicKey);
-
-                        }
+                        ChargeTransparencyRecordMerger.AppendContents(merged, record);
                         break;
 
                     case PublicKey publicKey:

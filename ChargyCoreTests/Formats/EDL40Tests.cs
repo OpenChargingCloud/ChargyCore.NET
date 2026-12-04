@@ -341,6 +341,32 @@ namespace cloud.charging.open.chargy.tests.Formats
         #endregion
 
 
+
+        #region AlreadyScaledEnergy_IsComparedInKWh()
+
+        /// <summary>
+        /// ISA writes its readings already scaled to kWh. Applying the OBIS scale
+        /// a second time would shrink the session's energy a thousandfold, and the
+        /// "more than 22 kWh" rule below would never fire.
+        /// </summary>
+        [Test]
+        public async Task AlreadyScaledEnergy_IsComparedInKWh()
+        {
+
+            var result = await VerifyFixtures(
+                                   [ "ISA_EDL40/isa-edl-40p-ok.xml" ],
+                                   TotalEnergyRule(">", "22", "kWh")
+                               );
+
+            Assert.That(result, Is.InstanceOf<ChargeTransparencyRecord>(), VerificationReport.Format(result));
+            Assert.That(((ChargeTransparencyRecord) result).ChargingSessions[0].VerificationResult?.Status,
+                        Is.EqualTo(SessionVerificationResult.InplausibleMeasurement));
+
+        }
+
+        #endregion
+
+
         #region (private, static) SignedDataOf(XML)
 
         /// <summary>

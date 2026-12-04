@@ -18,16 +18,24 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
 ### Added
 
 - **The port of [ChargyCore.TS](https://github.com/OpenChargingCloud/ChargyCore.TS)**,
-  following upstream up to `90250de` (v0.17.0 and the verification of POI-bound meter
-  keys after it). Every one of the shared test fixtures is byte-identical with upstream,
-  and the verification reports are compared line by line against upstream's golden files.
+  following upstream up to `0946b61` (v0.19.2). Every one of the shared test fixtures is
+  byte-identical with upstream, and the verification reports are compared line by line
+  against upstream's golden files.
 
   - **Formats:** Alfen, Bauer (2 variants), ChargePoint (2 variants), EDL40 and
     ISA-EDL40 SML, EMH, GDF, Mennekes XML, OCMF v1.1 to v1.4 including the Bonner
     Eichrechtstage tariff text extension, and the Porsche Charging Data Format.
   - **Signatures:** ECDSA on secp192r1, secp192k1, secp224k1, secp256k1, P-256,
     P-384, P-521, brainpoolP256r1 and brainpoolP384r1; Ed25519 and Ed448;
-    ML-DSA-44, ML-DSA-65 and ML-DSA-87, with FIPS 204 context strings.
+    ML-DSA-44, ML-DSA-65 and ML-DSA-87, with FIPS 204 context strings. OCMF
+    verifies exactly the algorithms ChargyCore.TS verifies: a document signed on
+    secp192k1, secp192r1, brainpool256r1 or brainpool384r1 is recognised and
+    reported as `UnknownSignatureFormat`, as in Chargy Web, Desktop and Mobile.
+  - **Same answers as ChargyCore.TS** where the cross-platform conformance suite
+    compares them: a public key file given alone names its algorithm as upstream
+    does (`ecPublicKey` and `secp256r1`, with their object identifiers), and an OCMF
+    payload missing `MS`/`GS`, `PG` or `IS` is `InvalidSessionFormat` without a
+    message, as upstream's parser reports it.
   - **Representations:** plain files, the chargeIT, Chargy, SAFE XML, PTB, OCPI and
     generic XML containers, tar, ZIP, tar.gz and similar archives, and PDF/A-3
     files carrying a record as an embedded file.
@@ -85,6 +93,38 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
   cofactor all match. Parameters of any other curve still yield no key, and so does a
   well-known curve with a generator of its own, the shape of CVE-2020-0601.
 
+- **The audit hardening of ChargyCore.TS 0.19.0 to 0.19.2.**
+  - *Strict DER.* `Crypto.ASN1DER` checks every `SubjectPublicKeyInfo` and ECDSA
+    signature for canonical DER before BouncyCastle, which reads BER, gets to see it:
+    definite minimal lengths, minimal integers, no unused bits, nothing after the end.
+  - *OCMF keys fit their algorithm.* The key has to be `id-ecPublicKey` on the curve
+    the `SA` names, as an uncompressed point of exactly the curve's length, or the
+    reading is `InvalidPublicKey`. An `SA` without a curve is `UnknownSignatureFormat`,
+    and so is a document the scanner already turned down, such as one with an unknown
+    `SE`. Payload and signature are refused when a member name occurs twice, also
+    when one of them is written with a Unicode escape, and braces inside JSON strings
+    no longer end a payload early.
+  - *True 64-bit readings.* `ChargyLib.SetUInt64D` and `SetInt64D` write the Alfen,
+    EMH and GDF registers with range checks, so `-1` and `2^64 - 1` can no longer be
+    the same eight bytes; a reading outside the register is `InvalidMeasurement`.
+  - *A failure stays a failure.* The Alfen, BSM, EMH, GDF, Mennekes and OCMF verifiers
+    no longer let a later valid measurement overwrite the verdict of an earlier one.
+  - *Plausibility.* The default total energy rule allows 1500 kWh instead of 500 kWh.
+    A session running backwards is always implausible, readings already scaled
+    (`Measurement.AlreadyScaled`: ISA EDL40, PCDF) are not scaled again, BSM sessions
+    are checked too, and the warning is said once per record.
+  - *Conflicting meter keys.* Two declarations of one energy meter with different
+    public keys within a record are a record error, and that meter verifies nothing
+    (`Formats.EnergyMeterIndex`).
+  - *Bounded archives.* At most 5 levels of nesting, 1000 entries and 50 MiB
+    decompressed (`IO.ArchiveReader`, `IO.ArchiveLimitException`); a file beyond a
+    limit, or one that does not decompress, is kept with its error instead of dropped.
+  - *Lossless merges.* `IO.ChargeTransparencyRecordMerger` keeps the warnings, errors
+    and unreadable data sets of every record, the first id, context and description,
+    and the actual earliest begin and latest end, compared as instants.
+  - `DocumentSignatureResult.ExcludedProperties` reports which properties a document
+    signature left out, without changing the caller's array.
+
 - **Every assembly records the commit it was built from** as `GitRepository` and
   `GitCommit` assembly metadata, marked `-dirty` when the working tree was not clean.
 
@@ -92,12 +132,10 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
 
 Deliberate, and listed with their reasons under "Deviations from ChargyCore.TS" in
 [PORTING_PLAN.md](PORTING_PLAN.md). Every record that verifies upstream verifies
-here as well, short of an SML file nested deeper than any meter writes one, and
-the verdicts that differ are on records upstream declines to judge at all.
+here as well, short of an SML file nested deeper than any meter writes one and an
+Alfen record exported as record JSON and imported again, and the verdicts that differ
+are on records upstream declines to judge at all.
 
-- OCMF on secp192k1, secp192r1, brainpool256r1 and brainpool384r1 verifies here and is
-  `InvalidPublicKey` upstream, because the JavaScript curve library does not carry
-  those curves.
 - A public key with explicit curve parameters is read here and refused upstream.
 - SML lists may nest at most 64 levels, because a deeper recursion ends a .NET process
   instead of raising an exception.
@@ -105,6 +143,16 @@ the verdicts that differ are on records upstream declines to judge at all.
   OCMF reading carries its own document's pagination counter, and
   `Authorization.IdentificationStatusText` keeps the word a SAFE 0.1 record wrote in
   `IS`.
+- A single record handed over alone is returned as it is rather than merged into a
+  fresh one, so it keeps what the format put on it.
+- A ZIP entry is held to the size its headers declare, and an entry that cannot be read
+  is skipped rather than failing the whole archive. A gzip file that decompresses to
+  nothing yields no entry.
+- Energy is computed in `decimal`: 28 significant digits, and a threshold beyond that
+  range saturates instead of becoming infinite.
+- The record JSON of an Alfen record carries neither the adapter identification nor
+  readings beyond 2^53 exactly, so such a record does not verify after a round trip
+  through its JSON. Upstream's record is its JSON, and does.
 - CTR-EV findings carry upstream's codes and severities, but their details are worded
   here. A CTR-EV quantity with an uncertainty and more than 28 significant digits is
   not read, because Styx keeps metrological values as `System.Decimal`; a plain one is

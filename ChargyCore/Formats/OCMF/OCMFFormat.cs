@@ -197,9 +197,13 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
             // The signature is checked before anything is made of the payload, so
             // that what an EV driver is shown and whether it is trustworthy are
-            // decided from the same reading of the document.
+            // decided from the same reading of the document. A document the
+            // scanner already turned down — an unknown signature encoding, or a
+            // signature that is no DER — keeps that verdict: trying keys on it
+            // would only replace the reason with a vaguer one.
             foreach (var document in scanned.Documents)
-                validator.Validate(document, publicKeys, PublicKeyEncoding);
+                if (document.ValidationStatus == VerificationResult.Unvalidated)
+                    validator.Validate(document, publicKeys, PublicKeyEncoding);
 
             // Documents that disagree about who was charging, on which meter, are
             // not one charging session however they arrived. The first group is
@@ -319,8 +323,14 @@ namespace cloud.charging.open.chargy.Formats.OCMF
             var meterSerial  = meterSerialNumber ?? gatewaySerial;
             var paging       = Text(payload, "PG");
 
-            if (meterSerial is null || paging is null)
-                return Invalid("UnknownOrInvalidChargingSessionFormat");
+            // ChargyCore.TS checks these, and "IS" — a boolean in OCMF 1.x, a
+            // word in the SAFE 0.1 reference data — in one condition, and a
+            // payload failing it falls through to a bare InvalidSessionFormat
+            // without a message. The same answer here, so that both say the
+            // same about the same document.
+            if (meterSerial is null || paging is null ||
+                payload["IS"]?.Type is not (JTokenType.Boolean or JTokenType.String))
+                return new SessionCryptoResult(SessionVerificationResult.InvalidSessionFormat);
 
             #endregion
 

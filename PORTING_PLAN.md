@@ -389,7 +389,8 @@ Git repo, AGPL `LICENSE`, `README.md`, `SECURITY.md`, `CONTRIBUTING.md`,
 into `ChargyCoreTests/TestData/` — 203 of them at the time, 204 since the v0.12.0
 sync in `f3bab3c`, 236 since v0.13.0 brought the OCMF-Test-01 live link series, and
 256 since v0.16.1 regenerated it, and 265 since `90250de` brought the POI session and
-live session documents (see §7b); `c87d282` added none.
+live session documents (see §7b); `c87d282` added none, and `7a3910f` added
+`ALFEN/signed-negative-scale.alfen`, 266 in all.
 
 Two additions over the original plan:
 
@@ -895,6 +896,13 @@ Harmless for real meter readings, which stay well below 2^31, and faithfully
 reproduced by `ChargyLib.GetInt64Bytes` so that genuine measurements keep
 verifying. Worth a bounds check in both implementations rather than a silent wrap.
 
+*Since `cc2c2f7`/`0946b61` (ChargyCore 0.19):* upstream writes meter readings with
+`SetUInt64D` / `SetInt64D`, true 64 bit with a range check, and so does this port
+(`ChargyLib.SetUInt64D` / `SetInt64D`, little-endian when reversed). A reading that
+does not fit its register — a fraction, `-1` on an unsigned one, `2^64 - 1` on a
+signed one — is `InvalidMeasurement`. `GetInt64Bytes` is left to the timestamps,
+where upstream still uses `getInt64Bytes()` too.
+
 ### Merging one record into a fresh one loses what the format put on it
 
 `MergeChargeTransparencyRecords` builds a new record and copies the fields it
@@ -912,6 +920,13 @@ format-specific data the comment already anticipated.
 This port returns the record itself when exactly one file held one, because there
 is nothing to merge in that case; the public keys and unreadable files are added
 to it. Worth the same in ChargyCore.TS.
+
+*Since `7a3910f` (ChargyCore 0.19.1):* upstream still merges into a fresh record,
+but no longer loses anything on the way: warnings, errors and unreadable data sets
+are appended, the first id, context and description win, and begin and end are
+the earliest and latest instants rather than the first strings.
+`IO.ChargeTransparencyRecordMerger` does the same here for two records or more;
+the single-record shortcut stays (§8).
 
 ---
 
@@ -1356,6 +1371,112 @@ repository blobs.
 
 753 tests pass.
 
+### `cc2c2f7`…`0946b61` — the audit hardening of ChargyCore 0.19
+
+Baseline moves to `0946b61`: upstream v0.19.2. One fixture is new,
+`ALFEN/signed-negative-scale.alfen`; `SAFE/SAFE-Testdata-04.expected.txt`,
+`i18n.json`, `validationRules.json` and four documentation files (`AUDIT.md` among
+them) changed and are carried byte for byte.
+
+* **`cc2c2f7` — strict ASN.1 DER** ✅ **ported** as `Crypto.ASN1DER` with
+  `DERSubjectPublicKeyInfo` and `DERECDSASignature`. BouncyCastle reads BER, so the
+  bytes are checked first: definite minimal lengths, minimal positive integers, a BIT
+  STRING without unused bits, SEC1 points of the right length, nothing after the end.
+  `ECDSASignatureSuite`, `ECCurveVerifier.TryDecodeDERSignature` and
+  `PublicKeyParser.TryParseDER` go through it; the last one still takes explicit curve
+  parameters (§8). The error messages are upstream's.
+* **`cc2c2f7` — OCMF keys have to fit the algorithm** ✅ **ported** in
+  `OCMFSignatureValidator`: `id-ecPublicKey`, the curve OID of the `SA`, an
+  uncompressed point of exactly the curve's length — otherwise `InvalidPublicKey` with
+  `Verification_PublicKeyDecodingFailed`. An `SA` without a curve is now
+  `UnknownSignatureFormat`, which moves `SAFE-Testdata-04` upstream from
+  `InvalidPublicKey` to `UnknownSignatureFormat` (§8).
+* **`cc2c2f7` — OCMF scanning** ✅ **ported** in `OCMFDocumentScanner`: braces inside
+  JSON strings do not count, the string state resets at `|`, and payload and signature
+  go through `ChargyLib.ParseJSONWithoutDuplicateKeys`, which also catches a name
+  repeated through a Unicode escape. Following the new branch tests showed a gap of
+  this port's own: a document the scanner had already turned down (unknown `SE`,
+  signature that is no DER) was validated anyway and ended `InvalidSignature`.
+  `OCMFFormat` now validates only what is still `Unvalidated`, as upstream does.
+* **`cc2c2f7`/`0946b61` — 64-bit readings** ✅ **ported**, see §7a.
+* **`cc2c2f7`/`7a3910f` — a failure stays a failure** ✅ **ported** as
+  `ACrypt.CombineSessionStatus`: Alfen, BSM, EMH, GDF and Mennekes fold the session
+  status so that a later valid measurement cannot hide an earlier failure; OCMF does
+  it per measurement. ChargePoint sets `AtLeastTwoMeasurementsRequired` only over a
+  status that is still good.
+* **`cc2c2f7` — document signatures** ✅ **ported**: the effective excluded properties
+  are reported (`DocumentSignatureResult.ExcludedProperties`) and the caller's array
+  is no longer the one that gets used.
+* **`7a3910f`/`0946b61` — energy plausibility** ✅ **ported** in
+  `ChargeTransparencyRecordProcessor`: the energy measurement is found by name or by
+  its `value` phenomenon, `Measurement.AlreadyScaled` (ISA EDL40 and PCDF) keeps a
+  reading from being scaled twice, BSM readings use their `RCR` scale, a negative
+  delta is always implausible, `mWh` is milli and every other spelling of `MWh` mega,
+  unit code 30 means Wh, and the warning is said once per record. The default rule
+  allows 1500 kWh.
+* **`0946b61` — conflicting meter keys** ✅ **ported** as `Formats.EnergyMeterIndex`:
+  the same meter declared with two different sets of public keys is a record error,
+  and the meter is not found for any reading.
+* **`7a3910f`/`0946b61` — archives** ✅ **ported** in `ArchiveReader` and
+  `ContentFormatDetector`: nesting depth 5, 1000 entries and 50 MiB decompressed over
+  the whole input, `ArchiveLimitException` for the throwing variants, and a file that
+  hits a limit or does not decompress (gzip and bzip2 included) is kept with its error.
+* **`7a3910f` — merging** ✅ **ported** as `IO.ChargeTransparencyRecordMerger`, see §7a.
+* **Tests** ✅ **ported** as far as they reach the .NET API: `ASN1DERTests` (ASN1 and
+  the DER branches of CoreBranchCoverage, with upstream's seeded fuzzing),
+  `SecurityHardeningTests`, `AdversarialSecurityTests` (bzip2 and gzip bombs, a ZIP
+  that lies about its size, duplicate keys, hostile containers, 60 seeded mutations of
+  OCMF, Alfen and PCDF), `PTBAuditRegressionTests`, `Secp224k1Tests`,
+  `OCMFPublicKeyValidationTests` (the SPKI and `SA` branches of
+  OCMFAndMeterKeyBranchCoverage), `ChargeTransparencyRecordMergerTests` and the new
+  Alfen and EDL40 cases. `AChargyTests.Verify` takes `ValidationRules` now. The Mulberry32
+  generator is upstream's bit for bit, so both fuzz the same inputs. One test takes a
+  different route: upstream reverses the readings of an Alfen record in its JSON and
+  imports that, which this port's record JSON cannot carry (§8); the test hands the
+  two signed data sets over in reverse order instead.
+* **Not ported:** the DOM removal and `BuildMeasurementDetails` /
+  `CheckMeterPublicKeySignatureResult` (this port never produced HTML; the
+  verification trace covers it), dropping elliptic, asn1.js, moment and base32-decode
+  and the `Chargy` constructor that took them, the browser/node split of the QR code
+  reader, the bundle and declaration files, the browser and bundle tests, the
+  presentation helpers `UTC2human` and `formatLocal*`, the prototype pollution test
+  (JSON.NET builds no objects from member names), the tests of noble-only APIs
+  (`CompatibleCurve`, `signJSONMessage`, canonical JSON), the EMH and
+  OCMFErrorPropagation test edits that only swap libraries, the remaining
+  branch-coverage tests of upstream internals, and `495bbb8`, `567fc73`, `7d3c426` —
+  SBOM, reproducible-build and release scripts — beyond the documentation they changed.
+
+856 tests pass, 103 more than before this sync.
+
+#### Follow-up: the cross-platform conformance suite
+
+The conformance suite runs ChargyCore.NET and ChargyCore.TS over all 282 shared
+fixtures and compares the results. Against this sync three causes remained, and all
+three now give upstream's answer:
+
+* **OCMF curves upstream does not verify.** `secp192k1`, `secp192r1`,
+  `brainpool256r1` and `brainpool384r1` are `UnknownSignatureFormat` with
+  `Verification_UnknownSignatureFormat` for the session and every reading, as in
+  ChargyCore.TS. Decisions 9 and 10 are reversed and the two rows are gone from the
+  deviations in §8; `SAFE-Testdata-04` matches its golden file unchanged.
+* **Public key files given alone** name their algorithm as upstream's
+  `TryToParseDERPublicKey` does: type `ecPublicKey` (`1.2.840.10045.2.1`) and the curve
+  as `secp224k1`, `secp256r1`, `secp384r1` or `secp521r1` with its object identifier,
+  every other curve `unknown`; EdDSA and ML-DSA keys keep their names.
+  `PublicKeyParser.KeyFileTypeOf` and `KeyFileAlgorithmOf` build them;
+  `ParsedPublicKey.Algorithm` (`ECDSA-P256` and so on) is unchanged for everything else.
+* **An OCMF payload without `MS`/`GS`, `PG` or an `IS` that is a boolean or a word** —
+  `PTBContainer/ptb-simple.json` and `ptb-simple-signature_invalid.json` among them —
+  is `InvalidSessionFormat` without a message. Upstream checks these fields and the
+  optional ones in one condition of `tryToParseOCMFv1_0` and falls through to a bare
+  `InvalidSessionFormat` when it fails: a generic fall-through, not a bug, so this port
+  says the same rather than its own "Unknown or invalid charging session format!".
+  A payload without `IS` used to be accepted here.
+
+854 tests pass: the curve tests now pin the unverified result, a few of them merged
+into one parameterised test, `ECCPublicKeyFiles_AreNamedAsChargyCoreTSNamesThem` pins
+the key file names, and the PTB demo fixtures assert the missing message.
+
 ---
 
 ## 7c. Known limitations of this port
@@ -1403,8 +1524,8 @@ defines no context, so every fixture continues to sign and verify with none.
 | 6 | QR code decoding lives where? | **Revised in Phase 3.** Decision 4 put the default implementations in the core library. The PDF reader is there, and needs no dependency at all. The QR decoder is not: it pulls SkiaSharp with its native binaries, plus Svg.Skia and ZXing.Net. It therefore moved into **`ChargyCore.QRCodes`**, behind `IQRCodeDecoder`. This is closer to ChargyCore.TS than the original decision was — there the `canvas` / `pngjs` / `jpeg-js` modules are *optional* dependencies loaded at runtime, and QR reading degrades gracefully when they are absent. Without a decoder Chargy passes QR images through untouched, exactly as the TypeScript does |
 | 7 | PDF/A-3 reading: hand-rolled or `PdfPig`? | **Hand-rolled**, as decision 4 preferred. Rather than parse cross-reference tables, `PDFDocument` scans the file for `N G obj` definitions directly. That treats classic tables, cross-reference streams, incremental updates and *damaged* tables all the same way — and a charge transparency record is far too important to lose to a table some invoice generator got wrong. Object streams, `FlateDecode`, `ASCIIHexDecode`, `ASCII85Decode` and the PNG predictors are supported; encrypted PDFs yield nothing |
 | 8 | Where does the PDF reader live? | **Styx**, as `org.GraphDefined.Vanaheimr.Illias.PDFDocument` / `PDFParser` / `PDFObject` / `PDFEmbeddedFile`, next to the existing CBOR, COSE, CSV and JSON readers. Reading embedded files out of a PDF/A-3 is not a Chargy concern — ZUGFeRD and Factur-X invoices work the same way. The code was written from scratch against the PDF specification rather than derived from ChargyCore.TS, which uses `pdfjs-dist`, so it carries Styx's Apache-2.0 header. What stays in ChargyCore is `PDFAttachmentExtractor`: the closed list of attachment types worth looking at, behind `IPDFAttachmentExtractor` |
-| 9 | The OCMF secp192 curves | **Deviation from ChargyCore.TS, on purpose.** ChargyCore.TS recognises `ECDSA-secp192k1-SHA256` and `ECDSA-secp192r1-SHA256` but maps neither to a curve, so both end as `InvalidPublicKey`: its JavaScript curve library does not carry them. BouncyCastle does, so this port verifies them. The difference is one-directional and safe — every record that verifies in ChargyCore.TS verifies here, and the only records judged differently are the ones the TypeScript implementation declines to judge at all. No golden file is affected, because no fixture uses these curves |
-| 10 | The OCMF brainpool curves | **The same decision, taken again.** `ECDSA-brainpool256r1-SHA256`, `ECDSA-brainpool384r1-SHA256` and `ECDSA-brainpool384r1-SHA384` were the last three OCMF algorithms this port recognised without being able to check, and BouncyCastle carries RFC 5639 as well. Deciding it a second time was mostly about the name: OCMF writes `brainpool256r1`, everyone else writes `brainpoolP256r1`, and the missing letter is the whole difference between a checkable charging session and an unverifiable one. `ECCurveVerifier` accepts both spellings; the algorithm table names the curve the way RFC 5639 does, which is also what a parsed public key reports. Every ECDSA algorithm OCMF names now resolves to a verifier, and a test states that as a rule so the next curve added cannot quietly miss it |
+| 9 | The OCMF secp192 curves | **Not verified, exactly as in ChargyCore.TS — the decision reversed.** ChargyCore.TS recognises `ECDSA-secp192k1-SHA256` and `ECDSA-secp192r1-SHA256` but maps neither to a curve, so both end as `UnknownSignatureFormat` with `Verification_UnknownSignatureFormat` since `cc2c2f7`. This port used to verify them, because BouncyCastle carries the curves. It no longer does: Chargy Web, Desktop and Mobile all run ChargyCore.TS, and an EV driver has to get the same answer about the same charging session whichever Chargy they use — a verdict only one implementation gives is not one the driver can rely on. The algorithm table keeps the curve each entry would be in a comment, so adding it back is one word once ChargyCore.TS verifies it. `SAFE-Testdata-04`, signed with `ECDSA-secp192k1-SHA256`, matches upstream's golden file unchanged since |
+| 10 | The OCMF brainpool curves | **The same decision, reversed the same way.** `ECDSA-brainpool256r1-SHA256`, `ECDSA-brainpool384r1-SHA256` and `ECDSA-brainpool384r1-SHA384` are recognised and reported as `UnknownSignatureFormat`, as in ChargyCore.TS. `ECCurveVerifier` still reads both spellings of the curve — OCMF writes `brainpool256r1`, RFC 5639 `brainpoolP256r1` — for the formats and live link keys that use it; only the OCMF algorithm table no longer names it. `EveryECDSAAlgorithm_IsVerifiedExactlyWhereChargyCoreTSVerifiesIt` states the rule, so the next curve added to either side cannot quietly drift apart |
 | 11 | The public keys of a live link that are not hexadecimal, and COSE keys in particular | **Read where they can be, reported where they cannot — never dropped.** A DER `SubjectPublicKeyInfo` stays the canonical form of a key, because it names its curve by object identifier and every curve has one. A COSE key can only name a curve of the IANA "COSE Elliptic Curves" registry: P-256, P-384, P-521, X25519, X448, Ed25519, Ed448, secp256k1 (RFC 8812) and brainpoolP256r1 to brainpoolP512r1. **secp192r1, secp192k1 and secp224k1 are not in it** — exactly the curves of the EMH, GDF, Alfen and legacy ChargePoint meters and of the OCMF secp192 algorithms. That gap is in the registry, not in an implementation: Styx's `COSECurve` covers the registry completely, and `TheGapIsInTheRegistry` pins that no COSE key on those curves can be written. A private-use `crv` (below −65536) would only move the problem, since nobody but its author can read it, so it is refused rather than offered. `LiveLinkPublicKey` reads the `encodings` pipeline of a key: `hex`, `base64`, `base64url` and `PEM` text; a `SubjectPublicKeyInfo` or raw key as it is (an EdDSA or ML-DSA `SubjectPublicKeyInfo` unwrapped to the raw octets its verifier takes); a `COSE_Key` through Styx's `COSEKey`, an EC2 key becoming the `SubjectPublicKeyInfo` of its curve and an OKP or AKP key its raw octets; an `ECPoint` wrapped with the curve its `algorithm` names. A hexadecimal key reaches the verifier byte for byte as before. A key that cannot be read used to be skipped without a word, and the readings it signed then failed against the remaining keys as if their signatures did not match. It is now kept with its reason: such a reading takes that key's verdict — `UnknownPublicKeyFormat`, or `InvalidPublicKey` for a value that does not decode — together with the reason, unless it failed for a reason of its own that no key would have changed, and the record carries one error per unreadable key. A COSE key whose curve is missing, unregistered or private-use says so with its own message, `Verification_COSEKeyCurveNotExpressible`, under `UnknownPublicKeyFormat`: no new `VerificationResult` member, because those names are the wire format of the golden reports. Key ids are unaffected: `keyIdGeneration` hashes the `SubjectPublicKeyInfo` whatever form a key is stored in, so an id is defined for every curve. The format README under `ChargyCoreTests/TestData/ChargeTransparencyLive/` lists `["COSE_Key", "CBOR", "base64url"]` without this restriction, but it is one of the fixtures shared with ChargyCore.TS byte for byte, so the note went upstream first: ChargyCore.TS `29d1d01` carries it, together with the same reading of live link keys, and it arrived here with the sync of that commit, §7b |
 
 ### Deviations from ChargyCore.TS
@@ -1414,23 +1535,29 @@ short and reviewable, because every entry weakens the golden-file parity contrac
 
 | Where | Difference | Why |
 |---|---|---|
-| OCMF `secp192k1` / `secp192r1` | Verified here, `InvalidPublicKey` in ChargyCore.TS | BouncyCastle carries the curves; the JavaScript library does not. Decision 9 |
-| OCMF `brainpool256r1` / `brainpool384r1` | Verified here, `InvalidPublicKey` in ChargyCore.TS | The same reason and the same direction. Decision 10 |
 | `PublicKeyParser.TryParseDER` with explicit curve parameters | Read as the curve they describe here, refused in ChargyCore.TS | Upstream's ASN.1 schema expects the curve's object identifier and cannot decode anything else. The parameters are taken only for a curve this port verifies on, and only when field, coefficients, generator, order and cofactor all match, so a well-known curve with a generator of its own still yields no key (CVE-2020-0601). Same direction as decisions 9 and 10: a key that upstream reads, this port reads the same. `PublicKeyParserTests` |
 | `SmlReader` | SML lists may nest at most 64 levels | The reader is recursive and the input is a file somebody sent us. A few kilobytes of nothing but "list of one" exhausts the stack, and in .NET that ends the process instead of raising something catchable — a JavaScript engine turns the same input into an ordinary exception, so upstream needs no limit. A real GetListRes nests about seven levels. |
 | OCMF `ocmf.lossCompensation` | Carried only when it is one: `LR` and `LU` both present | ChargyCore.TS keeps the raw `LC` object whatever it holds and separately checks the two fields before building a cable. A typed model cannot hold a malformed one, and a resistance without a unit is not a resistance — carrying it as if it were would put a number into the record that means nothing. The cable is built under exactly the same condition in both. |
 | OCMF pagination on a reading | Each reading carries **its own** document's counter | ChargyCore.TS stamps every reading with the *first* document's counter. Invisible for a single-document record and wrong for the KEBA records, where a hundred documents with a hundred different counters make up one charging session. |
+| Merging a single record | Returned as it is; upstream merges it into a fresh record | Nothing to merge, and the copy can only lose what the format put on the record (§7a). Two records or more merge exactly as upstream merges them |
+| ZIP limits | The declared uncompressed size of each entry counts, and an entry that cannot be read is skipped | `System.IO.Compression` reads the central directory and enforces the declared size while inflating; upstream also compares a STORED entry's compressed size and gives up on the whole archive. Every limit still holds: nothing beyond 50 MiB or 1000 entries is ever produced |
+| A gzip file that decompresses to nothing | No entry here, an empty one upstream | An empty file carries no record either way |
+| Energy plausibility arithmetic | `decimal`: 28 significant digits, saturating | Upstream uses `Decimal.js` with arbitrary exponents. No meter reading comes near the limit; a threshold beyond it compares as the largest decimal instead of overflowing |
+| BSM reading without `RCR` | Scale 0 here, the phenomenon's scale upstream | A BSM snapshot without `RCR` does not verify, so the plausibility of its energy is moot |
+| Meters of a record | Also the station meters below operators and pools are indexed; upstream also indexes operator-level EVSEs | Both look in every place their own record model has; no fixture declares a meter where only one of them looks |
+| Merge instants | `DateTimeOffset.TryParse` with `AssumeUniversal`, after replacing the first `,` | Upstream uses `Date.parse`. Both read ISO 8601 alike, a bare date-time as UTC; they may disagree on non-ISO text, which no format writes |
+| Alfen verification of a measurement that is not Alfen's | `InvalidMeasurement` with an error | Upstream reads whatever fields the plain object has. A typed model knows it is the wrong measurement |
+| Alfen records as CTR JSON | The adapter identification is not written, and readings travel as JSON numbers | Upstream's record is the JSON. A re-imported Alfen record does not verify here, while upstream's does — found by the negative-delta test of `0946b61`, which takes another route here (§7b). Pre-existing, not introduced by this sync |
 | CTR-EV finding details | Same codes and severities, own wording | The codes are the contract; the sentences are for people, and are written the way the rest of this port writes them. No golden report contains a CTR-EV finding. |
 | CTR-EV quantities beyond 28 significant digits | Read only without an uncertainty | Styx's `MetrologicalValue` holds a `System.Decimal`, decision 5. A plain magnitude that does not fit is read exactly from its text (only its unit goes through Styx), so a 30-digit energy register still balances, as upstream's EVExtensionsM1 energy register test requires (`EVExtensionsM1Tests.ChecksTheEnergyRegister`). |
 | CTR-EV records merged from several files | The merged record lists no `electricVehicles` | The vehicles of a CTR-EV record are read from the JSON as it arrived (`ChargeTransparencyRecord.ElectricVehicles`), not modelled as entities, so the merge of several records, which works on entities, cannot carry them. Every session keeps its EV evidence and the verification that was done on its own record before the merge; upstream additionally lists the vehicles. `EVDualCTRMerge.ReconcileDualCTRs` is the way to join a station's and a vehicle's record of one session. |
 | `Authorization.IdentificationStatusText` | New field, alongside the boolean | OCMF 1.x writes a boolean in `IS`; the 0.1 reference data of the SAFE transparency software wrote `"VERIFIED"`. ChargyCore.TS keeps whichever arrived in one loosely typed field. Reducing the word to `true` would claim the meter said something simpler than it did, and dropping it lost the only thing it said at all. |
 
-This costs exactly one golden file. `SAFE-Testdata-04` is signed with
-`ECDSA-secp192k1-SHA256`, so ChargyCore.TS reports `InvalidPublicKey` on three lines
-where this port reports `ValidSignature`. `SAFETestdata04_IsSignedOnACurveChargyCoreTSCannotVerify`
-compares against the golden file with exactly that substitution applied, rather than
-disabling the test or editing the fixture: every other line still has to match, and
-the day ChargyCore.TS gains the curve the test fails and says so.
+No golden file is affected. `SAFE-Testdata-04`, signed with `ECDSA-secp192k1-SHA256`,
+used to be the one exception, while this port verified that curve; since the follow-up
+to the 0.19 sync (§7b) it reports `UnknownSignatureFormat` as upstream does, and
+`SAFETestdata04_IsSignedOnACurveChargyCoreTSDoesNotVerify` compares it against the
+golden file without any substitution.
 
 Everything else that looked like a bug was reported upstream and fixed there rather
 than worked around here — the `secp512r1` typo, the host-timezone dependency in the

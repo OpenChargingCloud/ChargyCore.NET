@@ -441,6 +441,7 @@ namespace cloud.charging.open.chargy.Crypto
             var encodings   = AsStringArray(entry["encodings"]);
             var signedData  = entry["signedData"] as JObject;
 
+            // Set once worked out below, and a copy: the caller's document is never changed.
             List<String>? excludedProperties = null;
 
             // Everything the result can say about this entry, whatever happens below.

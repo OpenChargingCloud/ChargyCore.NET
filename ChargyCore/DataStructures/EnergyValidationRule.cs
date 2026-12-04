@@ -94,15 +94,79 @@ namespace cloud.charging.open.chargy
         /// The given amount of energy in kWh, or null when the unit is unknown.
         /// </summary>
         /// <param name="Value">An amount of energy.</param>
-        /// <param name="Unit">Its unit: "Wh", "kWh" or "MWh".</param>
-        public static Decimal? EnergyInKWh(Decimal Value, String Unit)
+        /// <param name="Unit">Its unit: "Wh", "kWh", "MWh" or "mWh".</param>
+        public static Decimal? EnergyInKWh(Decimal Value, String? Unit)
 
-            => Unit.Trim().ToLowerInvariant() switch {
-                   "wh"   => Value / 1000,
-                   "kwh"  => Value,
-                   "mwh"  => Value * 1000,
-                   _      => null
-               };
+            => ExponentToKWh(Unit) is Int32 exponent
+                   ? ScaleByPowerOfTen(Value, exponent)
+                   : null;
+
+        #endregion
+
+        #region (static) ExponentToKWh(Unit)
+
+        /// <summary>
+        /// The power of ten that turns an amount in the given unit into kWh, or
+        /// null when the unit is not one of energy.
+        ///
+        /// The unit names are matched case-insensitively, as ChargyCore.TS does,
+        /// with the one exception where case is the whole meaning: "mWh" is a
+        /// milliwatt hour and "MWh" a megawatt hour, nine orders of magnitude
+        /// apart. Any other spelling of the two is read as the megawatt hour,
+        /// which is the unit a charge transparency record plausibly means.
+        /// </summary>
+        /// <param name="Unit">An energy unit.</param>
+        public static Int32? ExponentToKWh(String? Unit)
+        {
+
+            var symbol = Unit?.Trim();
+
+            return symbol?.ToLowerInvariant() switch {
+                       "wh"   => -3,
+                       "kwh"  =>  0,
+                       "mwh"  => symbol == "mWh" ? -6 : 3,
+                       _      => null
+                   };
+
+        }
+
+        #endregion
+
+        #region (static) ScaleByPowerOfTen(Value, Exponent)
+
+        /// <summary>
+        /// The given value times ten to the power of the given exponent.
+        ///
+        /// System.Decimal holds 28 digits, where ChargyCore.TS calculates with
+        /// arbitrary precision. A result too large for a decimal is pinned to the
+        /// largest one of its sign, which keeps every comparison against a
+        /// realistic threshold correct; a result too small to represent becomes 0.
+        /// </summary>
+        /// <param name="Value">A value.</param>
+        /// <param name="Exponent">A power of ten.</param>
+        public static Decimal ScaleByPowerOfTen(Decimal Value, Int32 Exponent)
+        {
+
+            var result = Value;
+
+            try
+            {
+
+                for (var i = 0; i < Exponent && result != 0; i++)
+                    result *= 10;
+
+                for (var i = 0; i > Exponent && result != 0; i--)
+                    result /= 10;
+
+            }
+            catch (OverflowException)
+            {
+                return Value < 0 ? Decimal.MinValue : Decimal.MaxValue;
+            }
+
+            return result;
+
+        }
 
         #endregion
 

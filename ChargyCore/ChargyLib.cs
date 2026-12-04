@@ -558,6 +558,68 @@ namespace cloud.charging.open.chargy
 
         #endregion
 
+        #region ParseJSONWithoutDuplicateKeys(Text)
+
+        /// <summary>
+        /// Parse JSON exactly like <see cref="ParseJSON"/>, but refuse any object
+        /// that names a member twice — also when one of the two spellings uses a
+        /// Unicode escape, since that is the same name once decoded.
+        ///
+        /// JSON leaves duplicate names undefined, and parsers disagree: one keeps
+        /// the first value, another the last. For signed JSON such as an OCMF
+        /// payload that is a parser differential an attacker can use, showing the
+        /// driver one meter reading while a different verifier checks another. A
+        /// document that is ambiguous is therefore not read at all.
+        /// </summary>
+        /// <param name="Text">A JSON document.</param>
+        /// <exception cref="JsonReaderException">When the text is not valid JSON, or an object holds a member name twice ("Duplicate JSON property key: ...").</exception>
+        public static JObject ParseJSONWithoutDuplicateKeys(String Text)
+        {
+
+            var json = ParseJSON(Text);
+
+            // A second pass over the tokens, where the reader has already decoded
+            // every escape in the member names.
+            using var reader = new JsonTextReader(new StringReader(Text)) {
+                                   DateParseHandling  = DateParseHandling.None,
+                                   FloatParseHandling = FloatParseHandling.Double
+                               };
+
+            var objects = new Stack<HashSet<String>?>();
+
+            while (reader.Read())
+            {
+                switch (reader.TokenType)
+                {
+
+                    case JsonToken.StartObject:
+                        objects.Push(new HashSet<String>(StringComparer.Ordinal));
+                        break;
+
+                    case JsonToken.StartArray:
+                        objects.Push(null);
+                        break;
+
+                    case JsonToken.EndObject:
+                    case JsonToken.EndArray:
+                        objects.Pop();
+                        break;
+
+                    case JsonToken.PropertyName:
+                        var name = (String) reader.Value!;
+                        if (objects.Peek()?.Add(name) == false)
+                            throw new JsonReaderException($"Duplicate JSON property key: {name}");
+                        break;
+
+                }
+            }
+
+            return json;
+
+        }
+
+        #endregion
+
         #region ToISO8601               (Timestamp)
 
         /// <summary>
@@ -947,6 +1009,87 @@ namespace cloud.charging.open.chargy
                    Offset,
                    Reverse
                );
+
+        #endregion
+
+        #region SetUInt64D          (CryptoBuffer, Value, Offset, Reverse = false)
+
+        /// <summary>
+        /// Write an unsigned meter reading into the signature buffer as a true
+        /// 64 bit value, most significant byte first, or least significant byte
+        /// first when reversed.
+        ///
+        /// Unlike <see cref="SetUInt64(Span{Byte}, Int64, Int32, Boolean)"/> this
+        /// keeps all 64 bits: a reading above 2^31 is written as itself rather than
+        /// as its lower 32 bits, so a signature over the large value can verify and
+        /// a signature over the truncated one can no longer be passed off for it.
+        /// A value the meter cannot have signed — a fraction, a negative number, or
+        /// one beyond 2^64 - 1 — is refused instead of being silently wrapped.
+        /// </summary>
+        /// <param name="CryptoBuffer">The signature buffer.</param>
+        /// <param name="Value">The meter reading.</param>
+        /// <param name="Offset">Where in the buffer to write.</param>
+        /// <param name="Reverse">Whether to write the least significant byte first.</param>
+        /// <returns>The written bytes as a hexadecimal string, for the verification trace.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">When the value is no integer in [0, 2^64 - 1].</exception>
+        public static String SetUInt64D(Span<Byte>  CryptoBuffer,
+                                        Decimal     Value,
+                                        Int32       Offset,
+                                        Boolean     Reverse = false)
+        {
+
+            if (Value != Decimal.Truncate(Value) || Value < 0m || Value > UInt64.MaxValue)
+                throw new ArgumentOutOfRangeException(nameof(Value), Value, "Unsigned 64-bit meter reading must be an integer in [0, 2^64 - 1]");
+
+            var target = CryptoBuffer.Slice(Offset, 8);
+
+            if (Reverse)
+                BinaryPrimitives.WriteUInt64LittleEndian(target, (UInt64) Value);
+            else
+                BinaryPrimitives.WriteUInt64BigEndian   (target, (UInt64) Value);
+
+            return ToHex(target);
+
+        }
+
+        #endregion
+
+        #region SetInt64D           (CryptoBuffer, Value, Offset, Reverse = false)
+
+        /// <summary>
+        /// Write a signed meter reading into the signature buffer as a true 64 bit
+        /// two's complement value, most significant byte first, or least
+        /// significant byte first when reversed.
+        ///
+        /// For the meters whose register is signed (Alfen). A value outside
+        /// [-2^63, 2^63 - 1], or a fraction, is refused for the same reason as in
+        /// <see cref="SetUInt64D"/>.
+        /// </summary>
+        /// <param name="CryptoBuffer">The signature buffer.</param>
+        /// <param name="Value">The meter reading.</param>
+        /// <param name="Offset">Where in the buffer to write.</param>
+        /// <param name="Reverse">Whether to write the least significant byte first.</param>
+        /// <returns>The written bytes as a hexadecimal string, for the verification trace.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">When the value is no integer in [-2^63, 2^63 - 1].</exception>
+        public static String SetInt64D(Span<Byte>  CryptoBuffer,
+                                       Decimal     Value,
+                                       Int32       Offset,
+                                       Boolean     Reverse = false)
+        {
+
+            if (Value != Decimal.Truncate(Value) || Value < Int64.MinValue || Value > Int64.MaxValue)
+                throw new ArgumentOutOfRangeException(nameof(Value), Value, "Signed 64-bit meter reading must be an integer in [-2^63, 2^63 - 1]");
+
+            var target = CryptoBuffer.Slice(Offset, 8);
+
+            if (Reverse)
+                BinaryPrimitives.WriteInt64LittleEndian(target, (Int64) Value);
+            else
+                BinaryPrimitives.WriteInt64BigEndian   (target, (Int64) Value);
+
+            return ToHex(target);
+
+        }
 
         #endregion
 

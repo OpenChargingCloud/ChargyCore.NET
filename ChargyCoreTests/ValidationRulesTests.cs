@@ -31,10 +31,14 @@ namespace cloud.charging.open.chargy.tests
     public class ValidationRulesTests : AChargyTests
     {
 
-        #region The_embedded_default_rule_warns_above_500_kWh()
+        #region The_embedded_default_rule_warns_above_1500_kWh()
 
+        /// <summary>
+        /// The default as ChargyCore.TS ships it since cc2c2f7, which raised it
+        /// from 500 kWh.
+        /// </summary>
         [Test]
-        public void The_embedded_default_rule_warns_above_500_kWh()
+        public void The_embedded_default_rule_warns_above_1500_kWh()
         {
 
             var rule = ValidationRules.Default.TotalEnergy;
@@ -44,12 +48,12 @@ namespace cloud.charging.open.chargy.tests
             Assert.Multiple(() => {
 
                 Assert.That(rule!.Operator,   Is.EqualTo(ValidationRuleOperator.GreaterThan));
-                Assert.That(rule.Threshold,  Is.EqualTo(500m));
+                Assert.That(rule.Threshold,  Is.EqualTo(1500m));
                 Assert.That(rule.Unit,       Is.EqualTo("kWh"));
                 Assert.That(rule.Level,      Is.EqualTo(SeverityLevel.Low));
 
-                Assert.That(rule.IsViolatedBy(500.0m),  Is.False);
-                Assert.That(rule.IsViolatedBy(500.1m),  Is.True);
+                Assert.That(rule.IsViolatedBy(1500.0m),  Is.False);
+                Assert.That(rule.IsViolatedBy(1500.1m),  Is.True);
 
             });
 
@@ -148,7 +152,8 @@ namespace cloud.charging.open.chargy.tests
         [TestCase("Wh",     500, 0.5)]
         [TestCase("kWh",    500, 500)]
         [TestCase("MWh",      5, 5000)]
-        [TestCase(" mwh ",    5, 5000)]   // trimmed and case-insensitive
+        [TestCase(" mwh ",    5, 5000)]   // trimmed and case-insensitive ...
+        [TestCase("mWh", 5000000, 5)]     // ... except for the milliwatt hour
         public void Energy_units_are_normalized_to_kWh(String Unit, Int32 Value, Decimal ExpectedKWh)
         {
 

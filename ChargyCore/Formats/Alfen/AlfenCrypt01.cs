@@ -62,29 +62,33 @@ namespace cloud.charging.open.chargy.Formats.Alfen
         public override SessionCryptoResult VerifyChargingSession(ChargingSession ChargingSession)
         {
 
-            var sessionResult = SessionVerificationResult.UnknownSessionFormat;
+            SessionVerificationResult? sessionResult = null;
 
             foreach (var measurement in ChargingSession.Measurements)
             {
 
                 if (measurement.Values.Count <= 1)
                 {
-                    sessionResult = SessionVerificationResult.AtLeastTwoMeasurementsRequired;
+                    sessionResult = CombineSessionStatus(sessionResult, SessionVerificationResult.AtLeastTwoMeasurementsRequired);
                     continue;
                 }
 
                 foreach (var measurementValue in measurement.Values)
                     VerifyMeasurement(measurementValue);
 
-                // The session is only as good as its worst reading.
-                sessionResult = measurement.Values.All(value => value.Result?.Status == VerificationResult.ValidSignature)
-                                    ? SessionVerificationResult.ValidSignature
-                                    : SessionVerificationResult.InvalidSignature;
+                // A measurement is only as good as its worst reading, and the
+                // session only as good as its worst measurement.
+                sessionResult = CombineSessionStatus(
+                                    sessionResult,
+                                    measurement.Values.All(value => value.Result?.Status == VerificationResult.ValidSignature)
+                                        ? SessionVerificationResult.ValidSignature
+                                        : SessionVerificationResult.InvalidSignature
+                                );
 
             }
 
             return new SessionCryptoResult(
-                       sessionResult,
+                       sessionResult ?? SessionVerificationResult.UnknownSessionFormat,
                        Certainty: 0.5
                    );
 
@@ -110,6 +114,7 @@ namespace cloud.charging.open.chargy.Formats.Alfen
             if (MeasurementValue.Measurement is not AlfenMeasurement measurement)
             {
                 AddVerificationError(result, "Verification_UnexpectedError", "Not an Alfen measurement!");
+                result.Status = VerificationResult.InvalidMeasurement;
                 return result;
             }
 
@@ -117,28 +122,45 @@ namespace cloud.charging.open.chargy.Formats.Alfen
 
             Span<Byte> buffer = stackalloc Byte[82];
 
-            ChargyLib.SetHex        (buffer, measurement.AdapterId,                                    0);
-            ChargyLib.SetText       (buffer, measurement.AdapterFWVersion,                            10);
-            ChargyLib.SetHex        (buffer, measurement.AdapterFWChecksum,                           14);
-            ChargyLib.SetHex        (buffer, measurement.EnergyMeterId,                               16);
-            ChargyLib.SetHex        (buffer, MeasurementValue.StatusMeter   ?? "",                    26, true);
-            ChargyLib.SetHex        (buffer, MeasurementValue.StatusAdapter ?? "",                    28, true);
-            ChargyLib.SetUInt32     (buffer, (UInt32) (MeasurementValue.SecondsIndex ?? 0),           30, true);
-            // An Alfen data set stores a plain UTC UNIX timestamp, so no local
-            // offset is added — the parser already turned those seconds into an
-            // ISO 8601 timestamp in UTC, and adding an offset here would move the
-            // reading by exactly the meter's summer time.
-            ChargyLib.SetTimestamp32(buffer, MeasurementValue.Timestamp,                              34, AddMeterOffset: false);
-            // An Alfen data set always names what it measured. A measurement that
-            // did not would leave these bytes empty and fail its own signature,
-            // which is the right answer: the OBIS code is part of what was signed.
-            ChargyLib.SetHex        (buffer, ChargyLib.OBIS2Hex(measurement.OBIS ?? ""),             38);
-            ChargyLib.SetInt8       (buffer, measurement.UnitEncoded ?? 0,                            44);
-            ChargyLib.SetInt8       (buffer, measurement.Scale,                                       45);
-            ChargyLib.SetUInt64     (buffer, MeasurementValue.Value,                                  46, true);
-            ChargyLib.SetText       (buffer, chargingSession?.AuthorizationStart?.Id ?? "",           54);
-            ChargyLib.SetUInt32     (buffer, ParseUInt32(chargingSession?.InternalSessionId),         74, true);
-            ChargyLib.SetUInt32     (buffer, ParseUInt32(MeasurementValue.PaginationId),              78, true);
+            // A reading the buffer cannot hold — a fraction, or beyond a signed
+            // 64 bit register — was never signed by an Alfen adapter, so it is an
+            // invalid measurement rather than an invalid signature.
+            try
+            {
+
+                ChargyLib.SetHex        (buffer, measurement.AdapterId,                                    0);
+                ChargyLib.SetText       (buffer, measurement.AdapterFWVersion,                            10);
+                ChargyLib.SetHex        (buffer, measurement.AdapterFWChecksum,                           14);
+                ChargyLib.SetHex        (buffer, measurement.EnergyMeterId,                               16);
+                ChargyLib.SetHex        (buffer, MeasurementValue.StatusMeter   ?? "",                    26, true);
+                ChargyLib.SetHex        (buffer, MeasurementValue.StatusAdapter ?? "",                    28, true);
+                ChargyLib.SetUInt32     (buffer, (UInt32) (MeasurementValue.SecondsIndex ?? 0),           30, true);
+                // An Alfen data set stores a plain UTC UNIX timestamp, so no local
+                // offset is added — the parser already turned those seconds into an
+                // ISO 8601 timestamp in UTC, and adding an offset here would move the
+                // reading by exactly the meter's summer time.
+                ChargyLib.SetTimestamp32(buffer, MeasurementValue.Timestamp,                              34, AddMeterOffset: false);
+                // An Alfen data set always names what it measured. A measurement that
+                // did not would leave these bytes empty and fail its own signature,
+                // which is the right answer: the OBIS code is part of what was signed.
+                ChargyLib.SetHex        (buffer, ChargyLib.OBIS2Hex(measurement.OBIS ?? ""),             38);
+                ChargyLib.SetInt8       (buffer, measurement.UnitEncoded ?? 0,                            44);
+                ChargyLib.SetInt8       (buffer, measurement.Scale,                                       45);
+                // The adapter writes its register as a signed little endian 64 bit
+                // integer, so all 64 bits of it are signed, and a negative reading is
+                // a reading, not a wrapped-around unsigned one.
+                ChargyLib.SetInt64D     (buffer, MeasurementValue.Value,                                  46, true);
+                ChargyLib.SetText       (buffer, chargingSession?.AuthorizationStart?.Id ?? "",           54);
+                ChargyLib.SetUInt32     (buffer, ParseUInt32(chargingSession?.InternalSessionId),         74, true);
+                ChargyLib.SetUInt32     (buffer, ParseUInt32(MeasurementValue.PaginationId),              78, true);
+
+            }
+            catch (Exception exception)
+            {
+                AddVerificationError(result, "Verification_UnexpectedError", exception);
+                result.Status = VerificationResult.InvalidMeasurement;
+                return result;
+            }
 
             #endregion
 

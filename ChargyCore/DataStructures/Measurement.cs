@@ -96,6 +96,18 @@ namespace cloud.charging.open.chargy
         public Boolean?                         VerifyChain           { get; }
 
         /// <summary>
+        /// Whether the values are already expressed in <see cref="Unit"/>, rather
+        /// than as raw register ticks that still have to be multiplied by ten to
+        /// the power of <see cref="Scale"/>.
+        ///
+        /// Some formats (EDL40, PCDF) convert their readings while parsing and
+        /// keep the scale only to document what the meter itself wrote. Applying
+        /// that scale a second time makes 22 kWh look like 22 Wh, and turns every
+        /// plausibility rule on the session into a rule about a different number.
+        /// </summary>
+        public Boolean?                         AlreadyScaled         { get; }
+
+        /// <summary>
         /// Optional information about how the readings are signed.
         /// </summary>
         public SignatureInfos?                  SignatureInfos        { get; }
@@ -166,6 +178,7 @@ namespace cloud.charging.open.chargy
         /// <param name="VerifyChain">Whether the readings form a hash chain that has to be verified as a whole.</param>
         /// <param name="SignatureInfos">Optional information about how the readings are signed.</param>
         /// <param name="Phenomena">The individual quantities, for the meters that sign several at once.</param>
+        /// <param name="AlreadyScaled">Whether the values are already expressed in the unit, with the scale applied.</param>
         public Measurement(String                          EnergyMeterId,
                            String?                         Name,
                            String?                         OBIS,
@@ -178,7 +191,8 @@ namespace cloud.charging.open.chargy
                            String?                         ValueType       = null,
                            Boolean?                        VerifyChain     = null,
                            SignatureInfos?                 SignatureInfos  = null,
-                           IEnumerable<Phenomenon>?        Phenomena       = null)
+                           IEnumerable<Phenomenon>?        Phenomena       = null,
+                           Boolean?                        AlreadyScaled   = null)
         {
 
             this.EnergyMeterId   = EnergyMeterId;
@@ -193,6 +207,7 @@ namespace cloud.charging.open.chargy
             this.ValueType       = ValueType;
             this.VerifyChain     = VerifyChain;
             this.SignatureInfos  = SignatureInfos;
+            this.AlreadyScaled   = AlreadyScaled;
 
             foreach (var value in Values ?? [])
                 AddValue(value);
@@ -265,6 +280,9 @@ namespace cloud.charging.open.chargy
                                   JSON["phenomena"] is JArray phenomenaArray
                                       ? phenomenaArray.OfType<JObject>().
                                                        Select(Phenomenon.Parse)
+                                      : null,
+                                  JSON["alreadyScaled"]?.Type == JTokenType.Boolean
+                                      ? JSON["alreadyScaled"]!.Value<Boolean>()
                                       : null
                               );
 
@@ -321,6 +339,9 @@ namespace cloud.charging.open.chargy
                 json.Add(new JProperty("valueType",       ValueType));
 
             json.Add(new JProperty("scale",               Scale));
+
+            if (AlreadyScaled.HasValue)
+                json.Add(new JProperty("alreadyScaled",   AlreadyScaled.Value));
 
             if (VerifyChain.HasValue)
                 json.Add(new JProperty("verifyChain",     VerifyChain.Value));

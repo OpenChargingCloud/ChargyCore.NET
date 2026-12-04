@@ -69,25 +69,29 @@ namespace cloud.charging.open.chargy.Formats.Mennekes
         public override SessionCryptoResult VerifyChargingSession(ChargingSession ChargingSession)
         {
 
-            var sessionResult = SessionVerificationResult.UnknownSessionFormat;
+            SessionVerificationResult? sessionResult = null;
 
             foreach (var measurement in ChargingSession.Measurements)
             {
 
                 if (measurement.Values.Count < 2)
                 {
-                    sessionResult = SessionVerificationResult.AtLeastTwoMeasurementsRequired;
+                    sessionResult = CombineSessionStatus(sessionResult, SessionVerificationResult.AtLeastTwoMeasurementsRequired);
                     continue;
                 }
 
-                sessionResult = SessionVerificationResult.ValidSignature;
+                var measurementStatus = SessionVerificationResult.ValidSignature;
 
                 foreach (var measurementValue in measurement.Values)
                     if (VerifyMeasurement(measurementValue).Status != VerificationResult.ValidSignature)
-                        sessionResult = SessionVerificationResult.InvalidSignature;
+                        measurementStatus = SessionVerificationResult.InvalidSignature;
 
-                if (sessionResult != SessionVerificationResult.ValidSignature)
+                // The session is only as good as its worst measurement.
+                if (measurementStatus != SessionVerificationResult.ValidSignature)
+                {
+                    sessionResult = CombineSessionStatus(sessionResult, measurementStatus);
                     continue;
+                }
 
                 #region The signatures hold — now do the readings describe one charging process?
 
@@ -106,7 +110,7 @@ namespace cloud.charging.open.chargy.Formats.Mennekes
                     // Not "implausible": that value is for a reading whose size
                     // is hard to believe. This is a reading that verifies and
                     // simply does not belong to the process it was filed under.
-                    sessionResult                   = SessionVerificationResult.InvalidMeasurement;
+                    measurementStatus               = SessionVerificationResult.InvalidMeasurement;
 
                 }
 
@@ -115,10 +119,12 @@ namespace cloud.charging.open.chargy.Formats.Mennekes
 
                 #endregion
 
+                sessionResult = CombineSessionStatus(sessionResult, measurementStatus);
+
             }
 
             return new SessionCryptoResult(
-                       sessionResult,
+                       sessionResult ?? SessionVerificationResult.UnknownSessionFormat,
                        Certainty: 0.5
                    );
 

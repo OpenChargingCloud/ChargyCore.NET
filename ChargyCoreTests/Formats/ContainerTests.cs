@@ -231,6 +231,10 @@ namespace cloud.charging.open.chargy.tests.Formats
                 // apart.
                 Assert.That(result,                Is.Not.InstanceOf<PTBValidationResult>());
 
+                // Without a message, as ChargyCore.TS reports a payload that fails
+                // the structural check of its OCMF parser (no "MS", "GS" or "IS").
+                Assert.That(sessionResult.Message, Is.Null);
+
             });
 
         }

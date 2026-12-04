@@ -32,7 +32,7 @@ namespace cloud.charging.open.chargy.Crypto
     /// <param name="Algorithm">The algorithm the signature names, when it names one.</param>
     /// <param name="Status">How the signature came out.</param>
     /// <param name="Details">A technical detail for developers; never localized, never shown as it is.</param>
-    /// <param name="ExcludedProperties">The properties left out of the signed payload, once they were evaluated.</param>
+    /// <param name="ExcludedProperties">The properties left out of the signed canonical form, once that was worked out.</param>
     public sealed class DocumentSignatureResult(Int32                    Index,
                                                 String?                  KeyId,
                                                 String?                  Algorithm,
@@ -69,9 +69,14 @@ namespace cloud.charging.open.chargy.Crypto
         public String?                  Details      { get; } = Details;
 
         /// <summary>
-        /// The properties left out of the signed payload, once they were
-        /// evaluated: a CTR-EV policy decides from them whether a signature
-        /// covers what it has to.
+        /// The properties left out of the signed canonical form, "signatures"
+        /// always among them, or null when the entry was refused before that was
+        /// worked out.
+        ///
+        /// A document says itself which of its properties a signature does not
+        /// cover, so this is what tells a reader how much of it a valid signature
+        /// actually vouches for - and a CTR-EV policy decides from them whether
+        /// a signature covers what it has to.
         /// </summary>
         public IReadOnlyList<String>?   ExcludedProperties    { get; } = ExcludedProperties?.ToArray();
 

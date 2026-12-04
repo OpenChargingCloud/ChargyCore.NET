@@ -116,8 +116,11 @@ namespace cloud.charging.open.chargy.tests.Formats
         /// The verdict must not be "invalid signature": nothing about the
         /// charging session has been established either way, and reporting a
         /// perfectly good record as broken because of a gap in the verifier
-        /// would be the worst answer available. The detail names the curve, so
-        /// that whoever reads the bug report knows what is missing.
+        /// would be the worst answer available. Since ChargyCore.TS 0946b61 it is
+        /// "unknown signature format" rather than "invalid public key" as well:
+        /// the key was never looked at, so nothing is known to be wrong with it.
+        /// The detail names the curve, so that whoever reads the bug report knows
+        /// what is missing.
         ///
         /// The situation has to be built by hand now. It used to be reached by
         /// claiming "ECDSA-brainpool256r1-SHA256", which this port could not
@@ -151,12 +154,12 @@ namespace cloud.charging.open.chargy.tests.Formats
 
             Assert.Multiple(() => {
 
-                Assert.That(status,                Is.EqualTo(VerificationResult.InvalidPublicKey));
+                Assert.That(status,                Is.EqualTo(VerificationResult.UnknownSignatureFormat));
 
                 Assert.That(error,                 Is.Not.Null);
-                Assert.That(error?.Code,           Is.EqualTo("Verification_PublicKeyDecodingFailed"));
-                Assert.That(error?.Message?[Languages.en],  Is.EqualTo("The public key could not be decoded!"));
-                Assert.That(error?.Message?[Languages.de],  Is.EqualTo("Der öffentliche Schlüssel konnte nicht dekodiert werden!"));
+                Assert.That(error?.Code,           Is.EqualTo("Verification_UnknownSignatureFormat"));
+                Assert.That(error?.Message?[Languages.en],  Is.EqualTo("The signature format is unknown or unsupported!"));
+                Assert.That(error?.Message?[Languages.de],  Is.EqualTo("Das Signaturformat ist unbekannt oder wird nicht unterstützt!"));
 
                 // ..., and here there is a technical detail, because here
                 // something technical is missing.
