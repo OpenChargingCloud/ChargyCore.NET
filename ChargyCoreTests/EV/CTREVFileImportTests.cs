@@ -186,31 +186,110 @@ namespace cloud.charging.open.chargy.tests.EV
 
         #endregion
 
-        #region KeepsTheStoredResultsOfStationReadings()
+        #region ShowsNoStoredResultForAStationReadingNoVerifierChecked()
 
         /// <summary>
-        /// The station readings of a record whose session names no format keep
-        /// the result they were stored with, as in ChargyCore.TS; a status that
-        /// is not one of the known names is not kept.
+        /// The station readings of a record whose session names no signature
+        /// format are not verified, so they show no result, whatever the file
+        /// says they were found to be.
         /// </summary>
         [Test]
-        public async Task KeepsTheStoredResultsOfStationReadings()
+        public async Task ShowsNoStoredResultForAStationReadingNoVerifierChecked()
         {
 
-            var record = await LoadAsRecord(ParseJSON(ReadTextFixture("CTR-EV/full-session-ctr-ev.json")));
-            var values = record.ChargingSessions[0].Measurements[0].Values;
+            var record  = await LoadAsRecord(ParseJSON(ReadTextFixture("CTR-EV/full-session-ctr-ev.json")));
+            var session = record.ChargingSessions[0];
+            var values  = session.Measurements.SelectMany(measurement => measurement.Values).ToArray();
 
-            Assert.That(values,                                         Is.Not.Empty);
-            Assert.That(values.Select(value => value.Result?.Status),   Is.All.EqualTo(VerificationResult.ValidSignature));
-
-            var json = ParseJSON(ReadTextFixture("CTR-EV/full-session-ctr-ev.json"));
-
-            foreach (var value in ((JArray) json["chargingSessions"]![0]!["measurements"]![0]!["values"]!).OfType<JObject>())
-                value["result"] = new JObject(new JProperty("status", "1"));
-
-            Assert.That((await LoadAsRecord(json)).ChargingSessions[0].Measurements[0].Values.Select(value => value.Result),  Is.All.Null);
+            Assert.That(session.VerificationResult?.Status,                 Is.EqualTo(SessionVerificationResult.UnknownSessionFormat));
+            Assert.That(values,                                             Is.Not.Empty);
+            Assert.That(values.Select(value => value.Result),               Is.All.Null);
+            Assert.That(values.Select(value => value.ToJSON().ContainsKey("result")),  Is.All.False);
 
         }
+
+        #endregion
+
+        #region DoesNotTakeAStoredValidSignatureForAnOCMFSessionsVerdict()
+
+        /// <summary>
+        /// An OCMF session handed over as JSON, whose readings claim a valid
+        /// signature with neither a signature, a key nor the OCMF document they
+        /// would have been read from, is not a valid session.
+        /// </summary>
+        [Test]
+        public async Task DoesNotTakeAStoredValidSignatureForAnOCMFSessionsVerdict()
+        {
+
+            var session = (await LoadAsRecord(OCMFSessionClaiming(2))).ChargingSessions[0];
+
+            Assert.That(session.VerificationResult?.Status,                                        Is.EqualTo(SessionVerificationResult.Unvalidated));
+            Assert.That(session.Measurements[0].Values.Select(value => value.Result),              Is.All.Null);
+
+        }
+
+        #endregion
+
+        #region ShowsNoStoredResultForAReadingOfAMeasurementTooShortToVerify()
+
+        /// <summary>
+        /// A measurement with a single reading is not verified, so that reading
+        /// shows no result either.
+        /// </summary>
+        [Test]
+        public async Task ShowsNoStoredResultForAReadingOfAMeasurementTooShortToVerify()
+        {
+
+            var session = (await LoadAsRecord(OCMFSessionClaiming(1))).ChargingSessions[0];
+
+            Assert.That(session.Measurements[0].Values.Single().Result,  Is.Null);
+
+        }
+
+        #endregion
+
+        #region (private) OCMFSessionClaiming(Count)
+
+        /// <summary>
+        /// A record of one OCMF session whose readings claim a valid signature,
+        /// with nothing that would back the claim.
+        /// </summary>
+        private static JObject OCMFSessionClaiming(Int32 Count)
+
+            => new (
+                   new JProperty("@id",       "urn:test:claimed"),
+                   new JProperty("@context",  BaseContext),
+                   new JProperty("begin",     "2026-12-01T10:00:00Z"),
+                   new JProperty("end",       "2026-12-01T11:00:00Z"),
+                   new JProperty("chargingSessions", new JArray(
+                       new JObject(
+                           new JProperty("@id",       "session"),
+                           new JProperty("@context",  "https://open.charging.cloud/contexts/SessionSignatureFormats/OCMFv1.0+json"),
+                           new JProperty("begin",     "2026-12-01T10:00:00Z"),
+                           new JProperty("end",       "2026-12-01T11:00:00Z"),
+                           new JProperty("measurements", new JArray(
+                               new JObject(
+                                   new JProperty("energyMeterId",  "M1"),
+                                   new JProperty("name",           "ENERGY"),
+                                   new JProperty("obis",           "1-b:1.8.0"),
+                                   new JProperty("unit",           "kWh"),
+                                   new JProperty("scale",          0),
+                                   new JProperty("values", new JArray(
+                                       Enumerable.Range(0, Count).Select(index => new JObject(
+                                           new JProperty("timestamp",  $"2026-12-01T1{index}:00:00Z"),
+                                           new JProperty("value",      (1000 + 40 * index).ToString()),
+                                           new JProperty("result",     new JObject(new JProperty("status", "ValidSignature")))
+                                       ))
+                                   ))
+                               )
+                           ))
+                       )
+                   ))
+               );
+
+        #endregion
+
+        #region (private) LoadAsRecord(JSON)
 
         private static async Task<ChargeTransparencyRecord> LoadAsRecord(JObject JSON)
         {

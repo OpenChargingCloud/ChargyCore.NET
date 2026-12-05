@@ -243,16 +243,13 @@ namespace cloud.charging.open.chargy
 
             // A charge transparency record may carry the result a reading was
             // given when the record was written, e.g. the station readings of a
-            // CTR-EV record. ChargyCore.TS keeps it until a session format
-            // verifies the reading anew; so does this port. Only a status this
-            // port knows by name is kept.
-            if (JSON["result"] is JObject resultJSON &&
-                resultJSON["status"]?.Type == JTokenType.String &&
-                VerificationResultExtensions.TryParse(resultJSON["status"]!.Value<String>()!, out var status) &&
-                status.AsText() == resultJSON["status"]!.Value<String>())
-            {
-                MeasurementValue.Result = new CryptoResult(status);
-            }
+            // CTR-EV record. It is not read: a reading's result is what this
+            // library found, never what a file says it found. The OCMF session
+            // verifier takes a reading as verified by the OCMF document it was
+            // read from, and a record handed over as JSON has no such document
+            // behind it, so a stored "ValidSignature" would otherwise become the
+            // session's verdict without any signature having been checked.
+            // ChargyCore.TS drops it on import as well.
 
             return true;
 

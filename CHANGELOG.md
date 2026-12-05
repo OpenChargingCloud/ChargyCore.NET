@@ -125,6 +125,14 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
   - `DocumentSignatureResult.ExcludedProperties` reports which properties a document
     signature left out, without changing the caller's array.
 
+- **A reading's result is never read from a file.** `MeasurementValue.TryParse` used to
+  keep the `result` a charge transparency record stored for a reading, as ChargyCore.TS
+  did. The OCMF session verifier takes a reading as verified by the OCMF document it was
+  read from and only collects that result, so a CTR JSON whose OCMF readings claimed
+  `ValidSignature`, with no signature, key or document behind them, verified as
+  `ValidSignature`. Such a session is now `Unvalidated`, and readings no verifier gets to
+  show no result. Upstream drops the stored results on import as well.
+
 - **Every assembly records the commit it was built from** as `GitRepository` and
   `GitCommit` assembly metadata, marked `-dirty` when the working tree was not clean.
 

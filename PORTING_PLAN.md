@@ -1514,6 +1514,28 @@ behaves now, so no code moves:
 
 948 tests pass, one more than before this sync.
 
+### Stored reading results — fixed in both, ahead of upstream's next release
+
+The conformance suite showed the station readings of the CTR-EV fixtures with the
+`"result": { "status": "ValidSignature" }` stored in the file, although their session
+names no signature format and nothing verified them. Following that up found the
+real problem behind it: `OCMFCrypt01.VerifyMeasurement` (upstream
+`OCMFv1_x.VerifyMeasurement`) recomputes nothing and takes a reading's result as the
+one the OCMF parser gave it. A CTR JSON with an OCMF session and readings that claim
+`ValidSignature`, with no signature, key or OCMF document at all, verified as a valid
+session, upstream and here alike, because this port read the stored result
+(`MeasurementValue.TryParse`) to stay conformant.
+
+Upstream now (`e8b2343`) drops every reading's `result` when it accepts a CTR read as JSON; the
+results the parsers produce while reading are kept. This port no longer reads it at all,
+since its parsers build their readings directly. Such an OCMF session is
+`Unvalidated` on both sides now. ✅ **pinned** by
+`CTREVFileImportTests.DoesNotTakeAStoredValidSignatureForAnOCMFSessionsVerdict`,
+`ShowsNoStoredResultForAStationReadingNoVerifierChecked` and
+`ShowsNoStoredResultForAReadingOfAMeasurementTooShortToVerify`, the counterparts of
+upstream's new tests in `chargyInterfaces.tests.ts`; they replace
+`KeepsTheStoredResultsOfStationReadings`. 950 tests pass.
+
 ---
 
 ## 7c. Known limitations of this port
