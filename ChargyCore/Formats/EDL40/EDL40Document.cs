@@ -17,6 +17,8 @@
 
 #region Usings
 
+using Newtonsoft.Json.Linq;
+
 using System.Security.Cryptography;
 
 using cloud.charging.open.chargy.Crypto;
@@ -119,6 +121,42 @@ namespace cloud.charging.open.chargy.Formats.EDL40
 
         #endregion
 
+
+        #region ToJSON()
+
+        /// <summary>
+        /// Return a JSON representation of this document, as ChargyCore.TS writes
+        /// it as the "edl40Document" of a reading. The original signed data and
+        /// the meter's key are what a record read again is verified from; the
+        /// rest is what was found, for display.
+        /// </summary>
+        public JObject ToJSON()
+        {
+
+            var json = new JObject(
+                           new JProperty("raw",               Raw),
+                           new JProperty("variant",           Variant.AsText()),
+                           new JProperty("curve",             Curve.  AsText()),
+                           new JProperty("serverId",          ServerId),
+                           new JProperty("contractId",        ContractId),
+                           new JProperty("publicKey",         PublicKey),
+                           new JProperty("signedData",        SignedData),
+                           new JProperty("hashAlgorithm",     HashAlgorithm),
+                           new JProperty("hashValue",         HashValue),
+                           new JProperty("signatureHex",      SignatureHEX),
+                           new JProperty("signature",         Signature.ToJSON()),
+                           new JProperty("pagination",        Pagination),
+                           new JProperty("validationStatus",  ValidationStatus.AsText())
+                       );
+
+            if (ListNameContext is not null)
+                json.Add(new JProperty("listNameContext",     ListNameContext));
+
+            return json;
+
+        }
+
+        #endregion
 
         #region (static) Verify(SignatureData, PublicKeyHEX, Raw)
 

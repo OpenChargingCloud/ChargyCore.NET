@@ -134,6 +134,43 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         #endregion
 
 
+        #region ToJSON()
+
+        /// <summary>
+        /// Return a JSON representation of this OCMF document, as ChargyCore.TS
+        /// writes it as the "ocmfDocument" of a reading. The original document and
+        /// the key it was checked against are what a record read again is verified
+        /// from; the rest is what was found, for display.
+        /// </summary>
+        public JObject ToJSON()
+        {
+
+            var json = new JObject(
+                           new JProperty("raw",                Raw)
+                       );
+
+            if (RawPayload.Length > 0)
+                json.Add(new JProperty("rawPayload",         RawPayload));
+
+            json.Add(new JProperty("hashAlgorithm",          HashAlgorithm));
+            json.Add(new JProperty("hashValue",              HashValue));
+            json.Add(new JProperty("payload",                Payload.  DeepClone()));
+            json.Add(new JProperty("signature",              Signature.DeepClone()));
+
+            if (PublicKey         is not null)
+                json.Add(new JProperty("publicKey",          PublicKey));
+
+            if (PublicKeyEncoding is not null)
+                json.Add(new JProperty("publicKeyEncoding",  PublicKeyEncoding));
+
+            json.Add(new JProperty("validationStatus",       ValidationStatus.AsText()));
+
+            return json;
+
+        }
+
+        #endregion
+
         #region (override) ToString()
 
         /// <summary>

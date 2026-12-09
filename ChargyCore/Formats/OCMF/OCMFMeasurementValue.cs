@@ -15,6 +15,12 @@
  * limitations under the License.
  */
 
+#region Usings
+
+using Newtonsoft.Json.Linq;
+
+#endregion
+
 namespace cloud.charging.open.chargy.Formats.OCMF
 {
 
@@ -105,6 +111,63 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         /// The energy compensated for the charging cable so far.
         /// </summary>
         public Decimal?             CumulatedLoss      { get; } = CumulatedLoss;
+
+        #endregion
+
+
+        #region (protected, override) AddFormatProperties(JSON)
+
+        /// <summary>
+        /// The OCMF fields of this reading and the document it was read out of,
+        /// under the names ChargyCore.TS gives them, so that a record written out
+        /// can be verified again from the original document.
+        /// </summary>
+        /// <param name="JSON">The JSON representation of this reading.</param>
+        protected override void AddFormatProperties(JObject JSON)
+        {
+
+            if (TimeSync      is not null)
+                JSON.Add(new JProperty("timeSync",         TimeSync));
+
+            if (Transaction   is not null)
+                JSON.Add(new JProperty("transaction",      Transaction));
+
+            JSON.Add(new JProperty("transactionType",      TransactionTypeText(TransactionType)));
+            JSON.Add(new JProperty("pagination",           Pagination));
+
+            if (ErrorIndex.HasValue)
+                JSON.Add(new JProperty("errorIndex",       ErrorIndex.Value));
+
+            if (ErrorFlags    is not null)
+                JSON.Add(new JProperty("errorFlags",       ErrorFlags));
+
+            if (CumulatedLoss.HasValue)
+                JSON.Add(new JProperty("cumulatedLoss",    CumulatedLoss.Value));
+
+            if (StatusMeter   is not null)
+                JSON.Add(new JProperty("status",           StatusMeter));
+
+            JSON.Add(new JProperty("ocmfDocument",         Document.ToJSON()));
+
+            base.AddFormatProperties(JSON);
+
+        }
+
+        #endregion
+
+        #region (internal, static) TransactionTypeText(TransactionType)
+
+        /// <summary>
+        /// What a pagination counter counts, as ChargyCore.TS writes it.
+        /// </summary>
+        /// <param name="TransactionType">A transaction type.</param>
+        internal static String TransactionTypeText(OCMFTransactionType TransactionType)
+
+            => TransactionType switch {
+                   OCMFTransactionType.Transaction  => "transaction",
+                   OCMFTransactionType.Fiscal       => "fiscal",
+                   _                                => "undefined"
+               };
 
         #endregion
 

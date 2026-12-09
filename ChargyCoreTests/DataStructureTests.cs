@@ -223,9 +223,25 @@ namespace cloud.charging.open.chargy.tests
                                 JObject.Parse("""{ "begin": "2019-04-05T14:00:00Z" }""")),
                             Is.False);
 
+                // A record-level begin is optional since ChargyCore.TS 0.22.0.
                 Assert.That(ChargeTransparencyRecord.IsAChargeTransparencyRecord(
                                 JObject.Parse("""{ "chargingSessions": [] }""")),
-                            Is.False);
+                            Is.True);
+
+                foreach (var malformed in new[] {
+                             """{ "chargingSessions": null }""",
+                             """{ "chargingSessions": {} }""",
+                             """{ "chargingSessions": "session" }""",
+                             """{ "chargingSessions": [ null ] }""",
+                             """{ "chargingSessions": [ {} ] }""",
+                             """{ "chargingSessions": [ { "@id": 1 } ] }""",
+                             """{ "chargingSessions": [], "begin": null }""",
+                             """{ "chargingSessions": [], "begin": 1 }""",
+                             """{ "chargingSessions": [], "end": {} }"""
+                         })
+                    Assert.That(ChargeTransparencyRecord.IsAChargeTransparencyRecord(JObject.Parse(malformed)),
+                                Is.False,
+                                malformed);
 
             });
 

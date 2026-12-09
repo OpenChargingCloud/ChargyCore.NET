@@ -18,7 +18,7 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
 ### Added
 
 - **The port of [ChargyCore.TS](https://github.com/OpenChargingCloud/ChargyCore.TS)**,
-  following upstream up to `813079b` (v0.21.0). Every one of the shared test fixtures is
+  following upstream up to `103e9af` (v0.22.2). Every one of the shared test fixtures is
   byte-identical with upstream, and the verification reports are compared line by line
   against upstream's golden files.
 
@@ -133,6 +133,34 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
   `ValidSignature`. Such a session is now `Unvalidated`, and readings no verifier gets to
   show no result. Upstream drops the stored results on import as well.
 
+- **A record written out as CTR JSON verifies again when it is read back in**
+  (ChargyCore.TS 0.22.2). `MeasurementValue.ToJSON()` now writes what a reading says in
+  the terms of its format, under upstream's names: the original `ocmfDocument`,
+  `edl40Document` or `pcdfDocument` with the key it was checked against, the OCMF fields
+  of a reading, and the snapshot fields of a BSM reading. A reading read from JSON keeps
+  them as `MeasurementValue.FormatProperties`, and its verifier checks it again from the
+  original signed data, never from a status the file states: OCMF, EDL40 and PCDF parse
+  and verify the original document as the import does, and the reading shown has to be
+  one that document signs (time, value, meter status, pagination, OBIS code and unit),
+  or it is `InvalidMeasurement`. A reading without its original document stays
+  `Unvalidated`. BSM checks the snapshot signature over the fields the reading states.
+- **A BSM reading's displayed value must be the signed RCR.** The signature covers RCR,
+  not the separate value that is shown; the import already compared them, and
+  `BSMCrypt01` now does as well. A different value is `InvalidMeasurement`.
+- **Every OCMF document of a session needs a valid pagination counter** (`T` or `F` and
+  a number), not only the first one; otherwise the session is `InvalidSessionFormat`.
+- **A malformed charge transparency record is reported instead of imported.**
+  `ChargeTransparencyRecord.IsAChargeTransparencyRecord` checks upstream's shape:
+  `chargingSessions` is an array of objects with a string `@id`, and `begin` and `end`
+  are optional but strings when present. A JSON file with the CTR context that does not
+  have it is `InvalidSessionFormat`, and in a batch import lands among the invalid data
+  sets while the valid records are still merged. A record-level `begin` is no longer
+  required.
+- **Ed25519ctx needs a non-empty context.** Signing or verifying with `Ed25519ctx`
+  without a context, or with an empty one, throws an `ArgumentException`, as RFC 8032
+  advises and ChargyCore.TS 0.22.0 does; a signed JSON message whose `Ed25519ctx`
+  signature carries no `context` verifies as `InvalidSignature`.
+
 - **Every assembly records the commit it was built from** as `GitRepository` and
   `GitCommit` assembly metadata, marked `-dirty` when the working tree was not clean.
 
@@ -147,8 +175,7 @@ are on records upstream declines to judge at all.
 - A public key with explicit curve parameters is read here and refused upstream.
 - SML lists may nest at most 64 levels, because a deeper recursion ends a .NET process
   instead of raising an exception.
-- An OCMF loss compensation is carried only when both `LR` and `LU` are present, each
-  OCMF reading carries its own document's pagination counter, and
+- An OCMF loss compensation is carried only when both `LR` and `LU` are present, and
   `Authorization.IdentificationStatusText` keeps the word a SAFE 0.1 record wrote in
   `IS`.
 - A single record handed over alone is returned as it is rather than merged into a

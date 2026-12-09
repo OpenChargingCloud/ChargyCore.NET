@@ -106,8 +106,13 @@ namespace cloud.charging.open.chargy.Formats.BSM
 
             var result = new CryptoResult(VerificationResult.InvalidSignature);
 
-            if (MeasurementValue is not BSMMeasurementValue snapshot ||
-                MeasurementValue.Measurement is null)
+            // A reading of a record read as JSON states its snapshot fields; its
+            // signature is checked again over exactly those (ChargyCore.TS 0.22.2).
+            var snapshot = MeasurementValue as BSMMeasurementValue;
+
+            if (MeasurementValue.Measurement is null ||
+                (snapshot is null && !BSMMeasurementValue.TryParse(MeasurementValue, out snapshot)) ||
+                snapshot is null)
             {
                 return new CryptoResult(VerificationResult.InvalidMeasurement);
             }
@@ -193,6 +198,16 @@ namespace cloud.charging.open.chargy.Formats.BSM
             if (MeasurementValue.Errors.Count > 0)
             {
                 result.Status = VerificationResult.ValidationError;
+                return result;
+            }
+
+            // The value shown is not part of the signed data: it must be the signed
+            // RCR. The import checks this too; checking it here as well keeps any
+            // other way a snapshot is built from showing an unsigned value.
+            if (signatureValid && snapshot.Value != snapshot.RCR)
+            {
+                AddVerificationError(result, "Verification_SignatureMismatch");
+                result.Status = VerificationResult.InvalidMeasurement;
                 return result;
             }
 

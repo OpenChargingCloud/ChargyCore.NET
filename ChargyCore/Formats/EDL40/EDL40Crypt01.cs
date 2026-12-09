@@ -17,6 +17,8 @@
 
 #region Usings
 
+using Newtonsoft.Json.Linq;
+
 using cloud.charging.open.chargy.Crypto;
 
 #endregion
@@ -117,8 +119,74 @@ namespace cloud.charging.open.chargy.Formats.EDL40
 
             }
 
-            return MeasurementValue.Result
-                       ?? new CryptoResult(VerificationResult.Unvalidated);
+            // A reading of a record read as JSON: verified again from the original
+            // signed data it carries, never from a status the record states.
+            var reverified = VerifyAgainstSignedData(MeasurementValue);
+
+            MeasurementValue.Result = reverified;
+
+            return reverified;
+
+        }
+
+        #endregion
+
+        #region (private) VerifyAgainstSignedData(MeasurementValue)
+
+        /// <summary>
+        /// Verify a reading of a record read as JSON from the signed data it was
+        /// read from, the same way the import does, and check that the reading
+        /// shown is one the document signs (ChargyCore.TS 0.22.2). The document's
+        /// former status, hash and signature fields are replaced by those found now.
+        /// </summary>
+        /// <param name="MeasurementValue">A reading read from JSON.</param>
+        private static CryptoResult VerifyAgainstSignedData(MeasurementValue MeasurementValue)
+        {
+
+            if (MeasurementValue.FormatProperties?["edl40Document"] is not JObject stored                       ||
+                stored["raw"]       is not JValue { Type: JTokenType.String } rawJSON                           ||
+                stored["publicKey"] is not JValue { Type: JTokenType.String } publicKeyJSON                     ||
+                rawJSON.      Value<String>() is not String raw       || raw.      Length == 0                  ||
+                publicKeyJSON.Value<String>() is not String publicKey)
+            {
+                return new CryptoResult(VerificationResult.Unvalidated);
+            }
+
+            AEDL40SignatureData  signatureData;
+            EDL40Document        document;
+
+            try
+            {
+                signatureData  = AEDL40SignatureData.Parse(raw);
+                document       = EDL40Document.Verify(signatureData, publicKey, raw);
+            }
+            catch (Exception)
+            {
+                return new CryptoResult(VerificationResult.InvalidSignature);
+            }
+
+            MeasurementValue.SetFormatProperty("edl40Document", document.ToJSON());
+
+            if (document.ValidationStatus != VerificationResult.ValidSignature)
+                return new CryptoResult(document.ValidationStatus);
+
+            var measurement      = MeasurementValue.Measurement;
+
+            var sameMeasurement  = measurement?.OBIS          == EDL40Format.OBIS &&
+                                   measurement.Unit           == "kWh"            &&
+                                   measurement.AlreadyScaled  == true;
+
+            var signedReading    = EDL40Format.ToMeasurementValues([ signatureData ], [ document ]).
+                                       Any(signed => signed.Timestamp    == MeasurementValue.Timestamp   &&
+                                                     signed.StatusMeter  == MeasurementValue.StatusMeter &&
+                                                     signed.PaginationId == MeasurementValue.PaginationId &&
+                                                     signed.Value        == MeasurementValue.Value);
+
+            return new CryptoResult(
+                       sameMeasurement && signedReading
+                           ? VerificationResult.ValidSignature
+                           : VerificationResult.InvalidMeasurement
+                   );
 
         }
 

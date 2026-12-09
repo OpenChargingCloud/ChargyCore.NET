@@ -18,6 +18,7 @@
 #region Usings
 
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 using Newtonsoft.Json.Linq;
 
@@ -365,6 +366,41 @@ namespace cloud.charging.open.chargy.tests
                            Count(value => value.Result?.Status == VerificationResult.ValidSignature);
 
             }
+
+        }
+
+        #endregion
+
+        #region EveryDocumentOfASessionNeedsAValidPaginationCounter(LastPG, MessageKey)
+
+        /// <summary>
+        /// Every reading shows the counter of the document that signs it, so
+        /// every document of a session must have a valid "PG", as OCMF requires,
+        /// and not only the first one (ChargyCore.TS 0.22.2).
+        /// </summary>
+        [TestCase("",    "The given OCMF data does not have a valid transaction type!")]
+        [TestCase("X5",  "The given OCMF data does not have a valid transaction type!")]
+        [TestCase("T",   "The given OCMF data does not have a valid pagination counter!")]
+        [TestCase("Tx",  "The given OCMF data does not have a valid pagination counter!")]
+        public void EveryDocumentOfASessionNeedsAValidPaginationCounter(String LastPG, String MessageKey)
+        {
+
+            var json       = ChargyLib.ParseJSON(ReadTextFixture(CompletedSession));
+            var documents  = json["signedMeterValues"]!["values"]!.Select(value => value.Value<String>()!).ToArray();
+
+            Assert.That(documents[^1], Does.Match("\"PG\":\"[^\"]*\""));
+
+            documents[^1]  = Regex.Replace(documents[^1], "\"PG\":\"[^\"]*\"", $"\"PG\":\"{LastPG}\"");
+
+            var i18n       = I18NDictionary.Default();
+            var result     = new OCMFFormat(i18n).TryParseTexts(documents, null);
+
+            Assert.That(result, Is.InstanceOf<SessionCryptoResult>(), VerificationReport.Format(result));
+
+            Assert.Multiple(() => {
+                Assert.That(((SessionCryptoResult) result).Status,                Is.EqualTo(SessionVerificationResult.InvalidSessionFormat));
+                Assert.That(((SessionCryptoResult) result).Message?.ToString(),   Is.EqualTo(i18n.GetMultilanguageText(MessageKey).ToString()));
+            });
 
         }
 

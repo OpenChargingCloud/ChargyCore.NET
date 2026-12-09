@@ -196,6 +196,7 @@ namespace cloud.charging.open.chargy.Crypto
         /// <param name="Signature">The signature.</param>
         /// <param name="PublicKey">The public key.</param>
         /// <param name="Options">Optional verification options.</param>
+        /// <exception cref="ArgumentException">When options are given that EdDSA does not have, or Ed25519ctx comes without a context.</exception>
         public Boolean Verify(ReadOnlySpan<Byte>  Message,
                               ReadOnlySpan<Byte>  Signature,
                               ReadOnlySpan<Byte>  PublicKey,
@@ -258,8 +259,14 @@ namespace cloud.charging.open.chargy.Crypto
         /// options keeps a caller from believing they selected Ed25519ph when they
         /// are in fact producing a plain Ed25519 signature.
         /// </summary>
-        private static void AssertRawOptions(SignatureOptions? Options)
+        private void AssertRawOptions(SignatureOptions? Options)
         {
+
+            // RFC 8032 says the context of Ed25519ctx should not be empty, and
+            // ChargyCore.TS (on @noble/curves 2.5) rejects an empty one. Checking
+            // it here gives the same, clear message on signing and on verification.
+            if (Algorithm == "Ed25519ctx" && (Options?.Context is null || Options.Context.Length == 0))
+                throw new ArgumentException("Ed25519ctx needs a non-empty context (RFC 8032). Use Ed25519 for signatures without a context.", nameof(Options));
 
             if (Options is null)
                 return;

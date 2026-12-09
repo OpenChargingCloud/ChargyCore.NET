@@ -388,17 +388,26 @@ namespace cloud.charging.open.chargy
         #region (static) IsAChargeTransparencyRecord(JSON)
 
         /// <summary>
-        /// Whether the given JSON looks like a charge transparency record.
-        ///
-        /// Deliberately as lenient as ChargyCore.TS: a record is recognised by
-        /// having a beginning and charging sessions, because the container formats
-        /// in the wild disagree about everything else.
+        /// Whether the given JSON has the shape of a charge transparency record,
+        /// as ChargyCore.TS 0.22.0 checks it: "chargingSessions" is an array of
+        /// objects with a string "@id", and "begin" and "end" are optional but
+        /// strings when present. A record-level "begin" is no longer required.
         /// </summary>
         /// <param name="JSON">A JSON object.</param>
         public static Boolean IsAChargeTransparencyRecord(JObject JSON)
 
-            => JSON["begin"]            is not null &&
-               JSON["chargingSessions"] is not null;
+            => JSON["chargingSessions"] is JArray sessions &&
+               IsAbsentOrString(JSON, "begin") &&
+               IsAbsentOrString(JSON, "end")   &&
+               sessions.All(session => session is JObject sessionJSON &&
+                                       sessionJSON["@id"]?.Type == JTokenType.String);
+
+        private static Boolean IsAbsentOrString(JObject JSON, String PropertyName)
+
+            => !JSON.TryGetValue(PropertyName, out var value) ||
+               value.Type == JTokenType.String ||
+               // JObject.Parse reads an ISO timestamp as a date unless told not to.
+               value.Type == JTokenType.Date;
 
         #endregion
 

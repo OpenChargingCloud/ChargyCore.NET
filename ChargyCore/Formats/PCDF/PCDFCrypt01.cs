@@ -17,6 +17,8 @@
 
 #region Usings
 
+using Newtonsoft.Json.Linq;
+
 using cloud.charging.open.chargy.Crypto;
 
 #endregion
@@ -63,8 +65,16 @@ namespace cloud.charging.open.chargy.Formats.PCDF
 
                     valueCount++;
 
-                    if (VerifyMeasurement(measurementValue).Status != VerificationResult.ValidSignature)
-                        sessionResult = SessionVerificationResult.InvalidSignature;
+                    var status = VerifyMeasurement(measurementValue).Status;
+
+                    // The first reading that fails decides, and says how it failed.
+                    if (status        != VerificationResult.ValidSignature &&
+                        sessionResult == SessionVerificationResult.ValidSignature)
+                        sessionResult = status switch {
+                                            VerificationResult.InvalidMeasurement  => SessionVerificationResult.InvalidMeasurement,
+                                            VerificationResult.Unvalidated         => SessionVerificationResult.Unvalidated,
+                                            _                                      => SessionVerificationResult.InvalidSignature
+                                        };
 
                 }
 
@@ -90,18 +100,84 @@ namespace cloud.charging.open.chargy.Formats.PCDF
         public override CryptoResult VerifyMeasurement(MeasurementValue MeasurementValue)
         {
 
-            if (MeasurementValue is not PCDFMeasurementValue pcdfMeasurementValue)
-            {
-                var invalid = new CryptoResult(VerificationResult.InvalidMeasurement);
-                MeasurementValue.Result = invalid;
-                return invalid;
-            }
-
-            var result = new CryptoResult(pcdfMeasurementValue.Document.ValidationStatus);
+            var result = MeasurementValue is PCDFMeasurementValue pcdfMeasurementValue
+                             ? new CryptoResult(pcdfMeasurementValue.Document.ValidationStatus)
+                             : VerifyAgainstOriginalDocument(MeasurementValue);
 
             MeasurementValue.Result = result;
 
             return result;
+
+        }
+
+        #endregion
+
+        #region (private) VerifyAgainstOriginalDocument(MeasurementValue)
+
+        /// <summary>
+        /// Verify a reading of a record read as JSON from the original document it
+        /// carries, the same way the import does, and check that the reading shown
+        /// is the one that document signs (ChargyCore.TS 0.22.2). Nothing the record
+        /// states about a verification is taken over: the document's former status,
+        /// hash and parsed fields are replaced by those found now.
+        /// </summary>
+        /// <param name="MeasurementValue">A reading read from JSON.</param>
+        private CryptoResult VerifyAgainstOriginalDocument(MeasurementValue MeasurementValue)
+        {
+
+            if (MeasurementValue.FormatProperties?["pcdfDocument"] is not JObject stored)
+                return new CryptoResult(VerificationResult.InvalidMeasurement);
+
+            if (stored["raw"] is not JValue { Type: JTokenType.String } rawJSON ||
+                rawJSON.Value<String>() is not String raw ||
+                raw.Length == 0)
+            {
+                return new CryptoResult(VerificationResult.Unvalidated);
+            }
+
+            PCDFDocument document;
+
+            try
+            {
+                document = PCDFDocument.Read(raw);
+            }
+            catch (Exception exception) when (exception is PCDFParseException or PCDFValidationException or FormatException)
+            {
+                return new CryptoResult(VerificationResult.InvalidSignature);
+            }
+
+            MeasurementValue.SetFormatProperty("pcdfDocument", document.ToJSON());
+
+            var measurement  = MeasurementValue.Measurement;
+            var meterKeys    = measurement is not null
+                                   ? GetEnergyMeter(measurement.EnergyMeterId)?.PublicKeys ?? []
+                                   : [];
+
+            var sameReading  = measurement?.OBIS           == PCDFDocument.Prefix                    &&
+                               measurement.Unit            == document.ReadingUnit                   &&
+                               measurement.AlreadyScaled   == true                                   &&
+                               MeasurementValue.Timestamp  == document.StopTime                      &&
+                               MeasurementValue.StatusMeter == (document.StopPresent ? "G" : "E")    &&
+                               MeasurementValue.Value      == document.ReadingValue                  &&
+                               meterKeys.All(key => IsKey(key.Value, document.PublicKeyHEX));
+
+            return new CryptoResult(
+                       document.ValidationStatus == VerificationResult.ValidSignature && !sameReading
+                           ? VerificationResult.InvalidMeasurement
+                           : document.ValidationStatus
+                   );
+
+            static Boolean IsKey(String PublicKeyHEX, String DocumentKeyHEX)
+            {
+                try
+                {
+                    return PCDFDocument.NormalizePublicKeyHEX(PublicKeyHEX) == DocumentKeyHEX;
+                }
+                catch
+                {
+                    return false;
+                }
+            }
 
         }
 

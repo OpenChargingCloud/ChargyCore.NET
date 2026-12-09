@@ -15,6 +15,12 @@
  * limitations under the License.
  */
 
+#region Usings
+
+using Newtonsoft.Json.Linq;
+
+#endregion
+
 namespace cloud.charging.open.chargy.Formats.BSM
 {
 
@@ -187,6 +193,122 @@ namespace cloud.charging.open.chargy.Formats.BSM
         public IEnumerable<String> Events
 
             => BSMFormat.ParseEvents(Evt);
+
+        #endregion
+
+
+        #region (protected, override) AddFormatProperties(JSON)
+
+        /// <summary>
+        /// The snapshot fields of this reading, under the names ChargyCore.TS gives
+        /// them, so that a record written out can be verified again: the signature
+        /// covers exactly these fields.
+        /// </summary>
+        /// <param name="JSON">The JSON representation of this reading.</param>
+        protected override void AddFormatProperties(JObject JSON)
+        {
+
+            JSON.Add(new JProperty("Typ",            Type));
+            JSON.Add(new JProperty("RCR",            RCR));
+            JSON.Add(new JProperty("RCR_SF",         RCRScale));
+            JSON.Add(new JProperty("RCR_Unit",       RCRUnit));
+            JSON.Add(new JProperty("TotWhImp",       TotWhImp));
+            JSON.Add(new JProperty("TotWhImp_SF",    TotWhImpScale));
+            JSON.Add(new JProperty("TotWhImp_Unit",  TotWhImpUnit));
+            JSON.Add(new JProperty("W",              W));
+            JSON.Add(new JProperty("W_SF",           WScale));
+            JSON.Add(new JProperty("W_Unit",         WUnit));
+            JSON.Add(new JProperty("MA1",            MA1));
+            JSON.Add(new JProperty("RCnt",           RCnt));
+            JSON.Add(new JProperty("OS",             OS));
+            JSON.Add(new JProperty("Epoch",          Epoch));
+            JSON.Add(new JProperty("TZO",            TZO));
+            JSON.Add(new JProperty("EpochSetCnt",    EpochSetCnt));
+            JSON.Add(new JProperty("EpochSetOS",     EpochSetOS));
+            JSON.Add(new JProperty("DI",             DI));
+            JSON.Add(new JProperty("DO",             DO));
+            JSON.Add(new JProperty("Meta1",          Meta1));
+            JSON.Add(new JProperty("Meta2",          Meta2));
+            JSON.Add(new JProperty("Meta3",          Meta3));
+            JSON.Add(new JProperty("Evt",            Evt));
+
+            base.AddFormatProperties(JSON);
+
+        }
+
+        #endregion
+
+        #region (static) TryParse(MeasurementValue, out Snapshot)
+
+        /// <summary>
+        /// The BSM snapshot a reading of a charge transparency record read as JSON
+        /// states, so that its signature can be checked again. Only the snapshot
+        /// fields are taken; a verdict the record states never is.
+        /// </summary>
+        /// <param name="MeasurementValue">A reading read from JSON.</param>
+        /// <param name="Snapshot">The snapshot it states.</param>
+        public static Boolean TryParse(MeasurementValue MeasurementValue, out BSMMeasurementValue? Snapshot)
+        {
+
+            Snapshot = null;
+
+            var json = MeasurementValue.FormatProperties;
+
+            if (json is null || json["Typ"] is null || json["RCR"] is null)
+                return false;
+
+            try
+            {
+
+                Snapshot = new BSMMeasurementValue(
+                               MeasurementValue.Timestamp,
+                               MeasurementValue.Value,
+                               Integer(json, "Typ"),
+                               MeasurementValue.Signatures,
+                               MeasurementValue.ValueDisplayPrefix,
+                               MeasurementValue.ValueDisplayPrecision
+                           ) {
+                               RCR            =           Integer(json, "RCR"),
+                               RCRScale       = (Int32)   Integer(json, "RCR_SF"),
+                               RCRUnit        = json["RCR_Unit"]?.     Value<String>() ?? "",
+                               TotWhImp       =           Integer(json, "TotWhImp"),
+                               TotWhImpScale  = (Int32)   Integer(json, "TotWhImp_SF"),
+                               TotWhImpUnit   = json["TotWhImp_Unit"]?.Value<String>() ?? "",
+                               W              =           Integer(json, "W"),
+                               WScale         = (Int32)   Integer(json, "W_SF"),
+                               WUnit          = json["W_Unit"]?.       Value<String>() ?? "",
+                               MA1            = json["MA1"]?.          Value<String>() ?? "",
+                               RCnt           =           Integer(json, "RCnt"),
+                               OS             =           Integer(json, "OS"),
+                               Epoch          =           Integer(json, "Epoch"),
+                               TZO            =           Integer(json, "TZO"),
+                               EpochSetCnt    =           Integer(json, "EpochSetCnt"),
+                               EpochSetOS     =           Integer(json, "EpochSetOS"),
+                               DI             =           Integer(json, "DI"),
+                               DO             =           Integer(json, "DO"),
+                               Meta1          = json["Meta1"]?.        Value<String>() ?? "",
+                               Meta2          = json["Meta2"]?.        Value<String>() ?? "",
+                               Meta3          = json["Meta3"]?.        Value<String>() ?? "",
+                               Evt            =           Integer(json, "Evt")
+                           };
+
+                Snapshot.Measurement = MeasurementValue.Measurement;
+
+                return true;
+
+            }
+            catch (Exception exception) when (exception is FormatException or InvalidCastException or OverflowException or ArgumentException)
+            {
+                return false;
+            }
+
+            static Int64 Integer(JObject JSON, String Name)
+
+                => JSON[Name] is JValue { Type: JTokenType.Integer } value
+                       ? value.Value<Int64>()
+                       : throw new FormatException($"'{Name}' is not an integer!");
+
+        }
 
         #endregion
 

@@ -141,6 +141,18 @@ namespace cloud.charging.open.chargy
         public CryptoResult?             Result                   { get; set; }
 
         /// <summary>
+        /// What a charge transparency record read as JSON says about this reading
+        /// in the terms of its data format: the original signed document an OCMF,
+        /// EDL40 or PCDF reading was read from, the snapshot fields of a BSM
+        /// reading. A record that an application verified and wrote out carries
+        /// them, and they are what such a reading is verified again from when the
+        /// record is read in once more. Nothing in them is taken as a verdict.
+        /// Null for a reading a format parser produced, which keeps the same in
+        /// typed form.
+        /// </summary>
+        public JObject?                  FormatProperties         { get; private set; }
+
+        /// <summary>
         /// Everything that made the verification of this value fail.
         /// </summary>
         public IReadOnlyList<Error>      Errors
@@ -199,6 +211,15 @@ namespace cloud.charging.open.chargy
         #region (static) TryParse(JSON, out MeasurementValue)
 
         /// <summary>
+        /// The properties every measurement value has, whatever its data format.
+        /// </summary>
+        private static readonly HashSet<String> commonProperties = [
+            "timestamp", "value", "value_displayPrefix", "value_displayPrecision",
+            "statusMeter", "secondsIndex", "paginationId", "logBookIndex", "statusAdapter",
+            "signatures", "errors", "warnings", "result"
+        ];
+
+        /// <summary>
         /// Try to parse the given JSON as a measurement value.
         /// </summary>
         /// <param name="JSON">A JSON representation of a measurement value.</param>
@@ -251,6 +272,15 @@ namespace cloud.charging.open.chargy
             // session's verdict without any signature having been checked.
             // ChargyCore.TS drops it on import as well.
 
+            var formatProperties = new JObject(
+                                       JSON.Properties().
+                                            Where (property => !commonProperties.Contains(property.Name)).
+                                            Select(property => new JProperty(property.Name, property.Value.DeepClone()))
+                                   );
+
+            if (formatProperties.HasValues)
+                MeasurementValue.FormatProperties = formatProperties;
+
             return true;
 
         }
@@ -295,7 +325,7 @@ namespace cloud.charging.open.chargy
         /// <summary>
         /// Return a JSON representation of this measurement value.
         /// </summary>
-        public JObject ToJSON()
+        public virtual JObject ToJSON()
         {
 
             var json = new JObject(
@@ -324,6 +354,8 @@ namespace cloud.charging.open.chargy
             if (StatusAdapter is not null)
                 json.Add(new JProperty("statusAdapter",             StatusAdapter));
 
+            AddFormatProperties(json);
+
             if (Signatures.Count > 0)
                 json.Add(new JProperty("signatures",  new JArray(Signatures.Select(signature => signature.ToJSON()))));
 
@@ -338,6 +370,45 @@ namespace cloud.charging.open.chargy
 
             return json;
 
+        }
+
+        #endregion
+
+        #region (protected) AddFormatProperties(JSON)
+
+        /// <summary>
+        /// Add what this reading says in the terms of its data format to its JSON
+        /// representation, so that a record written out can be verified again
+        /// when it is read back in. A reading read from JSON writes back what it
+        /// was read with.
+        /// </summary>
+        /// <param name="JSON">The JSON representation of this reading.</param>
+        protected virtual void AddFormatProperties(JObject JSON)
+        {
+
+            if (FormatProperties is null)
+                return;
+
+            foreach (var property in FormatProperties.Properties())
+                if (!JSON.ContainsKey(property.Name))
+                    JSON.Add(new JProperty(property.Name, property.Value.DeepClone()));
+
+        }
+
+        #endregion
+
+        #region (internal) SetFormatProperty(Name, Value)
+
+        /// <summary>
+        /// Replace a format property with what verifying the reading again found,
+        /// e.g. an original document with the same document read and verified now.
+        /// </summary>
+        /// <param name="Name">The name of the property.</param>
+        /// <param name="Value">Its new value.</param>
+        internal void SetFormatProperty(String Name, JToken Value)
+        {
+            FormatProperties ??= [];
+            FormatProperties[Name] = Value;
         }
 
         #endregion

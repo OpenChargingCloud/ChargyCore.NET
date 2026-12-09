@@ -1536,6 +1536,72 @@ since its parsers build their readings directly. Such an OCMF session is
 upstream's new tests in `chargyInterfaces.tests.ts`; they replace
 `KeepsTheStoredResultsOfStationReadings`. 950 tests pass.
 
+### `e8b2343`…`103e9af` — ChargyCore 0.21.1 to 0.22.2
+
+Baseline moves to `103e9af`: upstream v0.22.2. No fixture, `i18n.json` or
+`validationRules.json` changed; `AUDIT.md` and `AUDIT.de.md` changed (version and the
+supported-version table) and are carried byte for byte, so the whole `documentation/`
+tree matches upstream's blobs again. `e8b2343` (0.21.1) is the stored reading results
+entry above. The rest:
+
+* **`b651bec` — Ed25519ctx needs a non-empty context.** `@noble/curves` 2.5 refuses an
+  empty one, and upstream checks it before the library does. BouncyCastle accepts an
+  empty context, so the check is what keeps both ports alike:
+  `EdDSASignatureSuite` throws an `ArgumentException` on signing and on verifying, and
+  `CryptoUtils.VerifySignature` turns it into `InvalidSignature` with the message, as
+  upstream does. ✅ `CryptoUtilsTests.Ed25519ctx_without_a_context_is_rejected_when_signing_and_verifying`,
+  `A_stored_Ed25519ctx_signature_without_its_context_is_invalid`.
+* **`4825410` — the shape of a CTR.** `IsAChargeTransparencyRecord` no longer needs a
+  record-level `begin`, and checks that `chargingSessions` is an array of objects with
+  a string `@id` and that `begin`/`end` are strings when present. A JSON file with the
+  CTR context, string or array, that fails it is `InvalidSessionFormat`
+  (`ContentFormatDetector.ParseChargeTransparencyRecord`), and a batch import keeps it
+  among the invalid data sets. Upstream's tests build records without a record `@id`;
+  here every record needs one (as the CTR-EV deviation already says), so the ported
+  tests give theirs one. ✅ `CTREVFileImportTests.ImportsASessionRecordWithoutARecordLevelBegin`,
+  `ReportsMalformedCTREnvelopesForBothContextForms`,
+  `KeepsAMalformedRecordOutOfTheMergedSessionsAndReportsItsSourceFile`.
+* **`869202b` — readings of a CTR JSON are verified from their original signed data.**
+  Upstream's security fix was that the EDL40 and PCDF verifiers took the
+  `validationStatus` a file stated for the reading's document. This port never had that
+  hole: its readings from JSON were plain `MeasurementValue`s, which these verifiers did
+  not trust. It had a gap instead: a record written out by `ToJSON()` carried no
+  original documents, so an OCMF, EDL40, PCDF or BSM session read back in was
+  `Unvalidated` or invalid. Now:
+  * `MeasurementValue.ToJSON()` is virtual and writes the format's own fields under
+    upstream's names: `OCMFMeasurementValue` its OCMF fields and the `ocmfDocument`
+    (`OCMFDocument.ToJSON()`: raw, payload, signature, key and encoding, status),
+    `EDL40MeasurementValue` its `edl40Document`, `PCDFMeasurementValue` its
+    `pcdfDocument`, `BSMMeasurementValue` its snapshot fields (`Typ`, `RCR`, `RCR_SF`, …).
+  * `MeasurementValue.TryParse` keeps every property it does not model as
+    `FormatProperties`, and `ToJSON()` writes them back, so a record survives being
+    written out and read in more than once.
+  * `OCMFCrypt01` verifies every reading without a result of this run (the session
+    verifier now calls `VerifyMeasurement` for each, as upstream's does) from its
+    `ocmfDocument.raw` with the stored key, through `OCMFFormat.TryParse` and once per
+    document, and the reading must be one that document signs with the same OBIS code,
+    unit and current type; `InvalidMeasurement` is a session result of its own now.
+    `EDL40Crypt01` parses and verifies `edl40Document.raw` with its key and compares
+    the reading with `EDL40Format.ToMeasurementValues`; `PCDFCrypt01` reads
+    `pcdfDocument.raw` with `PCDFDocument.Read` and compares reading, unit and the
+    meter's keys, and its session verdict says how the first failing reading failed.
+    The stored document is replaced by the one read now.
+  * `BSMCrypt01` reads the snapshot fields back (`BSMMeasurementValue.TryParse`) and
+    checks the signature over them; and, from the same upstream commit, a valid
+    signature whose displayed value is not the signed RCR is `InvalidMeasurement`.
+  ✅ `CTRJSONReverificationTests`, the 15 tests of upstream's
+  `CTRJSONReverification.tests.ts`.
+* **`869202b` — every OCMF document of a session needs a valid `PG`.** The per-document
+  counter on each reading was a deviation of this port; upstream does the same now,
+  and the row is gone from the deviations. What upstream added with it, the check that
+  every document's `PG` is `T` or `F` and a number, is new here too: before, a later
+  document with a malformed counter fell back to the first document's.
+  ✅ `ChargeTransparencyLiveLinkTests.EveryDocumentOfASessionNeedsAValidPaginationCounter`.
+* Dependencies (Noble, `@vanaheimr/cose`), the nightly `npm audit` script and the
+  README/SECURITY wording have no counterpart here.
+
+975 tests pass; no golden report changed.
+
 ---
 
 ## 7c. Known limitations of this port
@@ -1597,7 +1663,6 @@ short and reviewable, because every entry weakens the golden-file parity contrac
 | `PublicKeyParser.TryParseDER` with explicit curve parameters | Read as the curve they describe here, refused in ChargyCore.TS | Upstream's ASN.1 schema expects the curve's object identifier and cannot decode anything else. The parameters are taken only for a curve this port verifies on, and only when field, coefficients, generator, order and cofactor all match, so a well-known curve with a generator of its own still yields no key (CVE-2020-0601). Same direction as decisions 9 and 10: a key that upstream reads, this port reads the same. `PublicKeyParserTests` |
 | `SmlReader` | SML lists may nest at most 64 levels | The reader is recursive and the input is a file somebody sent us. A few kilobytes of nothing but "list of one" exhausts the stack, and in .NET that ends the process instead of raising something catchable — a JavaScript engine turns the same input into an ordinary exception, so upstream needs no limit. A real GetListRes nests about seven levels. |
 | OCMF `ocmf.lossCompensation` | Carried only when it is one: `LR` and `LU` both present | ChargyCore.TS keeps the raw `LC` object whatever it holds and separately checks the two fields before building a cable. A typed model cannot hold a malformed one, and a resistance without a unit is not a resistance — carrying it as if it were would put a number into the record that means nothing. The cable is built under exactly the same condition in both. |
-| OCMF pagination on a reading | Each reading carries **its own** document's counter | ChargyCore.TS stamps every reading with the *first* document's counter. Invisible for a single-document record and wrong for the KEBA records, where a hundred documents with a hundred different counters make up one charging session. |
 | Merging a single record | Returned as it is; upstream merges it into a fresh record | Nothing to merge, and the copy can only lose what the format put on the record (§7a). Two records or more merge exactly as upstream merges them |
 | ZIP limits | The declared uncompressed size of each entry counts, and an entry that cannot be read is skipped | `System.IO.Compression` reads the central directory and enforces the declared size while inflating; upstream also compares a STORED entry's compressed size and gives up on the whole archive. Every limit still holds: nothing beyond 50 MiB or 1000 entries is ever produced |
 | A gzip file that decompresses to nothing | No entry here, an empty one upstream | An empty file carries no record either way |

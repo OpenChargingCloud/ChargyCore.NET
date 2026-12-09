@@ -341,14 +341,8 @@ namespace cloud.charging.open.chargy.Formats.OCMF
             // its own. They are separate sequences, so a gap in one is not a gap
             // in the other — and a counter that says neither leaves a reading in
             // no sequence at all, where no gap could ever be noticed.
-            var paged = ParsePaging(paging);
-
-            if (paged is not (OCMFTransactionType, UInt64) firstPaging)
-                return Invalid(
-                           paging.Length > 0 && Char.ToLowerInvariant(paging[0]) is 't' or 'f'
-                               ? "The given OCMF data does not have a valid pagination counter!"
-                               : "The given OCMF data does not have a valid transaction type!"
-                       );
+            if (ParsePaging(paging) is null)
+                return Invalid(InvalidPagingMessage(paging));
 
             #endregion
 
@@ -429,12 +423,17 @@ namespace cloud.charging.open.chargy.Formats.OCMF
             {
 
                 // Each document carries its own counter, and each reading is
-                // stamped with the one it actually arrived under. ChargyCore.TS
-                // stamps every reading with the first document's counter, which
-                // is invisible for a single-document record and wrong for the
-                // KEBA records, where a hundred documents with a hundred
-                // different counters make up one charging session.
-                var (transactionType, pagination) = ParsePaging(Text(document.Payload, "PG")) ?? firstPaging;
+                // stamped with the one it actually arrived under — wrong for the
+                // KEBA records otherwise, where a hundred documents with a hundred
+                // different counters make up one charging session. Every document
+                // must therefore have a valid counter, as OCMF requires, not only
+                // the first one (ChargyCore.TS 0.22.2).
+                var documentPaging = Text(document.Payload, "PG") ?? "";
+
+                if (ParsePaging(documentPaging) is not (OCMFTransactionType, UInt64) documentPaged)
+                    return Invalid(InvalidPagingMessage(documentPaging));
+
+                var (transactionType, pagination) = documentPaged;
 
                 // OCMF lets a reading omit a field that has not changed since the
                 // previous one — but only within the same signed record. Dropping
@@ -850,6 +849,21 @@ namespace cloud.charging.open.chargy.Formats.OCMF
             return (transactionType, pagination);
 
         }
+
+        #endregion
+
+        #region (private, static) InvalidPagingMessage(Paging)
+
+        /// <summary>
+        /// Why an OCMF pagination counter is not one: a counter that starts with
+        /// "T" or "F" has no valid number, anything else no valid transaction type.
+        /// </summary>
+        /// <param name="Paging">An OCMF "PG" value.</param>
+        private static String InvalidPagingMessage(String Paging)
+
+            => Paging.Length > 0 && Char.ToLowerInvariant(Paging[0]) is 't' or 'f'
+                   ? "The given OCMF data does not have a valid pagination counter!"
+                   : "The given OCMF data does not have a valid transaction type!";
 
         #endregion
 

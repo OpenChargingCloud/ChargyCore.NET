@@ -374,6 +374,65 @@ namespace cloud.charging.open.chargy.tests
 
         #endregion
 
+        #region Ed25519ctx_without_a_context_is_rejected_when_signing_and_verifying(EmptyContext)
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void Ed25519ctx_without_a_context_is_rejected_when_signing_and_verifying(Boolean EmptyContext)
+        {
+
+            // RFC 8032 says the context of Ed25519ctx should not be empty, and
+            // ChargyCore.TS 0.22.0 refuses one: no context and an empty one alike.
+            var suite     = SignatureSuites.Get("Ed25519ctx");
+            var keyPair   = suite.GenerateKeyPair();
+            var message   = "Chargy Ed25519ctx context test"u8.ToArray();
+            var signature = suite.Sign(message, keyPair.PrivateKey, new SignatureOptions(Context: "ctx"u8.ToArray()));
+            var options   = EmptyContext ? new SignatureOptions(Context: []) : null;
+
+            Assert.Multiple(() => {
+                Assert.That(() => suite.Sign  (message, keyPair.PrivateKey,           options),
+                            Throws.ArgumentException.With.Message.Contains("non-empty context"));
+                Assert.That(() => suite.Verify(message, signature, keyPair.PublicKey, options),
+                            Throws.ArgumentException.With.Message.Contains("non-empty context"));
+            });
+
+        }
+
+        #endregion
+
+        #region A_stored_Ed25519ctx_signature_without_its_context_is_invalid()
+
+        [Test]
+        public void A_stored_Ed25519ctx_signature_without_its_context_is_invalid()
+        {
+
+            var message = JObject.Parse("""{ "chargingSession": "context-stripped" }""");
+            var keyPair = SignatureSuites.GenerateKeyPair("Ed25519ctx");
+
+            Assert.Multiple(() => {
+                Assert.That(CryptoUtils.SignMessage(message, new SignatureOptions(Context: "ChargyCore/session-signature/v1"u8.ToArray()), keyPair),
+                            Is.True);
+                Assert.That(() => CryptoUtils.SignMessage(JObject.Parse("""{ "chargingSession": "no-context" }"""), keyPair),
+                            Throws.ArgumentException.With.Message.Contains("non-empty context"));
+            });
+
+            var signature = (JObject) message["signatures"]![0]!;
+            signature.Remove("context");
+            signature.Remove("contextHEX");
+
+            var results = CryptoUtils.VerifyMessageResults(message);
+
+            Assert.Multiple(() => {
+                Assert.That(CryptoUtils.VerifyMessage(message),     Is.False);
+                Assert.That(results.Status,                         Is.EqualTo(JSONSignatureVerificationStatus.False));
+                Assert.That(results.Signatures[0].Status,           Is.EqualTo(JSONSignatureVerificationStatus.InvalidSignature));
+                Assert.That(results.Signatures[0].Description,      Does.Contain("non-empty context"));
+            });
+
+        }
+
+        #endregion
+
 
         #region A_verification_trace_records_the_fields_of_a_signed_buffer()
 

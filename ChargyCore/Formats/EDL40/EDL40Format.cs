@@ -318,8 +318,8 @@ namespace cloud.charging.open.chargy.Formats.EDL40
         /// </summary>
         /// <param name="SignatureData">The parsed documents.</param>
         /// <param name="Documents">The same documents, with their verification results.</param>
-        private static EDL40MeasurementValue[] ToMeasurementValues(AEDL40SignatureData[]  SignatureData,
-                                                                   EDL40Document[]        Documents)
+        internal static EDL40MeasurementValue[] ToMeasurementValues(AEDL40SignatureData[]  SignatureData,
+                                                                    EDL40Document[]        Documents)
         {
 
             var values = new List<EDL40MeasurementValue>();

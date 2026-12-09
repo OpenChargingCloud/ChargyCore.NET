@@ -15,6 +15,12 @@
  * limitations under the License.
  */
 
+#region Usings
+
+using Newtonsoft.Json.Linq;
+
+#endregion
+
 namespace cloud.charging.open.chargy.Formats.EDL40
 {
 
@@ -53,6 +59,26 @@ namespace cloud.charging.open.chargy.Formats.EDL40
         /// The document this reading was read out of.
         /// </summary>
         public EDL40Document Document { get; } = Document;
+
+        #endregion
+
+
+        #region (protected, override) AddFormatProperties(JSON)
+
+        /// <summary>
+        /// The document this reading was read out of, under the name ChargyCore.TS
+        /// gives it, so that a record written out can be verified again from the
+        /// original signed data.
+        /// </summary>
+        /// <param name="JSON">The JSON representation of this reading.</param>
+        protected override void AddFormatProperties(JObject JSON)
+        {
+
+            JSON.Add(new JProperty("edl40Document", Document.ToJSON()));
+
+            base.AddFormatProperties(JSON);
+
+        }
 
         #endregion
 

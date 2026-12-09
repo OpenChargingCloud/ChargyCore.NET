@@ -17,6 +17,8 @@
 
 #region Usings
 
+using Newtonsoft.Json.Linq;
+
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -335,6 +337,30 @@ namespace cloud.charging.open.chargy.Formats.PCDF
                    );
 
         }
+
+        #endregion
+
+        #region ToJSON()
+
+        /// <summary>
+        /// Return a JSON representation of this document, as ChargyCore.TS writes
+        /// it as the "pcdfDocument" of a reading. The original document is what a
+        /// record read again is verified from; the rest is what was found, for
+        /// display.
+        /// </summary>
+        public JObject ToJSON()
+
+            => new (
+                   new JProperty("@context",          "PCDF"),
+                   new JProperty("raw",               Raw),
+                   new JProperty("fields",            new JObject(Fields.Select(field => new JProperty(field.Key, field.Value)))),
+                   new JProperty("signedPayload",     SignedPayload),
+                   new JProperty("hashAlgorithm",     "SHA256"),
+                   new JProperty("hashValue",         HashValue),
+                   new JProperty("publicKeyHex",      PublicKeyHEX),
+                   new JProperty("signatureHex",      SignatureHEX),
+                   new JProperty("validationStatus",  ValidationStatus.AsText())
+               );
 
         #endregion
 

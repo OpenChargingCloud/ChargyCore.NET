@@ -1114,12 +1114,7 @@ namespace cloud.charging.open.chargy.IO
             if (json["@context"] is JArray contexts &&
                 contexts.Any(entry => entry.Type == JTokenType.String && entry.Value<String>() == "https://open.charging.cloud/contexts/CTR+json"))
             {
-                return ChargeTransparencyRecord.TryParse(json, out var record) && record is not null
-                           ? record
-                           : new SessionCryptoResult(
-                                 SessionVerificationResult.InvalidSessionFormat,
-                                 I18N.GetMultilanguageText("UnknownOrInvalidJSONChargeTransparencyFormat")
-                             );
+                return ParseChargeTransparencyRecord(json);
             }
 
             #endregion
@@ -1132,12 +1127,7 @@ namespace cloud.charging.open.chargy.IO
             {
 
                 if (context.StartsWith("https://open.charging.cloud/contexts/CTR+json", StringComparison.Ordinal))
-                    return ChargeTransparencyRecord.TryParse(json, out var record) && record is not null
-                               ? record
-                               : new SessionCryptoResult(
-                                     SessionVerificationResult.InvalidSessionFormat,
-                                     I18N.GetMultilanguageText("UnknownOrInvalidJSONChargeTransparencyFormat")
-                                 );
+                    return ParseChargeTransparencyRecord(json);
 
                 if (context.StartsWith("https://open.charging.cloud/contexts/publicKey+json", StringComparison.Ordinal))
                     return PublicKey.TryParse(json, out var publicKey) && publicKey is not null
@@ -1183,6 +1173,29 @@ namespace cloud.charging.open.chargy.IO
             #endregion
 
         }
+
+        #endregion
+
+        #region (private) ParseChargeTransparencyRecord(JSON)
+
+        /// <summary>
+        /// Read a JSON object with the CTR context as a charge transparency record,
+        /// or report it as InvalidSessionFormat when its shape is not one: a record
+        /// whose "chargingSessions" is missing, not an array or holds a session
+        /// without a string "@id", or whose "begin" or "end" is not a string, is
+        /// not imported as it is (ChargyCore.TS 0.22.0).
+        /// </summary>
+        /// <param name="JSON">A JSON object with the CTR context.</param>
+        private Object ParseChargeTransparencyRecord(JObject JSON)
+
+            => ChargeTransparencyRecord.IsAChargeTransparencyRecord(JSON) &&
+               ChargeTransparencyRecord.TryParse(JSON, out var record) &&
+               record is not null
+                   ? record
+                   : new SessionCryptoResult(
+                         SessionVerificationResult.InvalidSessionFormat,
+                         I18N.GetMultilanguageText("UnknownOrInvalidJSONChargeTransparencyFormat")
+                     );
 
         #endregion
 

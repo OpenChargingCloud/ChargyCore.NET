@@ -102,6 +102,108 @@ namespace cloud.charging.open.chargy.tests.EV
 
         #endregion
 
+        #region ImportsASessionRecordWithoutARecordLevelBegin()
+
+        /// <summary>
+        /// A record-level begin is optional since ChargyCore.TS 0.22.0.
+        /// </summary>
+        [Test]
+        public async Task ImportsASessionRecordWithoutARecordLevelBegin()
+        {
+
+            var json = Fixture();
+            json.Remove("begin");
+
+            var record = await LoadAsRecord(json);
+
+            Assert.Multiple(() => {
+                Assert.That(record.Begin,  Is.Null);
+                Assert.That(record.ChargingSessions[0].EVVerificationResult?.EVMeasurementResults[0].ValueResults[0].SignatureVerification.Status,
+                            Is.EqualTo(DocumentSignaturesStatus.AllValid));
+            });
+
+        }
+
+        #endregion
+
+        #region ReportsMalformedCTREnvelopesForBothContextForms()
+
+        /// <summary>
+        /// A JSON file with the CTR context whose shape is not that of a record
+        /// is reported as InvalidSessionFormat, not imported as it is.
+        /// </summary>
+        [Test]
+        public async Task ReportsMalformedCTREnvelopesForBothContextForms()
+        {
+
+            foreach (var context in new JToken[] { BaseContext, new JArray(BaseContext, EVContext) })
+            {
+                foreach (var fields in new[] {
+                             """{ }""",
+                             """{ "chargingSessions": null }""",
+                             """{ "chargingSessions": {} }""",
+                             """{ "chargingSessions": "session" }""",
+                             """{ "chargingSessions": [ null ] }""",
+                             """{ "chargingSessions": [ {} ] }""",
+                             """{ "chargingSessions": [ { "@id": 1 } ] }""",
+                             """{ "chargingSessions": [], "begin": null }""",
+                             """{ "chargingSessions": [], "begin": 1 }""",
+                             """{ "chargingSessions": [], "end": {} }"""
+                         })
+                {
+
+                    var json = ParseJSON(fields);
+                    json["@id"]      = "urn:test:malformed";
+                    json["@context"] = context.DeepClone();
+
+                    var result = await ImportRecord(json);
+
+                    Assert.That(result,                                   Is.InstanceOf<SessionCryptoResult>(), fields);
+                    Assert.That(((SessionCryptoResult) result).Status,    Is.EqualTo(SessionVerificationResult.InvalidSessionFormat), fields);
+
+                }
+            }
+
+            Assert.That(await ImportRecord(ParseJSON($$"""{ "@id": "urn:test:empty", "@context": "{{BaseContext}}", "chargingSessions": [] }""")),
+                        Is.InstanceOf<ChargeTransparencyRecord>());
+
+        }
+
+        #endregion
+
+        #region KeepsAMalformedRecordOutOfTheMergedSessionsAndReportsItsSourceFile()
+
+        /// <summary>
+        /// In a batch import a malformed record lands in the invalid data sets
+        /// under its file name, and the valid records are still merged.
+        /// </summary>
+        [Test]
+        public async Task KeepsAMalformedRecordOutOfTheMergedSessionsAndReportsItsSourceFile()
+        {
+
+            var inputs = new[] {
+                             $$"""{ "@id": "urn:test:ctr-0", "@context": "{{BaseContext}}", "chargingSessions": [ { "@id": "session" } ] }""",
+                             $$"""{ "@id": "urn:test:ctr-1", "@context": "{{BaseContext}}", "chargingSessions": "invalid" }"""
+                         };
+
+            var result = await Verify([ .. inputs.Select((input, index) => new FileInfo($"record-{index}.json", Encoding.UTF8.GetBytes(input))) ]);
+
+            Assert.That(result, Is.InstanceOf<ChargeTransparencyRecord>(), VerificationReport.Format(result));
+
+            var record = (ChargeTransparencyRecord) result;
+
+            Assert.Multiple(() => {
+                Assert.That(record.ChargingSessions.Select(session => session.Id),  Is.EqualTo(new[] { "session" }));
+                Assert.That(record.InvalidDataSets,                                  Has.Count.EqualTo(1));
+                Assert.That(record.InvalidDataSets[0].FileInfo.Name,                 Is.EqualTo("record-1.json"));
+                Assert.That((record.InvalidDataSets[0].Result as SessionCryptoResult)?.Status,
+                            Is.EqualTo(SessionVerificationResult.InvalidSessionFormat));
+            });
+
+        }
+
+        #endregion
+
         #region RecognizesNeitherAnExtensionOnlyNorAnUnrelatedContextArray()
 
         /// <summary>
