@@ -381,7 +381,10 @@ namespace cloud.charging.open.chargy.EV
                        deltaJoules,
                        chainValid,
                        monotonicValid
-                   );
+                   ) {
+                       DccHash = EVJSON.Str(resolvedMeter?["dccHash"]),
+                       DccUrl  = EVJSON.Str(resolvedMeter?["dccUrl"])
+                   };
 
         }
 

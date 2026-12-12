@@ -1,3 +1,4 @@
+using cloud.charging.open.chargy.EV;
 using System.Security.Cryptography;
 using Newtonsoft.Json.Linq;
 using static cloud.charging.open.chargy.Audit.AuditEncoding;
@@ -28,14 +29,20 @@ public static class VerificationEvidencePackage
 
     /// <summary>Run offline, sign the report and its inventory separately, and return a canonical archive.</summary>
     public static async Task<Byte[]> Create(IEnumerable<FileInfo> inputs, ValidationRules rules, DateTimeOffset createdAt,
-                                             ECDsa manifestKey, ECDsa reportKey)
+                                             ECDsa manifestKey, ECDsa reportKey, BalancePolicy? balance = null)
     {
         var files = inputs.Select(f => new FileInfo(f.Name,f.Data.ToArray(),f.Type)).ToArray();
-        var report = await VerificationReport.Create(files, rules, createdAt).ConfigureAwait(false);
+        var report = await VerificationReport.Create(files, rules, createdAt,balance).ConfigureAwait(false);
         var doc = report.ToJSON();
         var entries = new Dictionary<String,Byte[]>();
         for (var i = 0; i < files.Length; i++) entries.Add($"inputs/{i+1:D4}.bin", files[i].Data.ToArray());
-        entries.Add(Policy,Json(new JObject { ["validationRules"] = rules.ToJSON(), ["evPublicKeys"] = null, ["meterKeyTrust"] = null }));
+        var validation = rules.ToJSON();
+        if (balance is not null)
+        {
+            validation["chargingSession"] ??= new JObject();
+            validation["chargingSession"]!["energyBalance"] = doc["policy"]!["energyBalance"];
+        }
+        entries.Add(Policy,Json(new JObject { ["validationRules"] = validation, ["evPublicKeys"] = null, ["meterKeyTrust"] = null }));
         entries.Add(Payload,report.ToMcbor());
         entries.Add(Report,report.Serialize());
         entries.Add(Log,VerificationDecisionLog.Create(report));
@@ -91,8 +98,10 @@ public static class VerificationEvidencePackage
                 return new(false,stage,null);
             var policy = Parse(entries[Policy]);
             if (policy["evPublicKeys"]?.Type != JTokenType.Null || policy["meterKeyTrust"]?.Type != JTokenType.Null ||
-                policy["validationRules"] is not JObject validation || validation["chargingSession"]?["energyBalance"] is not null)
+                policy["validationRules"] is not JObject validation)
                 return new(false,stage,null,"Unsupported policy");
+            var balance = validation["chargingSession"]?["energyBalance"];
+            if (!JToken.DeepEquals(balance,doc["policy"]!["energyBalance"])) return new(false,stage,null);
             var rules = ValidationRules.Parse(validation);
             stage = "input-binding";
             var inputs = new List<FileInfo>();
@@ -108,7 +117,7 @@ public static class VerificationEvidencePackage
             stage = "decision-log";
             if (!VerificationDecisionLog.Verify(report,entries[Log])) return new(false,stage,null);
             stage = "reproduction";
-            if (!await report.Reproduce(inputs,rules).ConfigureAwait(false)) return new(false,stage,null);
+            if (!await report.Reproduce(inputs,rules,balance?.ToObject<BalancePolicy>()).ConfigureAwait(false)) return new(false,stage,null);
             return new(true,null,report);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)

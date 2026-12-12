@@ -33,6 +33,18 @@ namespace cloud.charging.open.chargy.EV
     public sealed class EVDirectionReconciliationVerification(String Direction)
     {
 
+        internal List<BalanceTerm> Contributions { get; } = [];
+        internal JObject Provenance { get; set; } = new();
+
+        internal JObject Metrology(BalancePolicy policy)
+        {
+            var json = (JObject)Provenance.DeepClone();
+            var terms = Contributions.Select(t => t.Id == "alignment"
+                ? t with { Uncertainty = policy.AlignmentUncertainty } : t).ToArray();
+            json["budget"] = MeasurementUncertainty.Json(MeasurementUncertainty.CalculateEnergyBalance(terms,policy));
+            return json;
+        }
+
         #region Properties
 
         /// <summary>

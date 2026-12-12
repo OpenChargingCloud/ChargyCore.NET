@@ -43,4 +43,30 @@ public class AuditReportTests : AChargyTests
         Assert.That((await VerificationEvidencePackage.Replay(archive,trust with { ReportKey = trust.ManifestKey })).Failure, Is.EqualTo("report-signature"));
         Assert.That((await VerificationEvidencePackage.Replay(archive,trust with { ApprovedPolicySha256 = "" })).Failure, Is.EqualTo("policy"));
     }
+
+    [Test]
+    public async Task BalanceUsesOriginalRegistersAndRejectsChangedBudgets()
+    {
+        const String file = "dc-session-40min-winter-heating.json";
+        FileInfo[] inputs = [new(file,ReadBinaryFixture("CTR-EV/"+file),"application/json")];
+        var policy = new cloud.charging.open.chargy.EV.BalancePolicy("120 Wh","2","independent");
+        var report = await Report.Create(inputs,ValidationRules.Default,balance:policy);
+        Assert.That(report.Version, Is.EqualTo(4));
+        var json = report.ToJSON();
+        var charge = json["sessions"]![0]!["energyBalances"]!["charge"]!;
+        Assert.That((String?)charge["calibration"]!["verification"], Is.EqualTo("notEvaluated"));
+        Assert.That(charge["budget"]!["terms"]!.Count(), Is.GreaterThanOrEqualTo(4));
+        var log = VerificationDecisionLog.Create(report);
+        Assert.That(System.Text.Encoding.UTF8.GetString(log), Does.Contain("Metrology.EnergyBalance"));
+        Assert.That(await Report.Read(report.Serialize()).Reproduce(inputs,ValidationRules.Default,policy), Is.True);
+        Assert.That(Report.FromMcbor(report.ToMcbor()).Sha256, Is.EqualTo(report.Sha256));
+        using var a = ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP384);
+        using var b = ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP384);
+        var archive = await VerificationEvidencePackage.Create(inputs,new ValidationRules(),DateTimeOffset.UnixEpoch,a,b,policy);
+        var replay = await VerificationEvidencePackage.Replay(archive,new EvidenceTrust(EvidenceCose.PublicKey(a),EvidenceCose.PublicKey(b),
+            "b9129254a8b2fbdb12fe34917c2d3eb8c48bbbae8667cd9dbcf79e64ca95cd27"));
+        Assert.That(replay.Accepted, Is.True, replay.Failure+" "+replay.Detail);
+        charge["budget"]!["varianceJoulesSquared"] = "999999999";
+        Assert.Throws<InvalidDataException>(() => Report.Read(org.GraphDefined.Vanaheimr.Illias.CanonicalJSON.ToUTF8Bytes(json)));
+    }
 }

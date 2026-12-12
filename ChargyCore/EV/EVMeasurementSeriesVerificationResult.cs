@@ -59,6 +59,9 @@ namespace cloud.charging.open.chargy.EV
                                                               Boolean?                                           MonotonicValid   = null)
     {
 
+        internal String? DccHash { get; init; }
+        internal String? DccUrl  { get; init; }
+
         #region Properties
 
         /// <summary>

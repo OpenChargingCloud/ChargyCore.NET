@@ -32,6 +32,17 @@ public sealed class VerificationReport
             throw new InvalidDataException("Sessions without a record");
         foreach (var session in json["sessions"]!)
         {
+            if (Version == 4)
+            {
+                var policy = json["policy"]!["energyBalance"]!.ToObject<BalancePolicy>()!;
+                foreach (var direction in new[] { "charge","discharge" })
+                {
+                    var item = session["energyBalances"]![direction]!;
+                    if ((item.Type == JTokenType.Null) != ((String?)session["dimensions"]!["evReconciliation"]![direction] == "not-evaluated"))
+                        throw new InvalidDataException("Unexpected balance");
+                    if (item is JObject balance) CheckBalance(balance,direction,policy);
+                }
+            }
             var counts = session["dimensions"]!["readings"]!;
             var actual = new Dictionary<String, Int32> { ["valid"] = 0, ["invalid"] = 0, ["notEvaluated"] = 0 };
             foreach (var reading in session["measurements"]!.SelectMany(m => m["readings"]!))
@@ -51,6 +62,44 @@ public sealed class VerificationReport
         }
         if (Digest(Json(json["policy"]!)) != (String?)json["policySha256"])
             throw new InvalidDataException("Policy digest mismatch");
+    }
+
+    private static void CheckBalance(JObject item, String direction, BalancePolicy policy)
+    {
+        var budget = item["budget"]!;
+        var terms = budget["terms"]!.ToObject<BalanceTerm[]>()!;
+        if (terms.Length > 0)
+        {
+            if (!DateTimeOffset.TryParse((String?)item["interval"]?["begin"],CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal,out var begin) ||
+                !DateTimeOffset.TryParse((String?)item["interval"]?["end"],CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal,out var end) ||
+                begin >= end) throw new InvalidDataException("Invalid interval");
+            var expected = new List<(String Id,String Sign)>();
+            void Register(String name, Boolean positive)
+            {
+                expected.Add((name+".begin",positive ? "-" : "+"));
+                expected.Add((name+".end",positive ? "+" : "-"));
+            }
+            Register("station",direction == "charge");
+            Register("vehicle",direction == "discharge");
+            var aux = item["auxiliaryMeterId"]!.Type != JTokenType.Null;
+            if (aux) Register("auxiliary",false);
+            if (terms.Any(t => t.Id == "alignment")) expected.Add(("alignment","+"));
+            if (aux || terms.Any(t => t.Id == "estimatedCableLoss")) expected.Add(("estimatedCableLoss","-"));
+            if (aux) expected.Add(("estimatedObcLoss","-"));
+            if (!expected.SequenceEqual(terms.Select(t => (t.Id,t.Sign)))) throw new InvalidDataException("Invalid balance terms");
+            foreach (var t in terms)
+            {
+                var original = t.Id switch {
+                    "alignment" => new BalanceTerm("alignment","+","0 J",policy.AlignmentUncertainty),
+                    "station.begin" or "station.end" => new BalanceTerm(t.Id,t.Sign,t.Energy,t.Source,"1",t.Source),
+                    _ => EV.MeasurementUncertainty.FromSource(t.Id,t.Sign,t.Source ?? "")
+                };
+                if (original != t) throw new InvalidDataException("Invalid balance source");
+            }
+        }
+        var actual = EV.MeasurementUncertainty.CalculateEnergyBalance(terms,policy);
+        if (!Json(EV.MeasurementUncertainty.Json(actual)).SequenceEqual(Json(budget)))
+            throw new InvalidDataException("Inconsistent energy budget");
     }
 
     /// <summary>Report schema version.</summary>
@@ -87,8 +136,9 @@ public sealed class VerificationReport
 
     /// <summary>Perform an offline verification with caller-selected rules and no trust inferred from stored results.</summary>
     public static async Task<VerificationReport> Create(IEnumerable<FileInfo> inputs, ValidationRules rules,
-                                                         DateTimeOffset? createdAt = null)
+                                                         DateTimeOffset? createdAt = null, BalancePolicy? balance = null)
     {
+        balance = balance?.ToJSON().ToObject<BalancePolicy>();
         var files = inputs.Select(f => new FileInfo(f.Name.Replace('\\','/').Split('/')[^1], f.Data.ToArray(), f.Type)).ToArray();
         var inventory = new JArray(files.Select(f => new JObject {
             ["name"] = f.Name, ["mediaType"] = f.Type, ["bytes"] = f.Data.Length, ["sha256"] = Digest(f.Data.ToArray())
@@ -104,8 +154,9 @@ public sealed class VerificationReport
             },
             ["evPublicKeysSha256"] = null
         };
+        if (balance is not null) policy["energyBalance"] = balance.ToJSON();
         return new(new JObject {
-            ["@context"] = Prefix + "1",
+            ["@context"] = Prefix + (balance is null ? "1" : "4"),
             ["software"] = new JObject { ["name"] = "@open-charging-cloud/chargy-core", ["version"] = "0.22.2-dotnet" },
             ["createdAt"] = createdAt?.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
             ["inputs"] = inventory, ["policy"] = policy, ["policySha256"] = Digest(Json(policy)),
@@ -113,16 +164,16 @@ public sealed class VerificationReport
                 result is SessionCryptoResult invalid ? invalid.Status.AsText() : "unsupported",
             ["recordWarningCount"] = record?.Warnings.Count ?? 0, ["recordErrorCount"] = record?.Errors.Count ?? 0,
             ["invalidDataSetCount"] = record?.InvalidDataSets.Count ?? 0,
-            ["sessions"] = new JArray(record?.ChargingSessions.Select(Session) ?? [])
+            ["sessions"] = new JArray(record?.ChargingSessions.Select(s => Session(s,balance)) ?? [])
         }, true);
     }
 
     /// <summary>Recompute from independent original inputs with the original creation time.</summary>
-    public async Task<Boolean> Reproduce(IEnumerable<FileInfo> inputs, ValidationRules rules)
+    public async Task<Boolean> Reproduce(IEnumerable<FileInfo> inputs, ValidationRules rules, BalancePolicy? balance = null)
         => EquivalentTo(await Create(inputs, rules, (String?)value["createdAt"] is { } t
-            ? DateTimeOffset.Parse(t, CultureInfo.InvariantCulture) : null).ConfigureAwait(false));
+            ? DateTimeOffset.Parse(t, CultureInfo.InvariantCulture) : null,balance).ConfigureAwait(false));
 
-    private static JObject Session(ChargingSession session)
+    private static JObject Session(ChargingSession session, BalancePolicy? balance)
     {
         var dim = session.Dimensions ?? throw new InvalidOperationException("Missing verification");
         var context = session.JSONLDContext.Count == 1 ? session.JSONLDContext[0] : null;
@@ -173,11 +224,20 @@ public sealed class VerificationReport
                 ["notEvaluated"] = dim.Readings.Count(r => r.Outcome == "not-evaluated")
             }
         };
-        return new JObject {
+        var output = new JObject {
             ["id"] = session.Id, ["context"] = context, ["evseId"] = session.EVSEId, ["status"] = result.Status.AsText(),
             ["dimensions"] = dimensions, ["errorCodes"] = new JArray(result.Errors.Select(e => e.Code).OfType<String>()),
             ["evFindingCodes"] = new JArray(session.EVVerificationResult is { } ev ? EVMeasurementVerification.BuildEVSessionDetailSummary(ev).FindingCodes : []),
             ["measurements"] = measurements
         };
+        if (balance is not null)
+        {
+            var reconciliation = session.EVVerificationResult?.ReconciliationResult;
+            output["energyBalances"] = new JObject {
+                ["charge"] = reconciliation?.Charge?.Metrology(balance),
+                ["discharge"] = reconciliation?.Discharge?.Metrology(balance)
+            };
+        }
+        return output;
     }
 }
