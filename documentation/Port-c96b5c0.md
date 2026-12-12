@@ -24,3 +24,11 @@ NUnit EnergyNormalizationTests. Reference / Referenz energy-conflict, chargeIT-T
 OCMFKeyProfiles.Resolve binds algorithm, length and canonical SPKI. OCMFDocument.Composite exposes context, prehash, representative and both results. Only two valid components pass. OCMFProfileTests uses the five original TS files tests/fixtures/POISession/composite at the target commit and a freshly signed P-521 payload. This tests the cryptography of hybrid-* separately from WWCP publication and witness authorization.
 
 OCMFKeyProfiles.Resolve bindet Verfahren, Länge und kanonisches SPKI. OCMFDocument.Composite enthält Kontext, Vorhash, gebundene Nachricht und beide Ergebnisse. Nur zwei gültige Komponenten genügen. OCMFProfileTests verwendet die fünf unveränderten TS-Dateien aus tests/fixtures/POISession/composite des Zielcommits und eine frisch signierte P-521-Nachricht. Die Kryptographie von hybrid-* wird getrennt von WWCP-Veröffentlichung und Zeugenautorisierung geprüft.
+
+### PublishedMeterEvidence.Evaluate
+
+Supply the original PTB bytes, a PublicationPolicy from a separate source and an explicit DateTimeOffset. This offline profile supports one historical version, a station inclusion path, one EVSE with one meter key, one checkpoint, Ed25519 operator and witness signatures and a TA-2 anchor. It requires independently pinned effective tree and checkpoint digests. It returns computed leaf and root hashes and separate reading results. Other proof shapes, key rollovers and revocation lists need separate validation. No WWCP runtime dependency. Reference source WWCP_POI.TS 3411606643ae516a6d1db64dfdb72b3b7c712c9d.
+
+Originale PTB-Bytes, extern beschaffte PublicationPolicy und festen Auswertungszeitpunkt übergeben. Unterstützt werden eine historische Version, ein Stationspfad, eine EVSE mit einem Zählerschlüssel, ein Checkpoint, Ed25519-Betreiber und -Zeugen sowie TA-2. Baum- und Checkpoint-Hash sind zusätzlich extern vorzugeben. Die Ausgabe trennt Blatt- und Wurzelhashes von Messwertbefunden. Andere Nachweisformen, Schlüsselwechsel und Sperrlisten erfordern eigene Prüfungen.
+
+NUnit PublishedMeterEvidenceTests. Reference / Referenz hybrid-*, trust-published, trust-wrong-anchor, trust-current, trust-historical.

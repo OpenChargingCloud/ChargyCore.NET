@@ -70,6 +70,11 @@ public static class OCMFKeyProfiles
     {
         if (Profile(algorithm) is not { } profile) return null;
         var pipeline = encodings.ToArray();
+        if (pipeline is ["COSE_Key", _] or ["COSE_Key", "CBOR", _] or ["ECPoint", _])
+        {
+            var converted = LiveLinkPublicKey.Read(value, pipeline, algorithm);
+            return converted.KeyHEX is { } bytes ? Resolve(algorithm, bytes, []) : null;
+        }
         var structure = pipeline switch {
             [] or [_] => "auto",
             ["raw", _] => "raw",
