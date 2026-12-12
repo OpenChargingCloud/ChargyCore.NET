@@ -117,8 +117,6 @@ namespace cloud.charging.open.chargy.EV
             if (Object[Property] is not JArray entries || entries.Count == 0)
                 return EVSignaturesResult.Unsigned;
 
-            var embedded         = DocumentSignatures.CollectDocumentPublicKeys(Document);
-            var generation       = DocumentSignatures.DocumentKeyIdGeneration(Document);
             var counter          = Property == "stationCountersignatures";
             var party            = counter ? "chargingStation" : Policy.Issuer;
             var usage            = counter ? "countersignEV"   : Policy.Receipt.KeyUsage();
@@ -126,7 +124,6 @@ namespace cloud.charging.open.chargy.EV
                                        ? Policy.Context?["chargingStationId"]
                                        : Policy.Context?["electricVehicleId"];
             var expectedSubject  = EVJSON.Str(subjectToken);
-            var issuerLocations  = PartyLocations(Document, party, subjectToken);
 
             var allowed          = new HashSet<String>(StringComparer.Ordinal) { Property, "result", "verificationResult" };
 
@@ -150,10 +147,14 @@ namespace cloud.charging.open.chargy.EV
                 var id                 = signature?["keyId"];
                 var keyId              = EVJSON.Str(id);
 
-                var pinned             = Pins?.Where(key => key.Id is not null && key.Id == keyId).ToArray() ?? [];
-                var listed             = embedded.Where(key => key.Id is not null && key.Id == keyId).ToArray();
+                var source = EVDualCTRMerge.SourceOf(entry, Document);
+                var embedded = DocumentSignatures.CollectDocumentPublicKeys(source);
+                var generation = DocumentSignatures.DocumentKeyIdGeneration(source);
+                var issuerLocations = PartyLocations(source, party, subjectToken);
+                var pinned             = Pins?.Where(key => key.Id is null ? DocumentSignatures.MatchesDocumentKey(key, keyId, generation) : key.Id == keyId).ToArray() ?? [];
+                var listed             = embedded.Where(key => DocumentSignatures.MatchesDocumentKey(key, keyId, generation)).ToArray();
                 IReadOnlyList<DocumentPublicKey> keys = Pins is null
-                                                            ? (listed.Length > 0 ? listed : embedded)
+                                                            ? listed
                                                             : pinned;
 
                 var math               = DocumentSignatures.VerifyDocumentSignature(Object, entry, index, keys, generation, Property);
@@ -197,7 +198,7 @@ namespace cloud.charging.open.chargy.EV
                 var fingerprints       = candidates.Select(DocumentSignatures.DocumentKeyFingerprint).ToHashSet();
                 var subjects           = candidates.Where(key => key.Subject         is not null).Select(key => key.Subject!).        ToHashSet(StringComparer.Ordinal);
                 var roles              = candidates.Where(key => key.CertificateRole is not null).Select(key => key.CertificateRole!).ToHashSet(StringComparer.Ordinal);
-                var ambiguous          = pinned.Length > 1 || fingerprints.Count > 1 || subjects.Count > 1 || roles.Count > 1;
+                var ambiguous          = math.Status == DocumentSignatureStatus.AmbiguousPublicKey || pinned.Length > 1 || fingerprints.Count > 1 || subjects.Count > 1 || roles.Count > 1;
 
                 if (ambiguous)
                     findings.Add(EVFinding.Error("EV_SIGNATURE_AMBIGUOUS_KEY",
@@ -238,7 +239,7 @@ namespace cloud.charging.open.chargy.EV
                         algorithm != pinnedKey.Algorithm ||
                         (claimedRole is not null && !(claimedRole.Type == JTokenType.String && EVJSON.Str(claimedRole) == pinnedKey.CertificateRole)) ||
                         (!counter && Policy.MeterId     is not null && pinnedKey.EnergyMeterIds is not null && !pinnedKey.EnergyMeterIds.Contains(Policy.MeterId)) ||
-                        (!counter && Policy.MeterKeyIds is not null && !Policy.MeterKeyIds.Contains(pinnedKey.Id ?? "")))
+                        (!counter && Policy.MeterKeyIds is not null && !Policy.MeterKeyIds.Contains(math.KeyId ?? "")))
                     {
                         findings.Add(EVFinding.Error("EV_SIGNATURE_KEY_NOT_AUTHORIZED", "The trusted key does not permit this algorithm, role, meter or receipt usage."));
                     }

@@ -86,6 +86,11 @@ namespace cloud.charging.open.chargy.EV
         /// <param name="EVResults">The verification of its EV measurement series.</param>
         public static EVReconciliationVerificationResult? VerifyEVReconciliation(JObject                                             Session,
                                                                                  IReadOnlyList<EVMeasurementSeriesVerificationResult>  EVResults)
+            => VerifyEVReconciliation(Session, EVResults, EVJSON.Objects(Session["clockComparisons"])
+                .Where(clock => EVClockAlignment.VerifyClockComparisonSeries(clock, new JObject(), Session, null).Status == EVVerificationStatus.Invalid).ToArray());
+
+        internal static EVReconciliationVerificationResult? VerifyEVReconciliation(
+            JObject Session, IReadOnlyList<EVMeasurementSeriesVerificationResult> EVResults, JObject[] InvalidClocks)
         {
 
             var model         = EVJSON.IsTruthy(Session["evReconciliation"]) ? Session["evReconciliation"] as JObject ?? [] : null;
@@ -201,6 +206,13 @@ namespace cloud.charging.open.chargy.EV
                                               ToArray());
 
                     var realign  = !EVJSON.StrictEquals(measurement["clockId"], station?["clockId"]) || (clockIds as JArray)?.Count > 0;
+
+                    if (realign && clock is not null && InvalidClocks.Any(item => ReferenceEquals(item, clock)))
+                    {
+                        findings.Add(EVFinding.Error("RECONCILIATION_CLOCK_INVALID", "Invalid clock comparison."));
+                        result.Status = EVVerificationStatus.Invalid;
+                        return [];
+                    }
 
                     return OrderedPoints(EVJSON.Objects(measurement["values"]).Select(value => {
 

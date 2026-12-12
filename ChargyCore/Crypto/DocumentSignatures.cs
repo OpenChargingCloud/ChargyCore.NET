@@ -215,7 +215,23 @@ namespace cloud.charging.open.chargy.Crypto
         /// <param name="Document">A JSON document.</param>
         public static IReadOnlyList<String> DocumentKeyIdGeneration(JObject Document)
 
-            => AsStringArray(Document["keyIdGeneration"]) ?? [ .. DefaultKeyIdGeneration ];
+            => Document.Property("keyIdGeneration") is null
+                   ? [ .. DefaultKeyIdGeneration ]
+                   : AsStringArray(Document["keyIdGeneration"]) ?? [];
+
+        /// <summary>Match aliases exactly. Only hexadecimal digests fold case.</summary>
+        public static Boolean MatchesDocumentKey(DocumentPublicKey Key, String? Id, IReadOnlyList<String> Generation)
+        {
+            if (String.IsNullOrEmpty(Id))
+                return false;
+
+            Boolean Equal(String? candidate, Boolean hex)
+                => candidate == Id || (hex && Id.All(Char.IsAsciiHexDigit) &&
+                                       String.Equals(candidate, Id, StringComparison.OrdinalIgnoreCase));
+
+            return Equal(Key.Id, Id.Length >= 64) ||
+                   Equal(ComputeKeyId(Key, Generation), Generation.LastOrDefault() == "hex");
+        }
 
         #endregion
 
@@ -244,7 +260,7 @@ namespace cloud.charging.open.chargy.Crypto
                        Document,
                        signatures,
                        CollectDocumentPublicKeys(Document),
-                       AsStringArray(Document["keyIdGeneration"]) ?? [ .. DefaultKeyIdGeneration ]
+                       DocumentKeyIdGeneration(Document)
                    );
 
         }
@@ -275,7 +291,7 @@ namespace cloud.charging.open.chargy.Crypto
                        Document,
                        signatures,
                        [ .. PublicKeys ],
-                       AsStringArray(Document["keyIdGeneration"]) ?? [ .. DefaultKeyIdGeneration ]
+                       DocumentKeyIdGeneration(Document)
                    );
 
         }
@@ -506,16 +522,15 @@ namespace cloud.charging.open.chargy.Crypto
             if (suiteName is null)
                 return Described(DocumentSignatureStatus.UnsupportedAlgorithm, $"Unsupported signature algorithm: {algorithm}");
 
-            // Which key signed follows from the id alone: either the explicit
-            // "@id" of the key entry, the URN of a CTR-EV key say, or the id the
-            // key id pipeline computes. Comparing case-insensitively costs nothing
-            // and spares every writer of a document the question whether
-            // hexadecimal ids are upper or lower case.
-            var publicKey = PublicKeys.FirstOrDefault(candidate => String.Equals(candidate.Id,                               keyId, StringComparison.OrdinalIgnoreCase) ||
-                                                                   String.Equals(ComputeKeyId(candidate, KeyIdGeneration), keyId, StringComparison.OrdinalIgnoreCase));
-
-            if (publicKey is null)
+            var candidates = PublicKeys.Where(key => MatchesDocumentKey(key, keyId, KeyIdGeneration)).ToArray();
+            if (candidates.Length == 0)
                 return Described(DocumentSignatureStatus.UnknownPublicKey, $"No public key of this document has the key id {keyId}.");
+
+            if (candidates.Length > 1 &&
+                candidates.Select(key => (key.Algorithm, DocumentKeyFingerprint(key))).Distinct().Skip(1).Any())
+                return Described(DocumentSignatureStatus.AmbiguousPublicKey, $"Conflicting public keys for {keyId}.");
+
+            var publicKey = candidates[0];
 
             #endregion
 
@@ -584,6 +599,9 @@ namespace cloud.charging.open.chargy.Crypto
 
             for (; index < KeyIdGeneration.Count; index++)
             {
+
+                if (index != KeyIdGeneration.Count - 1 && KeyIdGeneration[index] is "hex" or "base64")
+                    return null;
 
                 switch (KeyIdGeneration[index])
                 {

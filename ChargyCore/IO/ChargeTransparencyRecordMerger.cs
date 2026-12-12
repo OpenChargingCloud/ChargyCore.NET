@@ -126,6 +126,7 @@ namespace cloud.charging.open.chargy.IO
                                           ChargeTransparencyRecord  Source)
         {
 
+            Target.Originals = [.. Target.Originals, .. Source.Originals];
             foreach (var contract                in Source.Contracts)                 Target.AddContract               (contract);
             foreach (var chargingStationOperator in Source.ChargingStationOperators)  Target.AddChargingStationOperator(chargingStationOperator);
             foreach (var chargingPool            in Source.ChargingPools)             Target.AddChargingPool           (chargingPool);

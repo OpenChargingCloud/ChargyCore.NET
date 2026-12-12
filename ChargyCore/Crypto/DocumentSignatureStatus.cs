@@ -47,7 +47,10 @@ namespace cloud.charging.open.chargy.Crypto
         /// <summary>
         /// The entry is not a well-formed signature at all.
         /// </summary>
-        Malformed
+        Malformed,
+
+        /// <summary>Several distinct key identities claim the same identifier.</summary>
+        AmbiguousPublicKey
 
     }
 
@@ -70,6 +73,7 @@ namespace cloud.charging.open.chargy.Crypto
                    DocumentSignatureStatus.UnknownPublicKey      => "unknownPublicKey",
                    DocumentSignatureStatus.UnsupportedAlgorithm  => "unsupportedAlgorithm",
                    DocumentSignatureStatus.Malformed             => "malformed",
+                   DocumentSignatureStatus.AmbiguousPublicKey    => "ambiguousPublicKey",
                    _                                             => Status.ToString()
                };
 

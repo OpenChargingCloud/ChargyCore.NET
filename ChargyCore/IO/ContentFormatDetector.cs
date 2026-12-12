@@ -165,8 +165,24 @@ namespace cloud.charging.open.chargy.IO
 
             #endregion
 
+            var detachedKeys = processedFiles.SelectMany(file => file.Result switch {
+                PublicKey key => new[] { key },
+                PublicKeyLookup lookup => lookup.PublicKeys.ToArray(),
+                _ => Array.Empty<PublicKey>()
+            }).ToArray();
+
+            // Never construct a meter index or resolve an issuer across input files.
+            foreach (var file in processedFiles)
+                if (file.Result is ChargeTransparencyRecord original)
+                {
+                    foreach (var key in detachedKeys)
+                        original.AddPublicKey(key);
+                    Processed(original);
+                    original.Originals = [new RecordOriginal(file.FileInfo, original, EVPublicKeys)];
+                }
+
             if (processedFiles.Count == 1)
-                return Processed(processedFiles[0].Result)
+                return processedFiles[0].Result
                            ?? new SessionCryptoResult(
                                   SessionVerificationResult.InvalidSessionFormat,
                                   I18N.GetMultilanguageText("UnknownOrInvalidChargeTransparencyRecord")
@@ -175,7 +191,15 @@ namespace cloud.charging.open.chargy.IO
             if (processedFiles.Count > 1 &&
                 MergeChargeTransparencyRecords(processedFiles) is ChargeTransparencyRecord mergedRecord)
             {
-                return Processed(mergedRecord)!;
+                if (mergedRecord.Originals.Count > 1)
+                    foreach (var meterId in EnergyMeterIndex.Of(mergedRecord).ConflictingMeterIds)
+                        mergedRecord.AddError(new Error(I18N.GetMultilanguageText(
+                            $"Conflicting public keys for energy meter '{meterId}' across originals.")));
+
+                if (mergedRecord.ChargingSessions.Count > 0 &&
+                    mergedRecord.ChargingSessions.All(session => session.VerificationResult?.Status == SessionVerificationResult.ValidSignature))
+                    mergedRecord.Status = SessionVerificationResult.ValidSignature;
+                return mergedRecord;
             }
 
             return new SessionCryptoResult(
@@ -374,6 +398,10 @@ namespace cloud.charging.open.chargy.IO
 
                         // A signature that demonstrably does not match is the one
                         // case that says something is actually wrong.
+                        case DocumentSignatureStatus.AmbiguousPublicKey:
+                            Warn($"{Prefix}_AmbiguousPublicKey", SeverityLevel.High);
+                            break;
+
                         case DocumentSignatureStatus.InvalidSignature:
                             Warn($"{Prefix}_Mismatch",             SeverityLevel.High);
                             break;
@@ -1454,13 +1482,10 @@ namespace cloud.charging.open.chargy.IO
                         ChargeTransparencyRecordMerger.AppendContents(merged, record);
                         break;
 
-                    case PublicKey publicKey:
-                        merged.AddPublicKey(publicKey);
+                    case PublicKey:
                         break;
 
-                    case PublicKeyLookup publicKeyLookup:
-                        foreach (var publicKey in publicKeyLookup.PublicKeys)
-                            merged.AddPublicKey(publicKey);
+                    case PublicKeyLookup:
                         break;
 
                     default:

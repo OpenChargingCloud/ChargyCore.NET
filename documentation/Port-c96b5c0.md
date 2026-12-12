@@ -1,0 +1,12 @@
+# Audit trail / Prüfpfad
+
+Target / Ziel ChargyCore.TS c96b5c0183331631c6c037cb02c0ca7089a31309, base / Basis ChargyCore.NET 8a31149ddde3bd678b91bbe73a151720a16666fa.
+Sibling projects / Nachbarprojekte Styx a6be9f3601bcad1fb905b564a7de556d9966fb5e, Hermod 7ac83fa80abb1a5da5508491b184fb6ea943375e. .NET 11. No new packages / Keine neuen Pakete.
+
+## 1. Document keys and imports / Dokumentenschlüssel und Import
+
+Use ContentFormatDetector.DetectAndConvertContentFormat and iterate ChargeTransparencyRecord.Originals in input order. GetBytes returns a copy of the expanded file. Keys, Pipeline, Signatures, MeterIndex and Sessions belong to this input. Compare positions even for identical session IDs. Detached key files are provided to each original. Conflicting claims across originals are reported separately. MatchesDocumentKey folds only hexadecimal digests. AmbiguousPublicKey rejects multiple algorithm and raw SHA-256 identities before verification. A merged dual CTR has no document signature.
+
+ChargeTransparencyRecord.Originals enthält nach DetectAndConvertContentFormat pro entpackter Datei die Originalbytes über GetBytes, Belegstellen in Keys, Pipeline, Signatures, MeterIndex und Sessions. Auch bei gleicher Sitzungs-ID zählt die Position. Lose Schlüsseldateien stehen jedem Original zur Verfügung. Widersprüche zwischen Originalen bleiben als Befund erhalten. MatchesDocumentKey ignoriert die Schreibweise nur bei Hex-Digests. Mehrere Identitäten aus Algorithmus und SHA-256 der Rohbytes ergeben vor der Prüfung AmbiguousPublicKey. Die zusammengeführte CTR-EV-Ansicht trägt keine Dokumentensignatur.
+
+NUnit DocumentSignaturesTests, ImportIsolationTests, PTBAuditRegressionTests. Reference / Referenz ctr-collision, ctr-reverse, ctr-external-conflict, ctr-external-conflict-reversed.
