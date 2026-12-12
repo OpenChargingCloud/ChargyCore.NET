@@ -201,6 +201,9 @@ namespace cloud.charging.open.chargy
         /// </summary>
         public SessionCryptoResult?        VerificationResult            { get; set; }
 
+        /// <summary>Separate evidence dimensions before legacy plausibility grading.</summary>
+        public SessionDimensions? Dimensions { get; internal set; }
+
         #endregion
 
         #region CTR-EV

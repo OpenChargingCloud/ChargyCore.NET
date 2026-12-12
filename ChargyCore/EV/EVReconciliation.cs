@@ -56,12 +56,6 @@ namespace cloud.charging.open.chargy.EV
         [GeneratedRegex(@"\.\d{3}\d*[1-9]\d*")]
         private static partial Regex SubMillisecondDigits();
 
-        [GeneratedRegex(@"(?:^|:)2\.8\.0(?:\*|$)")]
-        private static partial Regex ExportOBIS();
-
-        [GeneratedRegex(@"(?:^|:)1\.8\.0(?:\*|$)")]
-        private static partial Regex ImportOBIS();
-
         private sealed record EnergyPoint(String Time, ExactDecimal? Energy, ExactDecimal? Uncertainty);
 
         private sealed record EnergyDifference(ExactDecimal Energy, ExactDecimal? Uncertainty);
@@ -124,20 +118,7 @@ namespace cloud.charging.open.chargy.EV
                                     if (model is not null && !EVJSON.StrictEquals(measurement["energyMeterId"], model["stationEnergyMeterId"]))
                                         return false;
 
-                                    var obis = EVJSON.JSString(measurement["obis"]);
-
-                                    if (ExportOBIS().IsMatch(obis))
-                                        return Direction == "discharge";
-
-                                    if (ImportOBIS().IsMatch(obis))
-                                        return Direction == "charge";
-
-                                    var name = EVJSON.Str(measurement["name"]);
-
-                                    return Direction == "charge"
-                                               ? name is "ENERGY_TOTAL" or "ENERGY_CHARGED" || EnergyQuantities.ImportedEnergyPhenomenon(measurement) is not null
-                                               : name is "ENERGY_DISCHARGED" or "BPT_ENERGY_DISCHARGED";
-
+                                    return EnergyQuantities.StationEnergyDirection(measurement) == Direction;
                                 }).ToArray());
 
                 var result    = new EVDirectionReconciliationVerification(Direction);

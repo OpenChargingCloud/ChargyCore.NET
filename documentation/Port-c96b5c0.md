@@ -10,3 +10,11 @@ Use ContentFormatDetector.DetectAndConvertContentFormat and iterate ChargeTransp
 ChargeTransparencyRecord.Originals enthält nach DetectAndConvertContentFormat pro entpackter Datei die Originalbytes über GetBytes, Belegstellen in Keys, Pipeline, Signatures, MeterIndex und Sessions. Auch bei gleicher Sitzungs-ID zählt die Position. Lose Schlüsseldateien stehen jedem Original zur Verfügung. Widersprüche zwischen Originalen bleiben als Befund erhalten. MatchesDocumentKey ignoriert die Schreibweise nur bei Hex-Digests. Mehrere Identitäten aus Algorithmus und SHA-256 der Rohbytes ergeben vor der Prüfung AmbiguousPublicKey. Die zusammengeführte CTR-EV-Ansicht trägt keine Dokumentensignatur.
 
 NUnit DocumentSignaturesTests, ImportIsolationTests, PTBAuditRegressionTests. Reference / Referenz ctr-collision, ctr-reverse, ctr-external-conflict, ctr-external-conflict-reversed.
+
+## 2. Energy and session outcomes / Energie und Sitzungsbefunde
+
+Inspect ChargingSession.Dimensions for the verifier result before legacy grading, per-reading outcomes, signature scope, completeness, time order, key usage and trust, EV and register decisions. EnergyQuantities.StationDeltaEnergy checks every descriptor before subtracting. A null result carries an Issue. AssessImportLimit evaluates an exclusion in exact joules.
+
+ChargingSession.Dimensions trennt Prüferstatus vor der bisherigen Gesamtwertung, Messwertbefunde, Signaturumfang, Vollständigkeit, Zeitfolge, Schlüsselnutzung und Vertrauen, Fahrzeugabgleich und Registerentscheidungen. EnergyQuantities.StationDeltaEnergy prüft alle Einheiten vor der Subtraktion. Bei null benennt Issue den Grund. AssessImportLimit prüft die Ausschlussregel in exakten Joule.
+
+NUnit EnergyNormalizationTests. Reference / Referenz energy-conflict, chargeIT-Testdata-02 (116765 − 110281) × 0.1 Wh = 2334240 J.
