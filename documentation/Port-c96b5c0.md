@@ -18,3 +18,9 @@ Inspect ChargingSession.Dimensions for the verifier result before legacy grading
 ChargingSession.Dimensions trennt Prüferstatus vor der bisherigen Gesamtwertung, Messwertbefunde, Signaturumfang, Vollständigkeit, Zeitfolge, Schlüsselnutzung und Vertrauen, Fahrzeugabgleich und Registerentscheidungen. EnergyQuantities.StationDeltaEnergy prüft alle Einheiten vor der Subtraktion. Bei null benennt Issue den Grund. AssessImportLimit prüft die Ausschlussregel in exakten Joule.
 
 NUnit EnergyNormalizationTests. Reference / Referenz energy-conflict, chargeIT-Testdata-02 (116765 − 110281) × 0.1 Wh = 2334240 J.
+
+## 3. OCMF profiles / OCMF-Profile
+
+OCMFKeyProfiles.Resolve binds algorithm, length and canonical SPKI. OCMFDocument.Composite exposes context, prehash, representative and both results. Only two valid components pass. OCMFProfileTests uses the five original TS files tests/fixtures/POISession/composite at the target commit and a freshly signed P-521 payload. This tests the cryptography of hybrid-* separately from WWCP publication and witness authorization.
+
+OCMFKeyProfiles.Resolve bindet Verfahren, Länge und kanonisches SPKI. OCMFDocument.Composite enthält Kontext, Vorhash, gebundene Nachricht und beide Ergebnisse. Nur zwei gültige Komponenten genügen. OCMFProfileTests verwendet die fünf unveränderten TS-Dateien aus tests/fixtures/POISession/composite des Zielcommits und eine frisch signierte P-521-Nachricht. Die Kryptographie von hybrid-* wird getrennt von WWCP-Veröffentlichung und Zeugenautorisierung geprüft.
