@@ -7,7 +7,7 @@ namespace cloud.charging.open.chargy.tests;
 public class PublishedMeterEvidenceTests : AChargyTests
 {
     [Test]
-    public void PublicationRequiresIndependentPinsAndDistinctWitnesses()
+    public async Task PublicationRequiresIndependentPinsAndDistinctWitnesses()
     {
         const String folder = "POISession/composite/";
         var data = ReadBinaryFixture(folder + "MLDSA44-Ed25519-SHA512.chargy");
@@ -23,6 +23,18 @@ public class PublishedMeterEvidenceTests : AChargyTests
         var trace = PublishedMeterEvidence.Evaluate(data, pins, at);
         Assert.That(trace.Status, Is.EqualTo("verified"), trace.Reason);
         Assert.That(trace.Hashes["effectiveTree"], Is.EqualTo(pins.EffectiveTree));
+        var trust = new Audit.MeterTrustPolicy(MeterKeyAssociation.HistoricalAttestation,at,Verifier:pins);
+        FileInfo[] inputs = [new("example.chargy",data,"application/json")];
+        foreach (var balance in new cloud.charging.open.chargy.EV.BalancePolicy?[] { null, new("20 Wh","2","independent") })
+        {
+            var report = await Audit.VerificationReport.Create(inputs,ValidationRules.Default,at,balance,trust);
+            Assert.That(report.Version, Is.EqualTo(balance is null ? 3 : 4));
+            var dimensions = report.ToJSON()["sessions"]![0]!["dimensions"]!;
+            Assert.That((String?)dimensions["keyTrust"], Is.EqualTo("verified"),dimensions.ToString());
+            var stored = Audit.VerificationReport.FromMcbor(report.ToMcbor());
+            Assert.That(await stored.Reproduce(inputs,ValidationRules.Default,balance,trust), Is.True);
+            Assert.That(Audit.VerificationDecisionLog.Verify(stored,Audit.VerificationDecisionLog.Create(report)), Is.True);
+        }
         Assert.That(trace.Witnesses, Has.Count.EqualTo(1));
         Assert.That(PublishedMeterEvidence.Evaluate(data, pins with { RequiredWitnesses = 2 }, at).Reason, Is.EqualTo("witness-quorum"));
         Assert.That(PublishedMeterEvidence.Evaluate(data, pins with { IdentityKeyIds = [] }, at).Reason, Is.EqualTo("trust-anchor"));

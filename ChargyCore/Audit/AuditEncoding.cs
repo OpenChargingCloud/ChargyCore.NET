@@ -54,6 +54,36 @@ internal static class AuditEncoding
 
     internal static Byte[] Mcbor(JObject document) => Encode(document, "").ToByteArray(CBORWriterOptions.Canonical);
 
+    // The report permits normalized joules only. System.Decimal cannot represent
+    // every 34-digit uncertainty. Preserve the integer mantissa in both directions.
+    internal static JToken Decode(CBORValue value)
+    {
+        if (value.Kind == CBORValueKind.Map)
+        {
+            var obj = new JObject();
+            foreach (var pair in value.AsMap()) obj.Add(pair.Key.AsText(),Decode(pair.Value));
+            return obj;
+        }
+        if (value.Kind == CBORValueKind.Array) return new JArray(value.AsArray().Select(Decode));
+        if (value.HasTag(CBORTag.MetrologicalValue))
+        {
+            var pair = value.UntaggedValue.AsArray();
+            if (pair.Count != 2 || pair[1].AsInt64() != 20) throw new InvalidDataException("Expected joules");
+            var magnitude = pair[0];
+            var power = 0;
+            if (magnitude.HasTag(CBORTag.DecimalFraction))
+            {
+                var parts = magnitude.UntaggedValue.AsArray();
+                if (parts.Count != 2 || parts[0].AsInt64() is < -4096 or >= 0)
+                    throw new InvalidDataException("Invalid decimal exponent");
+                power = (Int32)parts[0].AsInt64();
+                magnitude = parts[1];
+            }
+            return new JValue(new ExactDecimal(magnitude.AsBigInteger(),power).ToFixed()+" J");
+        }
+        return CBORJSON.ToJSON(value) ?? JValue.CreateNull();
+    }
+
     private static CBORValue Encode(JToken value, String path)
     {
         if (value is JObject obj)
@@ -64,9 +94,18 @@ internal static class AuditEncoding
         if (value.Type == JTokenType.String && Regex.IsMatch(path,
             @"^/sessions/\*/(measurements/\*/(energyDelta|readings/\*/energy)|energyBalances/(charge|discharge)/budget/(residual|combinedStandardUncertainty|expandedUncertainty|terms/\*/(energy|standardUncertainty)))$"))
         {
-            if (!EVMetrologicalCBOR.TryParseMetrologicalValue((String)value!, out var quantity))
+            var text = (String)value!;
+            if (!text.EndsWith(" J",StringComparison.Ordinal) || !ExactDecimal.TryParse(text[..^2],out var number) ||
+                number.Exponent is < -4096 or > 4096 || number.ToFixed()+" J" != text)
                 throw new InvalidDataException("Unrepresentable quantity " + path);
-            return quantity.ToCBOR();
+            var magnitude = number.Exponent >= 0
+                ? CBORValue.FromBigInteger(number.Mantissa * System.Numerics.BigInteger.Pow(10,number.Exponent))
+                : CBORValue.Tagged(CBORTag.DecimalFraction, CBORValue.FromArray(new CBORValue[] {
+                      CBORValue.FromBigInteger(number.Exponent), CBORValue.FromBigInteger(number.Mantissa)
+                  }));
+            return CBORValue.Tagged(CBORTag.MetrologicalValue, CBORValue.FromArray(new CBORValue[] {
+                magnitude,CBORValue.FromBigInteger(20)
+            }));
         }
         return value.Type switch {
             JTokenType.Null => CBORValue.Null,

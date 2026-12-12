@@ -16,7 +16,11 @@ public sealed record PublicationPolicy(String TrustAnchor, IReadOnlyList<String>
 
 /// <summary>Trace of a historical meter association and the separate mathematical verification.</summary>
 public sealed record PublicationResult(String Status, String Reason, IReadOnlyDictionary<String,String> Hashes,
-    IReadOnlyList<String> Witnesses, IReadOnlyList<VerificationResult> Signatures);
+    IReadOnlyList<String> Witnesses, IReadOnlyList<VerificationResult> Signatures)
+{
+    /// <summary>Association established by this proof, restricted to this evaluation instant.</summary>
+    public MeterKeyBinding? Binding { get; internal init; }
+}
 
 /// <summary>Offline verifier for single-version WWCP proofs with pinned checkpoint and Ed25519 operator keys.</summary>
 public static class PublishedMeterEvidence
@@ -265,8 +269,18 @@ public static class PublishedMeterEvidence
             }
             Require(holders.Count >= anchor.Minimum, "operator-quorum");
             Require(witnesses.Count >= policy.RequiredWitnesses, "witness-quorum");
-            return signatures.All(s => s == VerificationResult.ValidSignature)
+            String[] encodings = ["SubjectPublicKeyInfo","DER","base64"];
+            var algorithm = OCMFKeyProfiles.Names.Concat(["ECDSA-secp256r1","ECDSA-secp384r1","ECDSA-secp521r1",
+                "EdDSA-Ed25519","EdDSA-Ed448","ML-DSA-44","ML-DSA-65","ML-DSA-87"])
+                .Single(name => OCMFKeyProfiles.Resolve(name,keyText,encodings) is not null);
+            var binding = new MeterKeyBinding(id,Text(station["@id"]),Text(meter["@id"]),Text(meter["serialNumber"]),
+                new AuthorizedMeterKey(hashes["spki"],"sha256-spki",hashes["spki"],keyText,encodings,algorithm),
+                new MeterKeyBindingEvidence(evaluatedAt,evaluatedAt,MeterKeyAssociation.HistoricalAttestation,
+                    anchor.Network,Text(op["@id"]),Text(leaf["commitId"]),(UInt64)leaf["revision"]!,
+                    hashes["effectiveTree"],Hash(CanonicalJSON.ToUTF8Bytes(op["keyStatement"]!)),times));
+            var outcome = signatures.All(s => s == VerificationResult.ValidSignature)
                 ? Result("verified", "published") : Result("invalid-signature", "meter-signature");
+            return outcome with { Binding = binding };
         }
         catch (InvalidDataException ex) { return Result("invalid-evidence", ex.Message); }
         catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException or

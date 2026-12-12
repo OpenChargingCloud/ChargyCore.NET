@@ -1,0 +1,297 @@
+using System.Text;
+using System.Text.Json;
+using System.Globalization;
+using Newtonsoft.Json.Linq;
+using cloud.charging.open.chargy.Formats.OCMF;
+using static cloud.charging.open.chargy.Audit.AuditEncoding;
+
+namespace cloud.charging.open.chargy.Audit;
+
+/// <summary>Externally approved meter association. Select direct bindings or a pinned historical PTB verifier.</summary>
+public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeOffset EvaluatedAt,
+    IReadOnlyList<MeterKeyBinding>? Bindings = null, PublicationPolicy? Verifier = null, Int32 MinimumOperators = 1)
+{
+    private const String Historical = "historical-attestation";
+    private const String Current = "current-snapshot";
+    private const String ProofContext = "https://open.charging.cloud/contexts/wwcp/historicalMeterEvidence/v1";
+    private String Kind => Association == MeterKeyAssociation.CurrentSnapshot ? Current : Historical;
+    private static Int64 Ms(DateTimeOffset t) => t.ToUnixTimeMilliseconds();
+
+    internal MeterTrustPolicy Snapshot()
+    {
+        if (!Enum.IsDefined(Association) || Ms(EvaluatedAt) < 0 || MinimumOperators < 1 ||
+            (Verifier is null) == (Bindings is null) || (Verifier is not null && Kind != Historical))
+            throw new ArgumentException("Choose direct bindings or a historical proof verifier");
+        foreach (var b in Bindings ?? [])
+        {
+            var e = b.Evidence;
+            String[] ids = [e.RoamingNetworkId,e.RoamingNetworkOperatorId,e.CommitId,e.TreeRoot,e.KeyStatementDigest,
+                            b.EVSEId,b.MeterId,b.MeterSerialNumber,b.ChargingStationId,b.Key.Id];
+            if (e.Association != Association || ids.Any(id => String.IsNullOrWhiteSpace(id) || id != id.Trim()) ||
+                Ms(e.VerifiedAt) < 0 || Ms(e.ValidUntil) < 0 || (Kind == Historical && e.MeasurementTimes is not { Count: > 0 }))
+                throw new ArgumentException("Malformed meter binding");
+        }
+        return this with {
+            Bindings = Bindings?.Select(b => b with {
+                Key = b.Key with { Encodings = b.Key.Encodings.ToArray() },
+                Evidence = b.Evidence with { MeasurementTimes = b.Evidence.MeasurementTimes?.ToArray() }
+            }).ToArray(),
+            Verifier = Verifier is null ? null : Verifier with {
+                IdentityKeyIds = Verifier.IdentityKeyIds.ToArray(), Witnesses = Verifier.Witnesses.ToArray()
+            }
+        };
+    }
+
+    private JObject Evidence(MeterKeyBindingEvidence e) => new() {
+        ["association"] = Kind, ["verifiedAt"] = Ms(e.VerifiedAt), ["validUntil"] = Ms(e.ValidUntil),
+        ["roamingNetworkId"] = e.RoamingNetworkId, ["roamingNetworkOperatorId"] = e.RoamingNetworkOperatorId,
+        ["commitId"] = e.CommitId, ["revision"] = checked((Int64)e.Revision), ["treeRoot"] = e.TreeRoot,
+        ["keyStatementDigest"] = e.KeyStatementDigest
+    };
+
+    private JObject Binding(MeterKeyBinding b)
+    {
+        var e = Evidence(b.Evidence);
+        if (b.Evidence.MeasurementTimes is { } times) e["measurementTimes"] = new JArray(times.Select(Ms));
+        return new JObject {
+            ["evseId"] = b.EVSEId, ["meterSerialNumber"] = b.MeterSerialNumber, ["chargingStationId"] = b.ChargingStationId,
+            ["meterId"] = b.MeterId, ["key"] = EV.MeasurementUncertainty.Json(b.Key), ["evidence"] = e
+        };
+    }
+
+    private String VerifierHash
+    {
+        get
+        {
+            // Convert witness dates to their wire strings before canonicalization.
+            var pins = EV.MeasurementUncertainty.Json(Verifier!).ToString(Newtonsoft.Json.Formatting.None);
+            return Digest(Json(ChargyLib.ParseJSON(pins)));
+        }
+    }
+
+    internal JObject Policy()
+    {
+        var policy = new JObject { ["association"] = Kind, ["evaluatedAt"] = Ms(EvaluatedAt), ["minimumOperators"] = MinimumOperators };
+        if (Bindings is not null) policy["bindings"] = new JArray(Bindings.Select(Binding));
+        else policy["verifiers"] = new JArray(new JObject {
+            ["supportedContexts"] = new JArray(ProofContext), ["policySha256"] = VerifierHash
+        });
+        return policy;
+    }
+
+    private JObject Source(MeterKeyBinding b, Int64[] covered)
+    {
+        var key = OCMFKeyProfiles.Resolve(b.Key.Algorithm,b.Key.Value,b.Key.Encodings);
+        var source = Evidence(b.Evidence);
+        source.Remove("association");
+        source["historicalStatementDigest"] = null;
+        source["attestationValidUntil"] = null;
+        source["chargingStationId"] = b.ChargingStationId;
+        source["meterId"] = b.MeterId;
+        source["keyId"] = b.Key.Id;
+        source["spkiSha256"] = key is null ? null : Digest(Convert.FromHexString(key.Spki));
+        source["revokedFrom"] = null;
+        source["measurementTimes"] = new JArray(covered);
+        return source;
+    }
+
+    private static String? Failure(JToken evidence, Int64[] times, JArray sources)
+    {
+        if (times.Length == 0) return "missing";
+        if (times.Distinct().Count() != times.Length) return "ambiguous";
+        var votes = times.ToDictionary(t => t,_ => new HashSet<String>());
+        var now = (Int64)evidence["evaluatedAt"]!;
+        var historical = (String?)evidence["association"] == Historical;
+        foreach (var s in sources)
+        {
+            var op = (String)s["roamingNetworkOperatorId"]!;
+            if (String.IsNullOrWhiteSpace(op) || (String?)s["spkiSha256"] is null) return "unsupported";
+            if ((Int64)s["verifiedAt"]! > now || (Int64)s["validUntil"]! < now) return "evidence-expired";
+            if ((String?)s["spkiSha256"] != (String?)sources[0]["spkiSha256"]) return "key-conflict";
+            if (!s["measurementTimes"]!.Any()) return "missing";
+            foreach (var time in s["measurementTimes"]!.Values<Int64>())
+            {
+                if ((Int64?)s["revokedFrom"] is { } revoked && (historical ? time : now) >= revoked) return "revoked";
+                if (historical && (Int64?)s["attestationValidUntil"] is { } until && time > until) return "evidence-expired";
+                if (!votes.TryGetValue(time,out var voters)) return "record-conflict";
+                if (!voters.Add(op)) return "ambiguous";
+            }
+        }
+        return votes.Values.Any(v => v.Count == 0) ? "missing" :
+               votes.Values.Any(v => v.Count < (Int32)evidence["minimumOperators"]!) ? "insufficient-quorum" : null;
+    }
+
+    private MeterKeyBinding[] Resolve(RecordOriginal? original, JArray proofs)
+    {
+        if (Bindings is not null) return Bindings.ToArray();
+        if (original is null) return [];
+        var bytes = original.GetBytes();
+        var result = PublishedMeterEvidence.Evaluate(bytes,Verifier!,EvaluatedAt);
+        var binding = result.Binding;
+        var check = new JObject {
+            ["location"] = "record", ["context"] = null, ["evidenceSha256"] = null, ["verifierPolicySha256"] = null,
+            ["status"] = "invalid", ["reason"] = result.Reason, ["commitIds"] = new JArray(), ["publications"] = new JArray()
+        };
+        try
+        {
+            using var json = JsonDocument.Parse(bytes);
+            if (json.RootElement.ValueKind != JsonValueKind.Object || !json.RootElement.TryGetProperty("poiEvidence",out var wrapper))
+                return [];
+            if (wrapper.ValueKind == JsonValueKind.Object && wrapper.TryGetProperty("historicalEvidence",out var proof))
+            {
+                check["evidenceSha256"] = Digest(Encoding.UTF8.GetBytes(proof.GetRawText()));
+                if (proof.ValueKind == JsonValueKind.Object && proof.TryGetProperty("@context",out var context) &&
+                    context.ValueKind == JsonValueKind.String) check["context"] = context.GetString();
+            }
+        }
+        catch (JsonException) { return []; }
+        proofs.Add(check);
+        if ((String?)check["context"] != ProofContext)
+        {
+            check["status"] = "unsupported";
+            check["reason"] = "unsupported-context";
+            return [];
+        }
+        check["verifierPolicySha256"] = VerifierHash;
+        if (binding is null) return [];
+        if (original.Sessions.Count != 1) { check["reason"] = "ambiguous-session"; return []; }
+        check["status"] = "verified";
+        check["reason"] = null;
+        check["commitIds"] = new JArray(binding.Evidence.CommitId);
+        check["publications"] = new JArray(new JObject {
+            ["commitId"] = binding.Evidence.CommitId, ["checkpointId"] = Verifier!.CheckpointId,
+            ["publication"] = result.Witnesses.Count > 0 ? "witnessed-checkpoint" : "rno-checkpoint",
+            ["witnessedBy"] = new JArray(result.Witnesses)
+        });
+        return [binding];
+    }
+
+    internal void Apply(ChargingSession session, JObject dimensions, RecordOriginal? original)
+    {
+        var meters = session.Measurements.Select(m => m.EnergyMeterId).Distinct().ToArray();
+        var meter = meters.Length == 1 ? meters[0] : null;
+        var documents = new JArray();
+        var evidence = new JObject {
+            ["association"] = Kind, ["evaluatedAt"] = Ms(EvaluatedAt), ["minimumOperators"] = MinimumOperators,
+            ["evseId"] = session.EVSEId, ["meterSerialNumber"] = meter, ["documents"] = documents
+        };
+        dimensions["keyEvidence"] = evidence;
+        var proofs = new JArray();
+        if (Verifier is not null) dimensions["proofChecks"] = proofs;
+        var bindings = Resolve(original,proofs).Where(b => b.EVSEId == session.EVSEId && b.MeterSerialNumber == meter).ToArray();
+        var readings = MeterKeyVerification.ReadingsOf(session);
+        if (meter is null || readings.Any(r => r.OCMF is null))
+        {
+            dimensions["keyTrust"] = Summary(evidence,proofs);
+            return;
+        }
+        foreach (var group in readings.GroupBy(r => r.OCMF!.Document.Raw))
+        {
+            var instants = group.Select(r => r.Value.ParsedTimestamp).Distinct().ToArray();
+            var times = instants.Select(Ms).ToArray();
+            var sources = new JArray();
+            MeterKeyBinding? selected = null;
+            foreach (var b in bindings)
+            {
+                var covered = instants.Where(t => Kind == Current || b.Evidence.MeasurementTimes?.Contains(t) == true).Select(Ms).ToArray();
+                if (covered.Length == 0) continue;
+                sources.Add(Source(b,covered));
+                selected ??= b;
+            }
+            var status = (String?)dimensions["publicKey"] == "conflict" ? "key-conflict" : Failure(evidence,times,sources);
+            Boolean? valid = null;
+            if (status is null && selected is not null)
+            {
+                var binding = selected with { Evidence = selected.Evidence with { MeasurementTimes = instants } };
+                var result = MeterKeyVerification.Verify(session.EVSEId,group.ToArray(),binding,() => EvaluatedAt,I18NDictionary.Default(),default);
+                status = result.Status switch {
+                    MeterKeyVerificationStatus.Verified => Kind == Current ? "current-only" : "verified",
+                    MeterKeyVerificationStatus.KeyConflict => "key-conflict",
+                    MeterKeyVerificationStatus.IdentityConflict => "identity-conflict",
+                    MeterKeyVerificationStatus.RecordConflict => "record-conflict",
+                    MeterKeyVerificationStatus.InvalidSignature => "invalid-signature",
+                    MeterKeyVerificationStatus.EvidenceExpired => "evidence-expired",
+                    _ => "unsupported"
+                };
+                if (result.SignatureCount > 0) valid = result.SignaturesValid;
+            }
+            documents.Add(new JObject {
+                ["documentSha256"] = Digest(Encoding.UTF8.GetBytes(group.Key)), ["measurementTimes"] = new JArray(times),
+                ["status"] = status ?? "missing", ["signaturesValid"] = valid, ["sources"] = sources
+            });
+        }
+        dimensions["keyTrust"] = Summary(evidence,proofs);
+    }
+
+    private static String Summary(JToken evidence,JArray? proofs)
+    {
+        if (proofs?.Any(p => (String?)p["status"] == "invalid") == true) return "invalid-evidence";
+        if (proofs?.Any(p => (String?)p["status"] == "unsupported") == true) return "unsupported";
+        var expected = (String?)evidence["association"] == Current ? "current-only" : "verified";
+        var documents = evidence["documents"]!;
+        if (!documents.Any()) return "unsupported";
+        return documents.Select(d => (String?)d["status"]).FirstOrDefault(s => s != expected) ?? expected;
+    }
+
+    internal static void ValidateSession(JToken session)
+    {
+        var d = session["dimensions"]!;
+        if (d["keyEvidence"] is not JObject evidence) return;
+        var proofs = d["proofChecks"] as JArray;
+        var commits = new HashSet<String>();
+        var failed = false;
+        foreach (var proof in proofs ?? new JArray())
+        {
+            var ids = proof["commitIds"]!.Values<String>().OfType<String>().ToArray();
+            if ((String?)proof["status"] != "verified")
+            {
+                failed = true;
+                if (String.IsNullOrEmpty((String?)proof["reason"]) || ids.Length != 0 || proof["publications"]!.Any())
+                    throw new InvalidDataException("Unexpected rejected proof");
+                continue;
+            }
+            if (String.IsNullOrEmpty((String?)proof["context"]) || (String?)proof["evidenceSha256"] is null ||
+                (String?)proof["verifierPolicySha256"] is null || (String?)proof["reason"] is not null || ids.Length == 0)
+                throw new InvalidDataException("Incomplete proof");
+            commits.UnionWith(ids);
+            foreach (var p in proof["publications"]!)
+                if (!ids.Contains((String?)p["commitId"]) || ((String?)p["publication"] == "missing") != ((String?)p["checkpointId"] is null) ||
+                    ((String?)p["publication"] == "witnessed-checkpoint") != p["witnessedBy"]!.Any())
+                    throw new InvalidDataException("Invalid publication");
+        }
+        var summary = Summary(evidence,proofs);
+        if (summary != (String?)d["keyTrust"] || (String?)session["evseId"] != (String?)evidence["evseId"])
+            throw new InvalidDataException("Inconsistent key trust");
+        var expected = (String?)evidence["association"] == Current ? "current-only" : "verified";
+        var covered = new Dictionary<String,Int64[]>();
+        foreach (var doc in evidence["documents"]!)
+        {
+            var times = doc["measurementTimes"]!.Values<Int64>().ToArray();
+            var sources = (JArray)doc["sources"]!;
+            if (!covered.TryAdd((String)doc["documentSha256"]!,times) ||
+                (String?)session["context"] != "https://open.charging.cloud/contexts/SessionSignatureFormats/OCMFv1.0+json" ||
+                (proofs is not null && sources.Any(s => failed || !commits.Contains((String)s["commitId"]!))))
+                throw new InvalidDataException("Unexpected meter-key document");
+            if ((String?)doc["status"] is "verified" or "current-only" &&
+                ((String?)doc["status"] != expected || (Boolean?)doc["signaturesValid"] != true ||
+                 (String?)d["publicKey"] == "conflict" || Failure(evidence,times,sources) is not null))
+                throw new InvalidDataException("Incomplete authorization");
+        }
+        if (summary != expected) return;
+        var meter = (String?)evidence["meterSerialNumber"];
+        if (String.IsNullOrWhiteSpace((String?)session["evseId"]) || String.IsNullOrWhiteSpace(meter) ||
+            (Int32)d["readings"]!["invalid"]! > 0 || !session["measurements"]!.Any(m => m["readings"]!.Any()))
+            throw new InvalidDataException("Missing authorized measurement");
+        foreach (var series in session["measurements"]!)
+        {
+            if ((String?)series["meterId"] != meter) throw new InvalidDataException("Meter mismatch");
+            foreach (var r in series["readings"]!)
+            {
+                if (!DateTimeOffset.TryParse((String?)r["timestamp"],CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal,out var t) ||
+                    !covered.Values.Any(a => a.Contains(Ms(t))) || (r["ocmf"] is JObject o &&
+                    (!covered.TryGetValue((String)o["documentSha256"]!,out var matches) || !matches.Contains(Ms(t)))))
+                    throw new InvalidDataException("Missing authorized timestamp");
+            }
+        }
+    }
+}

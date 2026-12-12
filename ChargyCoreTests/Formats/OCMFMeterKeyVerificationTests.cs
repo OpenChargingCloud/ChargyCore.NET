@@ -87,6 +87,27 @@ namespace cloud.charging.open.chargy.tests.Formats
         #endregion
 
 
+        [Test]
+        public async Task DirectTrustReport()
+        {
+            FileInfo[] inputs = [new(SessionFixture,Encoding.UTF8.GetBytes(text),MIMETypeOf(SessionFixture))];
+            var policy = new Audit.MeterTrustPolicy(MeterKeyAssociation.CurrentSnapshot,at,[binding]);
+            var report = await Audit.VerificationReport.Create(inputs,ValidationRules.Default,trust:policy);
+            Assert.That(report.Version, Is.EqualTo(2));
+            Assert.That((String?)report.ToJSON()["sessions"]![0]!["dimensions"]!["keyTrust"], Is.EqualTo("current-only"));
+            var stored = Audit.VerificationReport.FromMcbor(report.ToMcbor());
+            Assert.That(await stored.Reproduce(inputs,ValidationRules.Default,trust:policy), Is.True);
+            var duplicate = await Audit.VerificationReport.Create(inputs,ValidationRules.Default,trust:policy with { Bindings = [binding,binding] });
+            Assert.That((String?)duplicate.ToJSON()["sessions"]![0]!["dimensions"]!["keyTrust"], Is.EqualTo("ambiguous"));
+            var budget = new cloud.charging.open.chargy.EV.BalancePolicy("10 Wh","2","independent");
+            var v4 = await Audit.VerificationReport.Create(inputs,ValidationRules.Default,balance:budget,trust:policy);
+            Assert.That(v4.Version, Is.EqualTo(4));
+            Assert.That((String?)v4.ToJSON()["sessions"]![0]!["dimensions"]!["keyTrust"], Is.EqualTo("current-only"));
+            var json = report.ToJSON();
+            json["sessions"]![0]!["dimensions"]!["keyEvidence"]!["minimumOperators"] = 2;
+            Assert.Throws<InvalidDataException>(() => Audit.VerificationReport.Read(org.GraphDefined.Vanaheimr.Illias.CanonicalJSON.ToUTF8Bytes(json)));
+        }
+
         #region Explicit authorized meter-key handoff to Core
 
         [Test]

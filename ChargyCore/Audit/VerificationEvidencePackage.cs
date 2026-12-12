@@ -29,10 +29,11 @@ public static class VerificationEvidencePackage
 
     /// <summary>Run offline, sign the report and its inventory separately, and return a canonical archive.</summary>
     public static async Task<Byte[]> Create(IEnumerable<FileInfo> inputs, ValidationRules rules, DateTimeOffset createdAt,
-                                             ECDsa manifestKey, ECDsa reportKey, BalancePolicy? balance = null)
+                                             ECDsa manifestKey, ECDsa reportKey, BalancePolicy? balance = null, MeterTrustPolicy? meterTrust = null)
     {
+        meterTrust = meterTrust?.Snapshot();
         var files = inputs.Select(f => new FileInfo(f.Name,f.Data.ToArray(),f.Type)).ToArray();
-        var report = await VerificationReport.Create(files, rules, createdAt,balance).ConfigureAwait(false);
+        var report = await VerificationReport.Create(files, rules, createdAt,balance,meterTrust).ConfigureAwait(false);
         var doc = report.ToJSON();
         var entries = new Dictionary<String,Byte[]>();
         for (var i = 0; i < files.Length; i++) entries.Add($"inputs/{i+1:D4}.bin", files[i].Data.ToArray());
@@ -42,7 +43,7 @@ public static class VerificationEvidencePackage
             validation["chargingSession"] ??= new JObject();
             validation["chargingSession"]!["energyBalance"] = doc["policy"]!["energyBalance"];
         }
-        entries.Add(Policy,Json(new JObject { ["validationRules"] = validation, ["evPublicKeys"] = null, ["meterKeyTrust"] = null }));
+        entries.Add(Policy,Json(new JObject { ["validationRules"] = validation, ["evPublicKeys"] = null, ["meterKeyTrust"] = meterTrust?.Policy() }));
         entries.Add(Payload,report.ToMcbor());
         entries.Add(Report,report.Serialize());
         entries.Add(Log,VerificationDecisionLog.Create(report));
@@ -63,11 +64,12 @@ public static class VerificationEvidencePackage
     }
 
     /// <summary>Authenticate both signatures, enforce policy approval, reconstruct decisions and reverify the original bytes.</summary>
-    public static async Task<EvidenceReplay> Replay(Byte[] archive, EvidenceTrust trust)
+    public static async Task<EvidenceReplay> Replay(Byte[] archive, EvidenceTrust trust, MeterTrustPolicy? meterTrust = null)
     {
         var stage = "archive";
         try
         {
+            meterTrust = meterTrust?.Snapshot();
             var entries = EvidenceArchive.Read(archive);
             stage = "manifest-signature";
             var manifest = Parse(entries["manifest.json"]);
@@ -97,7 +99,7 @@ public static class VerificationEvidencePackage
             if (Digest(entries[Policy]) != trust.ApprovedPolicySha256 || (String?)manifest["policySha256"] != trust.ApprovedPolicySha256)
                 return new(false,stage,null);
             var policy = Parse(entries[Policy]);
-            if (policy["evPublicKeys"]?.Type != JTokenType.Null || policy["meterKeyTrust"]?.Type != JTokenType.Null ||
+            if (policy["evPublicKeys"]?.Type != JTokenType.Null || !JToken.DeepEquals(policy["meterKeyTrust"],(JToken?)meterTrust?.Policy() ?? JValue.CreateNull()) ||
                 policy["validationRules"] is not JObject validation)
                 return new(false,stage,null,"Unsupported policy");
             var balance = validation["chargingSession"]?["energyBalance"];
@@ -117,7 +119,7 @@ public static class VerificationEvidencePackage
             stage = "decision-log";
             if (!VerificationDecisionLog.Verify(report,entries[Log])) return new(false,stage,null);
             stage = "reproduction";
-            if (!await report.Reproduce(inputs,rules,balance?.ToObject<BalancePolicy>()).ConfigureAwait(false)) return new(false,stage,null);
+            if (!await report.Reproduce(inputs,rules,balance?.ToObject<BalancePolicy>(),meterTrust).ConfigureAwait(false)) return new(false,stage,null);
             return new(true,null,report);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)

@@ -32,6 +32,7 @@ public sealed class VerificationReport
             throw new InvalidDataException("Sessions without a record");
         foreach (var session in json["sessions"]!)
         {
+            MeterTrustPolicy.ValidateSession(session);
             if (Version == 4)
             {
                 var policy = json["policy"]!["energyBalance"]!.ToObject<BalancePolicy>()!;
@@ -70,8 +71,9 @@ public sealed class VerificationReport
         var terms = budget["terms"]!.ToObject<BalanceTerm[]>()!;
         if (terms.Length > 0)
         {
-            if (!DateTimeOffset.TryParse((String?)item["interval"]?["begin"],CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal,out var begin) ||
-                !DateTimeOffset.TryParse((String?)item["interval"]?["end"],CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal,out var end) ||
+            if (item["interval"] is not JObject interval ||
+                !DateTimeOffset.TryParse((String?)interval["begin"],CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal,out var begin) ||
+                !DateTimeOffset.TryParse((String?)interval["end"],CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal,out var end) ||
                 begin >= end) throw new InvalidDataException("Invalid interval");
             var expected = new List<(String Id,String Sign)>();
             void Register(String name, Boolean positive)
@@ -119,7 +121,7 @@ public sealed class VerificationReport
     /// <summary>Read canonical CBOR and reject incorrect tags by exact re-encoding.</summary>
     public static VerificationReport FromMcbor(Byte[] bytes)
     {
-        var report = new VerificationReport((JObject)CBORJSON.ToJSON(CBORValue.Parse(bytes)), false);
+        var report = new VerificationReport((JObject)Decode(CBORValue.Parse(bytes)), false);
         if (!report.ToMcbor().SequenceEqual(bytes)) throw new InvalidDataException("Non-canonical report CBOR");
         return report;
     }
@@ -136,8 +138,9 @@ public sealed class VerificationReport
 
     /// <summary>Perform an offline verification with caller-selected rules and no trust inferred from stored results.</summary>
     public static async Task<VerificationReport> Create(IEnumerable<FileInfo> inputs, ValidationRules rules,
-                                                         DateTimeOffset? createdAt = null, BalancePolicy? balance = null)
+                                                         DateTimeOffset? createdAt = null, BalancePolicy? balance = null, MeterTrustPolicy? trust = null)
     {
+        trust = trust?.Snapshot();
         balance = balance?.ToJSON().ToObject<BalancePolicy>();
         var files = inputs.Select(f => new FileInfo(f.Name.Replace('\\','/').Split('/')[^1], f.Data.ToArray(), f.Type)).ToArray();
         var inventory = new JArray(files.Select(f => new JObject {
@@ -154,9 +157,10 @@ public sealed class VerificationReport
             },
             ["evPublicKeysSha256"] = null
         };
+        if (trust is not null) policy["meterKeyTrustSha256"] = Digest(Json(trust.Policy()));
         if (balance is not null) policy["energyBalance"] = balance.ToJSON();
         return new(new JObject {
-            ["@context"] = Prefix + (balance is null ? "1" : "4"),
+            ["@context"] = Prefix + (balance is not null ? "4" : trust is null ? "1" : trust.Verifier is null ? "2" : "3"),
             ["software"] = new JObject { ["name"] = "@open-charging-cloud/chargy-core", ["version"] = "0.22.2-dotnet" },
             ["createdAt"] = createdAt?.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
             ["inputs"] = inventory, ["policy"] = policy, ["policySha256"] = Digest(Json(policy)),
@@ -164,16 +168,17 @@ public sealed class VerificationReport
                 result is SessionCryptoResult invalid ? invalid.Status.AsText() : "unsupported",
             ["recordWarningCount"] = record?.Warnings.Count ?? 0, ["recordErrorCount"] = record?.Errors.Count ?? 0,
             ["invalidDataSetCount"] = record?.InvalidDataSets.Count ?? 0,
-            ["sessions"] = new JArray(record?.ChargingSessions.Select(s => Session(s,balance)) ?? [])
+            ["sessions"] = new JArray(record?.ChargingSessions.Select(s => Session(s,balance,trust,trust?.Verifier is null ? null :
+                record.Originals.SingleOrDefault(o => o.Sessions.Any(x => ReferenceEquals(s,x))))) ?? [])
         }, true);
     }
 
     /// <summary>Recompute from independent original inputs with the original creation time.</summary>
-    public async Task<Boolean> Reproduce(IEnumerable<FileInfo> inputs, ValidationRules rules, BalancePolicy? balance = null)
+    public async Task<Boolean> Reproduce(IEnumerable<FileInfo> inputs, ValidationRules rules, BalancePolicy? balance = null, MeterTrustPolicy? trust = null)
         => EquivalentTo(await Create(inputs, rules, (String?)value["createdAt"] is { } t
-            ? DateTimeOffset.Parse(t, CultureInfo.InvariantCulture) : null,balance).ConfigureAwait(false));
+            ? DateTimeOffset.Parse(t, CultureInfo.InvariantCulture) : null,balance,trust).ConfigureAwait(false));
 
-    private static JObject Session(ChargingSession session, BalancePolicy? balance)
+    private static JObject Session(ChargingSession session, BalancePolicy? balance, MeterTrustPolicy? trust, RecordOriginal? original)
     {
         var dim = session.Dimensions ?? throw new InvalidOperationException("Missing verification");
         var context = session.JSONLDContext.Count == 1 ? session.JSONLDContext[0] : null;
@@ -224,6 +229,7 @@ public sealed class VerificationReport
                 ["notEvaluated"] = dim.Readings.Count(r => r.Outcome == "not-evaluated")
             }
         };
+        trust?.Apply(session,dimensions,original);
         var output = new JObject {
             ["id"] = session.Id, ["context"] = context, ["evseId"] = session.EVSEId, ["status"] = result.Status.AsText(),
             ["dimensions"] = dimensions, ["errorCodes"] = new JArray(result.Errors.Select(e => e.Code).OfType<String>()),

@@ -69,4 +69,19 @@ public class AuditReportTests : AChargyTests
         charge["budget"]!["varianceJoulesSquared"] = "999999999";
         Assert.Throws<InvalidDataException>(() => Report.Read(org.GraphDefined.Vanaheimr.Illias.CanonicalJSON.ToUTF8Bytes(json)));
     }
+
+    [Test]
+    public async Task CborRetainsAll34SignificantUncertaintyDigits()
+    {
+        const String file = "full-session-ctr-ev.json";
+        FileInfo[] inputs = [new(file,ReadBinaryFixture("CTR-EV/"+file),"application/json")];
+        var policy = new cloud.charging.open.chargy.EV.BalancePolicy("120 Wh","2","independent",AlignmentUncertainty:"1 Wh");
+        var report = await Report.Create(inputs,new ValidationRules(),DateTimeOffset.UnixEpoch,policy);
+        var decoded = Report.FromMcbor(report.ToMcbor());
+        Assert.That(decoded.Serialize(), Is.EqualTo(report.Serialize()));
+        var budget = decoded.ToJSON()["sessions"]![0]!["energyBalances"]!["charge"]!["budget"]!;
+        // 4 x (50 Wh)^2 + (25 Wh)^2 + (1 Wh)^2. The conversion factor to J² is 3600².
+        Assert.That((String?)budget["varianceJoulesSquared"], Is.EqualTo("137712960000"));
+        Assert.That((String?)budget["expandedUncertainty"], Is.EqualTo("742193.9369194550352366409243863638 J"));
+    }
 }

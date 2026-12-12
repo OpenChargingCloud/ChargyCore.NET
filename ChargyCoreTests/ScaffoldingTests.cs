@@ -89,7 +89,9 @@ namespace cloud.charging.open.chargy.tests
 
             var fixtures = Directory.GetFiles(TestDataDirectory, "*", SearchOption.AllDirectories);
 
-            Assert.That(fixtures.Length,  Is.EqualTo(274),
+            var composite = Directory.GetFiles(Path.Combine(TestDataDirectory, "POISession", "composite"));
+            Assert.That(composite.Length, Is.EqualTo(6));
+            Assert.That(fixtures.Except(composite).Count(), Is.EqualTo(274),
                         "ChargyCore.TS ships 274 test fixtures up to its CTR-EV extensions (238934d), all of which are shared with this port.");
 
         }
