@@ -124,7 +124,8 @@ namespace cloud.charging.open.chargy.Formats.OCMF
             new ("EdDSA-Ed448",                  null,               null,      "none; message signed directly", SignsMessageDirectly: true, SuiteName: "Ed448"),
             new ("ML-DSA-44",                    null,               null,      "none; message signed directly", SignsMessageDirectly: true),
             new ("ML-DSA-65",                    null,               null,      "none; message signed directly", SignsMessageDirectly: true),
-            new ("ML-DSA-87",                    null,               null,      "none; message signed directly", SignsMessageDirectly: true)
+            new ("ML-DSA-87",                    null,               null,      "none; message signed directly", SignsMessageDirectly: true),
+            .. OCMFKeyProfiles.Names.Select(name => new OCMFSignatureAlgorithm(name, null, null, "Composite", true))
 
         ];
 

@@ -140,6 +140,9 @@ namespace cloud.charging.open.chargy
         /// </summary>
         public JObject?                         SourceJSON            { get; set; }
 
+        /// <summary>Input evidence, in import order, excluded from serialization by ToJSON.</summary>
+        public IReadOnlyList<RecordOriginal> Originals { get; internal set; } = [];
+
         /// <summary>
         /// The electric vehicles, their energy meters and keys (CTR-EV), as written.
         /// </summary>

@@ -56,13 +56,7 @@ namespace cloud.charging.open.chargy.EV
         [GeneratedRegex(@"\.\d{3}\d*[1-9]\d*")]
         private static partial Regex SubMillisecondDigits();
 
-        [GeneratedRegex(@"(?:^|:)2\.8\.0(?:\*|$)")]
-        private static partial Regex ExportOBIS();
-
-        [GeneratedRegex(@"(?:^|:)1\.8\.0(?:\*|$)")]
-        private static partial Regex ImportOBIS();
-
-        private sealed record EnergyPoint(String Time, ExactDecimal? Energy, ExactDecimal? Uncertainty);
+        private sealed record EnergyPoint(String Time, ExactDecimal? Energy, ExactDecimal? Uncertainty, String? Source, Boolean Snapped = false);
 
         private sealed record EnergyDifference(ExactDecimal Energy, ExactDecimal? Uncertainty);
 
@@ -86,6 +80,11 @@ namespace cloud.charging.open.chargy.EV
         /// <param name="EVResults">The verification of its EV measurement series.</param>
         public static EVReconciliationVerificationResult? VerifyEVReconciliation(JObject                                             Session,
                                                                                  IReadOnlyList<EVMeasurementSeriesVerificationResult>  EVResults)
+            => VerifyEVReconciliation(Session, EVResults, EVJSON.Objects(Session["clockComparisons"])
+                .Where(clock => EVClockAlignment.VerifyClockComparisonSeries(clock, new JObject(), Session, null).Status == EVVerificationStatus.Invalid).ToArray());
+
+        internal static EVReconciliationVerificationResult? VerifyEVReconciliation(
+            JObject Session, IReadOnlyList<EVMeasurementSeriesVerificationResult> EVResults, JObject[] InvalidClocks)
         {
 
             var model         = EVJSON.IsTruthy(Session["evReconciliation"]) ? Session["evReconciliation"] as JObject ?? [] : null;
@@ -119,20 +118,7 @@ namespace cloud.charging.open.chargy.EV
                                     if (model is not null && !EVJSON.StrictEquals(measurement["energyMeterId"], model["stationEnergyMeterId"]))
                                         return false;
 
-                                    var obis = EVJSON.JSString(measurement["obis"]);
-
-                                    if (ExportOBIS().IsMatch(obis))
-                                        return Direction == "discharge";
-
-                                    if (ImportOBIS().IsMatch(obis))
-                                        return Direction == "charge";
-
-                                    var name = EVJSON.Str(measurement["name"]);
-
-                                    return Direction == "charge"
-                                               ? name is "ENERGY_TOTAL" or "ENERGY_CHARGED" || EnergyQuantities.ImportedEnergyPhenomenon(measurement) is not null
-                                               : name is "ENERGY_DISCHARGED" or "BPT_ENERGY_DISCHARGED";
-
+                                    return EnergyQuantities.StationEnergyDirection(measurement) == Direction;
                                 }).ToArray());
 
                 var result    = new EVDirectionReconciliationVerification(Direction);
@@ -176,7 +162,8 @@ namespace cloud.charging.open.chargy.EV
                 var stationPoints = OrderedPoints(EVJSON.Objects(station?["values"]).Select(value => new EnergyPoint(
                                                       EVJSON.JSString(value["timestamp"]),
                                                       station is not null ? EnergyQuantities.StationReadingJoules(Session, station, value) : null,
-                                                      value["measurementUncertainty"] is null ? null : ParseMetrologicalEnergyToJoules(EVJSON.Str(value["measurementUncertainty"]))
+                                                      value["measurementUncertainty"] is null ? null : ParseMetrologicalEnergyToJoules(EVJSON.Str(value["measurementUncertainty"])),
+                                                      EVJSON.Str(value["measurementUncertainty"])
                                                   )));
 
                 Dictionary<Int64, EnergyPoint> VehiclePoints(EVMeasurementSeriesVerificationResult? Result)
@@ -202,10 +189,18 @@ namespace cloud.charging.open.chargy.EV
 
                     var realign  = !EVJSON.StrictEquals(measurement["clockId"], station?["clockId"]) || (clockIds as JArray)?.Count > 0;
 
+                    if (realign && clock is not null && InvalidClocks.Any(item => ReferenceEquals(item, clock)))
+                    {
+                        findings.Add(EVFinding.Error("RECONCILIATION_CLOCK_INVALID", "Invalid clock comparison."));
+                        result.Status = EVVerificationStatus.Invalid;
+                        return [];
+                    }
+
                     return OrderedPoints(EVJSON.Objects(measurement["values"]).Select(value => {
 
                         var time = EVJSON.JSString(value["timestamp"]);
 
+                        var snapped = false;
                         if (realign)
                         {
 
@@ -222,6 +217,7 @@ namespace cloud.charging.open.chargy.EV
                                 else
                                 {
                                     // With a non-zero clock uncertainty, snap to a unique station endpoint inside ±uncertaintyMs.
+                                    snapped = !offset.UncertaintyMs.IsZero;
                                     var matchingStationTimes = stationPoints.Keys.Where(stationMs => aligned.Value.Minus(new ExactDecimal(stationMs)).Abs() <= offset.UncertaintyMs).ToArray();
                                     time = matchingStationTimes.Length == 1
                                                ? EVJSON.ToISOString(matchingStationTimes[0]) ?? ""
@@ -236,7 +232,8 @@ namespace cloud.charging.open.chargy.EV
 
                         return new EnergyPoint(time,
                                                ParseMetrologicalEnergyToJoules(EVJSON.Str(value["value"])),
-                                               EnergyUncertaintyJoules(EVJSON.Str(value["value"])));
+                                               EnergyUncertaintyJoules(EVJSON.Str(value["value"])),
+                                               EVJSON.Str(value["value"]), snapped);
 
                     }));
 
@@ -287,7 +284,8 @@ namespace cloud.charging.open.chargy.EV
                             result.Status             = result.Status.Worst(aux?.Status ?? EVVerificationStatus.Warning);
                         }
 
-                        var complete = true;
+                        var complete = !needsAux || load is not null;
+                        var losses = new List<BalanceTerm>();
                         var terms    = new List<String>();
 
                         if (EVJSON.Str(ev?.MeasuringPoint) != "referenceMeter")
@@ -313,6 +311,8 @@ namespace cloud.charging.open.chargy.EV
 
                             var uncertainty = EnergyUncertaintyJoules(EVJSON.Str(text) ?? "");
 
+                            losses.Add(MeasurementUncertainty.FromSource(term, "-", EVJSON.Str(text)!));
+
                             bound = bound.HasValue && uncertainty.HasValue
                                         ? EnergyQuantities.SubtractQuantities(bound.Value, -uncertainty.Value)
                                         : null;
@@ -323,6 +323,26 @@ namespace cloud.charging.open.chargy.EV
                         {
 
                             result.Residual = EnergyText(residual);
+
+                            var snapped = false;
+                            void Endpoints(String id, Dictionary<Int64, EnergyPoint> points, Boolean positive)
+                            {
+                                foreach (var time in new[] { begin, end })
+                                {
+                                    var point = points[time];
+                                    var name = id + (time == begin ? ".begin" : ".end");
+                                    var sign = (time == end) == positive ? "+" : "-";
+                                    snapped |= point.Snapped;
+                                    result.Contributions.Add(id == "station"
+                                        ? new BalanceTerm(name,sign,point.Energy!.Value.ToFixed()+" J",point.Source,"1",point.Source)
+                                        : MeasurementUncertainty.FromSource(name,sign,point.Source!));
+                                }
+                            }
+                            Endpoints("station", stationPoints, Direction == "charge");
+                            Endpoints("vehicle", primary, Direction == "discharge");
+                            if (auxiliary is not null) Endpoints("auxiliary", auxiliary, false);
+                            if (snapped) result.Contributions.Add(new("alignment","+","0 J",null));
+                            result.Contributions.AddRange(losses);
 
                             if (bound.HasValue)
                             {
@@ -343,6 +363,19 @@ namespace cloud.charging.open.chargy.EV
                     }
 
                 }
+
+                result.Provenance = new JObject {
+                    ["interval"] = result.IntervalBegin is null ? null : new JObject {
+                        ["begin"] = result.IntervalBegin, ["end"] = result.IntervalEnd
+                    },
+                    ["stationMeterId"] = station?["energyMeterId"]?.DeepClone(),
+                    ["vehicleMeterId"] = ev?.EnergyMeterId?.DeepClone(),
+                    ["auxiliaryMeterId"] = needsAux ? aux?.EnergyMeterId?.DeepClone() : null,
+                    ["calibration"] = new JObject {
+                        ["declared"] = ev?.Calibrated?.Type == JTokenType.Boolean ? ev.Calibrated.DeepClone() : null,
+                        ["dccHash"] = ev?.DccHash, ["dccUrl"] = ev?.DccUrl, ["verification"] = "notEvaluated"
+                    }
+                };
 
                 if (declared?["verdict"] is JToken declaredVerdict && !EVJSON.StrictEquals(declaredVerdict, new JValue(result.Verdict)))
                 {

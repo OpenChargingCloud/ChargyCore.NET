@@ -17,7 +17,6 @@
 
 #region Usings
 
-using System.Text.RegularExpressions;
 
 using cloud.charging.open.chargy.Crypto;
 
@@ -39,21 +38,13 @@ namespace cloud.charging.open.chargy.Formats.OCMF
     /// results the session already carries are not looked at, and nothing signed
     /// is changed.
     ///
-    /// The pilot handles P-256 keys, as a canonical uncompressed
+    /// Key identities are compared using the canonical profile-specific
     /// SubjectPublicKeyInfo.
     /// </summary>
     public static class MeterKeyVerification
     {
 
         #region Data
-
-        /// <summary>
-        /// A canonical uncompressed P-256 SubjectPublicKeyInfo, hexadecimal. Other
-        /// encodings of the same key are a limitation of the pilot, never evidence
-        /// of a different key.
-        /// </summary>
-        private static readonly Regex pilotSPKI = new ("^3059301306072a8648ce3d020106082a8648ce3d03010703420004[0-9a-f]{128}$",
-                                                       RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         /// <summary>
         /// The key type the pilot handles.
@@ -304,10 +295,6 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                 return Finish(MeterKeyVerificationStatus.IdentityConflict,
                               "The requested session EVSE differs from the authorized key binding");
 
-            if (Binding.Key.Algorithm != PilotAlgorithm)
-                return Finish(MeterKeyVerificationStatus.Unsupported,
-                              "The bound-key OCMF pilot supports P-256 only");
-
             #endregion
 
             #region The original documents, and what the session displays of them
@@ -333,15 +320,9 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
             #region The keys: the authorized one, and those the container brought along
 
-            var key = LiveLinkPublicKey.Read(Binding.Key.Value, Binding.Key.Encodings, Binding.Key.Algorithm);
-
-            if (key.KeyHEX is null)
-                return Finish(MeterKeyVerificationStatus.Unsupported,
-                              key.ReasonKey ?? "The authorized public key cannot be decoded");
-
-            if (!pilotSPKI.IsMatch(key.KeyHEX))
-                return Finish(MeterKeyVerificationStatus.Unsupported,
-                              "The P-256 pilot requires canonical uncompressed SPKI");
+            var key = OCMFKeyProfiles.Resolve(Binding.Key.Algorithm, Binding.Key.Value, Binding.Key.Encodings);
+            if (key is null)
+                return Finish(MeterKeyVerificationStatus.Unsupported, "Unsupported algorithm or invalid authorized key encoding");
 
             // A container key that differs is reported, never silently replaced,
             // and the readings are still checked with the authorized key: whether
@@ -351,17 +332,10 @@ namespace cloud.charging.open.chargy.Formats.OCMF
             foreach (var supplied in material.ContainerKeys)
             {
 
-                var decoded = LiveLinkPublicKey.Read(supplied.Value, supplied.Encodings, Binding.Key.Algorithm);
-
-                if (decoded.KeyHEX is null)
-                    return Finish(MeterKeyVerificationStatus.Unsupported,
-                                  decoded.ReasonKey ?? "The supplied container key cannot be decoded");
-
-                if (!pilotSPKI.IsMatch(decoded.KeyHEX))
-                    return Finish(MeterKeyVerificationStatus.Unsupported,
-                                  "The supplied key needs a supported uncompressed P-256 encoding before identity comparison");
-
-                if (!String.Equals(decoded.KeyHEX, key.KeyHEX, StringComparison.OrdinalIgnoreCase))
+                var decoded = OCMFKeyProfiles.Resolve(Binding.Key.Algorithm, supplied.Value, supplied.Encodings);
+                if (decoded is null)
+                    return Finish(MeterKeyVerificationStatus.Unsupported, "Invalid supplied key encoding for authorized algorithm");
+                if (decoded.Spki != key.Spki)
                     conflict = true;
 
             }
@@ -370,7 +344,7 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
             #region The documents, read anew with the authorized key
 
-            var parsed = new OCMFFormat(I18N).TryParse(material.Documents, key.KeyHEX, "hex", null);
+            var parsed = new OCMFFormat(I18N).TryParse(material.Documents, key.VerificationHex, "hex", null);
 
             CancellationToken.ThrowIfCancellationRequested();
 
@@ -405,9 +379,9 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                                   "The signed OCMF meter/EVSE identification does not match the proven association");
                 }
 
-                if (document.Signature["SA"] is { } signatureAlgorithm && signatureAlgorithm.ToString() != "ECDSA-secp256r1-SHA256")
+                if ((document.SignatureAlgorithmName ?? "ECDSA-secp256r1-SHA256") != key.SignatureAlgorithm)
                     return Finish(MeterKeyVerificationStatus.Unsupported,
-                                  "The signature algorithm does not match the authorized P-256 key");
+                                  "The signature algorithm does not match the authorized key");
 
                 if (Binding.Evidence.Association == MeterKeyAssociation.HistoricalAttestation &&
                     Binding.Evidence.MeasurementTimes?.Contains(reading.Value.ParsedTimestamp) != true)

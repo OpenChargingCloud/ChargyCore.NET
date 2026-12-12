@@ -54,6 +54,40 @@ namespace cloud.charging.open.chargy.tests
         #endregion
 
 
+        [Test]
+        public void AliasesCannotOverrideComputedIdentifiers()
+        {
+            var doc = Document();
+            var keys = DocumentSignatures.CollectDocumentPublicKeys(doc);
+            var id = (String) doc["signatures"]![0]!["keyId"]!;
+            var key = keys.Single(k => DocumentSignatures.MatchesDocumentKey(k, id, DocumentSignatures.DefaultKeyIdGeneration));
+            var copy = new DocumentPublicKey(key.Algorithm, ["SubjectPublicKeyInfo", "DER", "base64"],
+                                             Convert.ToBase64String(Convert.FromHexString(key.Value)), []) { Id = id };
+            Assert.That(DocumentSignatures.VerifyDocumentSignaturesWithKeys(doc, [..keys, copy]).ValidCount, Is.EqualTo(2));
+            var other = keys.First(k => k.Algorithm == key.Algorithm && k.Value != key.Value);
+            var alias = new DocumentPublicKey(other.Algorithm, other.Encodings, other.Value, []) { Id = id.ToLowerInvariant() };
+            foreach (var order in new[] { keys.Append(alias), keys.Prepend(alias) })
+            {
+                var result = DocumentSignatures.VerifyDocumentSignaturesWithKeys(doc, order);
+                Assert.That(result.Signatures[0].Status, Is.EqualTo(DocumentSignatureStatus.AmbiguousPublicKey));
+                Assert.That(result.Signatures[1].Status, Is.EqualTo(DocumentSignatureStatus.ValidSignature));
+            }
+        }
+
+        [Test]
+        public void OnlyMissingPipelineDefaultsAndOnlyHexDigestsFoldCase()
+        {
+            var key = new DocumentPublicKey("EdDSA-Ed25519", ["raw", "hex"], new String('0', 64), []) { Id = "Cafe" };
+            Assert.That(DocumentSignatures.MatchesDocumentKey(key, "CAFE", []), Is.False);
+            Assert.That(DocumentSignatures.MatchesDocumentKey(key, "Cafe", []), Is.True);
+            var id = Convert.ToBase64String(new Byte[32]);
+            Assert.That(DocumentSignatures.MatchesDocumentKey(key, id, ["raw", "base64"]), Is.True);
+            Assert.That(DocumentSignatures.MatchesDocumentKey(key, id.ToLowerInvariant(), ["raw", "base64"]), Is.False);
+            Assert.That(DocumentSignatures.DocumentKeyIdGeneration(new JObject()), Is.EqualTo(DocumentSignatures.DefaultKeyIdGeneration));
+            foreach (var invalid in new JToken[] { JValue.CreateNull(), new JValue("hex"), new JArray(1) })
+                Assert.That(DocumentSignatures.DocumentKeyIdGeneration(new JObject { ["keyIdGeneration"] = invalid }), Is.Empty);
+        }
+
         #region EverySignatureOfASignedLiveLinkVerifies()
 
         /// <summary>

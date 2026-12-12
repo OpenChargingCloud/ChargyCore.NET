@@ -131,6 +131,7 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                                            String?       PublicKeyEncoding = null)
         {
 
+            Document.Composite = null;
             if (PublicKey is null || PublicKey.Length == 0)
             {
                 Document.ValidationStatus = VerificationResult.PublicKeyNotFound;
@@ -172,15 +173,6 @@ namespace cloud.charging.open.chargy.Formats.OCMF
             try
             {
 
-                var suite = SignatureSuites.TryGet(Algorithm.SuiteName);
-
-                if (suite is null)
-                {
-                    AddError(Document, "Verification_UnknownSignatureFormat", Algorithm.Name);
-                    Document.ValidationStatus = VerificationResult.UnknownSignatureFormat;
-                    return Document.ValidationStatus;
-                }
-
                 var (publicKeyBytes, encoding) = DecodePublicKey(PublicKey, PublicKeyEncoding);
 
                 if (publicKeyBytes is null)
@@ -198,11 +190,24 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                     return Document.ValidationStatus;
                 }
 
-                var valid = suite.Verify(
-                                Encoding.UTF8.GetBytes(Document.RawPayload),
-                                signatureBytes,
-                                publicKeyBytes
-                            );
+                var profile = OCMFKeyProfiles.Resolve(Algorithm.Name, Convert.ToHexString(publicKeyBytes), []);
+                if (profile is null)
+                    return Document.ValidationStatus = VerificationResult.InvalidPublicKey;
+                var raw = Convert.FromHexString(profile.VerificationHex);
+                var message = Encoding.UTF8.GetBytes(Document.RawPayload);
+                Boolean valid;
+                if (OCMFKeyProfiles.Names.Contains(Algorithm.Name))
+                {
+                    Document.Composite = OCMFKeyProfiles.Verify(Algorithm.Name, message, signatureBytes, raw);
+                    if (Document.Composite.PostQuantum is ComponentStatus.Unsupported or ComponentStatus.Error ||
+                        Document.Composite.Classical is ComponentStatus.Unsupported or ComponentStatus.Error)
+                        return Document.ValidationStatus = VerificationResult.UnknownSignatureFormat;
+                    valid = Document.Composite.Valid;
+                }
+                else if (SignatureSuites.TryGet(Algorithm.SuiteName) is { } suite)
+                    valid = suite.Verify(message, signatureBytes, raw);
+                else
+                    return Document.ValidationStatus = VerificationResult.UnknownSignatureFormat;
 
                 if (!valid)
                     AddError(Document, "Verification_SignatureMismatch");

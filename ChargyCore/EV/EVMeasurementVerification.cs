@@ -83,7 +83,7 @@ namespace cloud.charging.open.chargy.EV
             var direction        = EVJSON.Str(Series["direction"]);
 
             var vehicleId        = EVJSON.IsNullish(Series["electricVehicleId"]) ? Session?["electricVehicleId"] : Series["electricVehicleId"];
-            var resolvedMeter    = FindEVMeter(Document, Series["energyMeterId"], vehicleId);
+            var resolvedMeter    = FindEVMeter(EVDualCTRMerge.SourceOf(Series, Document), Series["energyMeterId"], vehicleId);
             var meterResolved    = resolvedMeter is not null;
 
             if (!meterResolved)
@@ -381,7 +381,10 @@ namespace cloud.charging.open.chargy.EV
                        deltaJoules,
                        chainValid,
                        monotonicValid
-                   );
+                   ) {
+                       DccHash = EVJSON.Str(resolvedMeter?["dccHash"]),
+                       DccUrl  = EVJSON.Str(resolvedMeter?["dccUrl"])
+                   };
 
         }
 
@@ -460,7 +463,8 @@ namespace cloud.charging.open.chargy.EV
                                               ? EVReconciliation.VerifyControlPilotEvents(Session, Document, PublicKeys)
                                               : null;
 
-            var reconciliationResult    = EVReconciliation.VerifyEVReconciliation(Session, evMeasurementResults);
+            var reconciliationResult    = EVReconciliation.VerifyEVReconciliation(Session, evMeasurementResults,
+                clockSeries.Where((_, i) => clockComparisonResults[i].Status == EVVerificationStatus.Invalid).ToArray());
 
             var overallStatus           = EVVerificationStatus.Valid;
 

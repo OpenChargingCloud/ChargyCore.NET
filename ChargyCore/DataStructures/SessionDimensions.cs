@@ -1,0 +1,96 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using cloud.charging.open.chargy.EV;
+using cloud.charging.open.chargy.Formats.OCMF;
+using S = cloud.charging.open.chargy.SessionVerificationResult;
+using R = cloud.charging.open.chargy.VerificationResult;
+
+namespace cloud.charging.open.chargy;
+
+/// <summary>Register position, directed energy and independent exclusion rule.</summary>
+public sealed record RegisterAssessment(Int32 Index, String Direction, EnergyResult Delta, EnergyDecision Decision);
+
+/// <summary>Per-reading position and native status. An absent result remains null.</summary>
+public sealed record ReadingAssessment(Int32 Measurement, Int32 Index, VerificationResult? Status, String Outcome);
+
+/// <summary>Independent outcomes. Use VerifierStatus for the original cryptographic result.</summary>
+public sealed record SessionDimensions(
+    SessionVerificationResult VerifierStatus, String Format, String Completeness, String TimestampOrder,
+    String SignatureScope, String Signature, IReadOnlyList<ReadingAssessment> Readings,
+    String PublicKey, String KeyTrust, String TotalEnergyPlausibility, IReadOnlyList<RegisterAssessment> Registers,
+    EVVerificationStatus? EV, String Charge, String Discharge)
+{
+    internal static SessionDimensions Evaluate(ChargingSession session, S status, IReadOnlyCollection<String> conflicts,
+                                               IReadOnlyList<RegisterAssessment> energy)
+    {
+        const String prefix = "https://open.charging.cloud/contexts/SessionSignatureFormats/";
+        const String skipped = "not-evaluated";
+        var ocmf = session.JSONLDContext.Contains(prefix + "OCMFv1.0+json");
+        var format = status switch { S.UnknownSessionFormat => "unknown", S.InvalidSessionFormat => "invalid", _ => "recognized" };
+        var scope = session.JSONLDContext.Contains(prefix + "ChargePointCrypt01+json") ? "session" :
+                    format == "unknown" ? "unknown" : "readings";
+        var readings = new List<ReadingAssessment>();
+        var order = session.Measurements.Count == 0 ? skipped : "increasing";
+        var completeness = status == S.AtLeastTwoMeasurementsRequired ? "incomplete" :
+                           ocmf && session.Measurements.Count != 0 ? "complete" : skipped;
+        for (var i = 0; i < session.Measurements.Count; i++)
+        {
+            var values = session.Measurements[i].Values;
+            if (ocmf && completeness != "incomplete")
+            {
+                var tx = values.Select(v => (v as OCMFMeasurementValue)?.Transaction).ToArray();
+                static Boolean Stop(String? t) => t is "E" or "L" or "R" or "A" or "P";
+                if (tx.Length < 2)
+                    completeness = "incomplete";
+                else if (tx.All(t => t is null))
+                    completeness = skipped;
+                else if (tx[0] != "B" || !Stop(tx[^1]) || tx[1..^1].Any(t => t == "B" || Stop(t)))
+                    completeness = "incomplete";
+                else if (tx.Contains(null))
+                    completeness = skipped;
+            }
+            DateTimeOffset? previous = null;
+            for (var j = 0; j < values.Count; j++)
+            {
+                var value = values[j];
+                var stamp = value.Timestamp.Replace(',', '.');
+                if (values.Count < 2 || !Regex.IsMatch(stamp, @"\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?(?:Z|[+-]\d\d:?\d\d)\z") ||
+                    !DateTimeOffset.TryParse(stamp, CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
+                {
+                    if (order != "non-increasing") order = skipped;
+                }
+                else
+                {
+                    if (time <= previous) order = "non-increasing";
+                    previous = time;
+                }
+                var native = value.Result?.Status;
+                readings.Add(new(i, j, native, native switch {
+                    R.ValidSignature or R.ValidStartValue or R.ValidIntermediateValue or R.ValidStopValue => "valid",
+                    R.InvalidSignature or R.InvalidStartValue or R.InvalidIntermediateValue or R.InvalidStopValue => "invalid",
+                    _ => skipped
+                }));
+            }
+            if (values.Count == 0 && order != "non-increasing") order = skipped;
+        }
+
+        var valid = readings.Any(r => r.Outcome == "valid");
+        var signature = scope switch {
+            "session" => status switch { S.ValidSignature => "valid", S.InvalidSignature => "invalid", _ => skipped },
+            "unknown" => skipped,
+            _ => readings.Any(r => r.Outcome == "invalid") ? "invalid" : !valid ? skipped :
+                 readings.Any(r => r.Outcome == skipped) || status == S.InvalidSignature ? "partial" : "valid"
+        };
+        var key = session.Measurements.Any(m => conflicts.Contains(m.EnergyMeterId)) ? "conflict" :
+                  status == S.InvalidPublicKey || readings.Any(r => r.Status == R.InvalidPublicKey) ? "invalid" :
+                  status == S.UnknownPublicKeyFormat || readings.Any(r => r.Status == R.UnknownPublicKeyFormat) ? "unsupported" :
+                  status == S.PublicKeyNotFound || readings.Any(r => r.Status == R.PublicKeyNotFound) ? "missing" :
+                  valid || status == S.ValidSignature ? "used" : skipped;
+        var imports = energy.Where(e => e.Direction == "charge").ToArray();
+        var plausibility = imports.Any(e => e.Decision.Result == "implausible") ? "implausible" :
+                           imports.Length > 0 && imports.All(e => e.Decision.Result == "plausible") ? "plausible" : skipped;
+        var ev = session.EVVerificationResult;
+        return new(status, format, completeness, order, scope, signature, readings, key, skipped, plausibility, energy,
+                   ev?.Status, ev?.ReconciliationResult?.Charge?.Verdict ?? skipped, ev?.ReconciliationResult?.Discharge?.Verdict ?? skipped);
+    }
+}

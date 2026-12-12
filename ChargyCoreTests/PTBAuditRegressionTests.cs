@@ -245,8 +245,9 @@ namespace cloud.charging.open.chargy.tests
 
         #region Two_records_claiming_one_meter_with_different_keys_fail_closed()
 
-        [Test]
-        public async Task Two_records_claiming_one_meter_with_different_keys_fail_closed()
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Conflicts_between_originals_do_not_change_individual_verification(Boolean reverse)
         {
 
             var firstRaw  = ReadTextFixture("chargeIT/chargeIT-Testdata-02.chargy");
@@ -259,10 +260,11 @@ namespace cloud.charging.open.chargy.tests
                 if (entry["meterInfo"] is JObject meterInfo)
                     meterInfo["publicKey"] = "04" + String.Concat(Enumerable.Repeat("ff", 48));
 
-            var result = await Verify([
+            FileInfo[] files = [
                              new FileInfo("first.chargy",  Encoding.UTF8.GetBytes(firstRaw),           ContentTypes.JSON),
                              new FileInfo("second.chargy", Encoding.UTF8.GetBytes(second.ToString()),  ContentTypes.JSON)
-                         ]);
+                         ];
+            var result = await Verify(reverse ? files.Reverse() : files);
 
             Assert.That(result, Is.InstanceOf<ChargeTransparencyRecord>(), VerificationReport.Format(result));
 
@@ -272,8 +274,13 @@ namespace cloud.charging.open.chargy.tests
 
                 Assert.That(record.Errors, Is.Not.Empty);
 
-                foreach (var session in record.ChargingSessions)
-                    Assert.That(session.VerificationResult?.Status, Is.Not.EqualTo(SessionVerificationResult.ValidSignature));
+                Assert.That(record.Originals, Has.Count.EqualTo(2));
+                foreach (var original in record.Originals)
+                {
+                    Assert.That(original.MeterIndex.ConflictingMeterIds, Is.Empty);
+                    var status = original.Sessions.Single().VerificationResult?.Status;
+                    Assert.That(status == SessionVerificationResult.ValidSignature, Is.EqualTo(original.Name == "first.chargy"));
+                }
 
             });
 

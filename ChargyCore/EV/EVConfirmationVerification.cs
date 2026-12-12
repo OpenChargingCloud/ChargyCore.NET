@@ -250,8 +250,8 @@ namespace cloud.charging.open.chargy.EV
 
                 if (countersignatureVerification?.Status is DocumentSignaturesStatus.NoneValid or DocumentSignaturesStatus.SomeValid)
                 {
-                    hasWarning = true;
-                    findings.Add(EVFinding.Warning("EV_CONFIRMATION_COUNTERSIGNATURE_INVALID",
+                    hasError = true;
+                    findings.Add(EVFinding.Error("EV_CONFIRMATION_COUNTERSIGNATURE_INVALID",
                                                    $"Station countersignature on '{id}' returned '{countersignatureVerification.Status.AsText()}'."));
                 }
 

@@ -26,6 +26,12 @@ using Newtonsoft.Json.Linq;
 namespace cloud.charging.open.chargy.EV
 {
 
+    /// <summary>Exact result or a stable diagnostic. Missing energy never denotes zero.</summary>
+    public sealed record EnergyResult(ExactDecimal? Joules, String? Issue = null);
+
+    /// <summary>Decision on an import limit, with the exact threshold in joules.</summary>
+    public sealed record EnergyDecision(String Result, String Reason, ExactDecimal? Threshold);
+
     /// <summary>
     /// Exact energy arithmetic in joules.
     ///
@@ -118,35 +124,7 @@ namespace cloud.charging.open.chargy.EV
                                                         Double?  Encoded = null)
         {
 
-            ExactDecimal raw;
-
-            switch (Value?.Type)
-            {
-
-                case JTokenType.Integer:
-                    if (!ExactDecimal.TryParse(Value.ToString(Newtonsoft.Json.Formatting.None), out raw))
-                        return null;
-                    break;
-
-                case JTokenType.Float:
-                    var number = Value.Value<Double>();
-                    if (!Double.IsFinite(number))
-                        return null;
-                    raw = ExactDecimal.From(number);
-                    break;
-
-                case JTokenType.String:
-                    if (!ExactDecimal.TryParse(Value.Value<String>(), out raw))
-                        return null;
-                    break;
-
-                default:
-                    return null;
-
-            }
-
-            return StationEnergyJoules(raw, Unit, Scale, Encoded);
-
+            return NormalizeEnergy(Value, Unit, Scale, Encoded).Joules;
         }
 
         /// <summary>
@@ -163,53 +141,111 @@ namespace cloud.charging.open.chargy.EV
                                                         Double?       Encoded = null)
         {
 
-            if (Math.Abs(Scale) > MaxDecimalExponent)
-                return null;
+            return Normalize(Value, Unit, Scale, Encoded).Joules;
+        }
 
-            var symbol = Unit?.Trim();
+        private static EnergyResult Failure(String issue) => new(null, issue);
 
-            ExactDecimal factor;
+        private static (String? Symbol, String? Issue) Resolve(String? unit, Double? encoded)
+        {
+            var family = encoded switch { 30 => "Wh", 22 or 25 => "J", _ => null };
+            if (encoded.HasValue && family is null)
+                return (null, "ENERGY_UNIT_UNKNOWN");
 
-            switch (symbol?.ToLowerInvariant())
-            {
+            var text = unit?.Trim();
+            if (String.IsNullOrEmpty(text))
+                return (family, family is null ? "ENERGY_UNIT_MISSING" : null);
 
-                case "wh":   factor = 3600;              break;
-                case "kwh":  factor = 3600000;           break;
-                case "j":    factor = 1;                 break;
-                case "kj":   factor = 1000;              break;
+            var symbol = text.ToLowerInvariant() switch {
+                "wh" or "watt_hour" => "Wh",
+                "kwh" or "kilowatt_hour" => "kWh",
+                "j" or "joule" => "J",
+                "kj" or "kilojoule" => "kJ",
+                "megawatt_hour" => "MWh",
+                "milliwatt_hour" => "mWh",
+                "megajoule" => "MJ",
+                "millijoule" => "mJ",
+                "mwh" or "mj" when text is "MWh" or "mWh" or "MJ" or "mJ" => text,
+                _ => null
+            };
+            if (symbol is null)
+                return (null, text.ToLowerInvariant() is "mwh" or "mj" ? "ENERGY_UNIT_AMBIGUOUS" : "ENERGY_UNIT_UNKNOWN");
+            if (family is not null && !symbol.EndsWith(family, StringComparison.Ordinal))
+                return (null, "ENERGY_UNIT_CONFLICT");
+            return (symbol, null);
+        }
 
-                case "mwh":
-                    if      (symbol == "mWh") factor = ExactDecimal.Parse("3.6");
-                    else if (symbol == "MWh") factor = 3600000000;
-                    else return null;
-                    break;
+        private static EnergyResult Bounded(ExactDecimal value)
+        {
+            var digits = value.SignificantDigits;
+            if (digits > MaxMantissaDigits || (Int64) digits + value.Exponent > MaxMantissaDigits ||
+                value.Exponent < -MaxDecimalExponent)
+                return Failure("ENERGY_OUT_OF_RANGE");
+            return new(value);
+        }
 
-                case "mj":
-                    if      (symbol == "mJ")  factor = ExactDecimal.Parse("0.001");
-                    else if (symbol == "MJ")  factor = 1000000;
-                    else return null;
-                    break;
+        private static EnergyResult Normalize(ExactDecimal value, String? unit, Int64 scale, Double? encoded)
+        {
+            var (symbol, issue) = Resolve(unit, encoded);
+            if (issue is not null)
+                return Failure(issue);
+            if (scale is < -MaxDecimalExponent or > MaxDecimalExponent)
+                return Failure("ENERGY_INVALID_SCALE");
+            if (Math.Abs((Int64) value.Exponent + value.SignificantDigits - 1) > MaxDecimalExponent ||
+                value.SignificantDigits > MaxMantissaDigits)
+                return Failure("ENERGY_OUT_OF_RANGE");
 
-                case null:
-                case "":
-                    if (Encoded != 30)
-                        return null;
-                    factor = 3600;
-                    break;
+            ExactDecimal factor = symbol switch {
+                "Wh" => 3600, "kWh" => 3600000, "MWh" => 3600000000L, "mWh" => new ExactDecimal(36, -1),
+                "J" => 1, "kJ" => 1000, "MJ" => 1000000, "mJ" => new ExactDecimal(1, -3),
+                _ => throw new InvalidOperationException()
+            };
+            return Bounded(value.ScaleByPowerOfTen((Int32) scale) * factor);
+        }
 
-                default:
-                    return null;
+        /// <summary>Resolve the unit family and decimal scale without altering signed input.</summary>
+        public static EnergyResult NormalizeEnergy(JToken? value, String? unit, Int64 scale, Double? encoded = null)
+        {
+            if (Resolve(unit, encoded).Issue is String issue)
+                return Failure(issue);
+            if (value is not JValue scalar || value.Type is not (JTokenType.Integer or JTokenType.Float or JTokenType.String))
+                return Failure("ENERGY_INVALID_VALUE");
+            if (scalar.Value is Double number && (!Double.IsFinite(number) || Math.Abs(number) > 9007199254740991))
+                return Failure("ENERGY_INVALID_VALUE");
+            var text = value.Type == JTokenType.String ? value.Value<String>() : value.ToString(Newtonsoft.Json.Formatting.None);
+            return ExactDecimal.TryParse(text, out var raw) ? Normalize(raw, unit, scale, encoded) : Failure("ENERGY_INVALID_VALUE");
+        }
 
-            }
+        /// <summary>Evaluate the exclusion rule directly in joules before display rounding.</summary>
+        public static EnergyDecision AssessImportLimit(ExactDecimal delta, String? op, ExactDecimal? threshold)
+        {
+            if (delta < 0)
+                return new("implausible", "ENERGY_NEGATIVE_IMPORT", null);
+            if (threshold is not { } limit || op is not (">" or ">=" or "<" or "<=" or "=" or "=="))
+                return new("not-evaluated", "ENERGY_RULE_UNAVAILABLE", threshold);
+            var matched = op switch {
+                ">" => delta > limit, ">=" => delta >= limit, "<" => delta < limit, "<=" => delta <= limit,
+                _ => delta == limit
+            };
+            return matched ? new("implausible", "ENERGY_RULE_MATCHED", limit)
+                           : new("plausible", "ENERGY_RULE_NOT_MATCHED", limit);
+        }
 
-            // decimal.js' exponent is the position of the leading digit.
-            var leadingExponent = Value.IsZero ? 0 : Value.Exponent + Value.SignificantDigits - 1;
-
-            if (Math.Abs(leadingExponent) > MaxDecimalExponent || Value.SignificantDigits > MaxMantissaDigits)
-                return null;
-
-            return Value.ScaleByPowerOfTen((Int32) Scale) * factor;
-
+        /// <summary>Recognize active import and export registers, preferring OBIS to legacy names.</summary>
+        public static String? StationEnergyDirection(JObject measurement)
+        {
+            var obis = EVJSON.Str(measurement["obis"]) ?? "";
+            var code = System.Text.RegularExpressions.Regex.Match(obis,
+                @"\A(?:(?:1-(?:[0-9]+|b):|0:)?([12])\.8\.0(?:\*[0-9]+)?|01[0-9A-Fa-f]{2}0([12])0800[0-9A-Fa-f]{2})\z");
+            if (code.Success)
+                return code.Groups[1].Value + code.Groups[2].Value == "1" ? "charge" : "discharge";
+            if (obis is "1-0:1.17.0*255" or "1-0:152.8.0*255" or "01-00:98.08.00.FF")
+                return "charge";
+            return EVJSON.Str(measurement["name"]) switch {
+                "ENERGY_TOTAL" or "ENERGY_CHARGED" => "charge",
+                "ENERGY_DISCHARGED" or "BPT_ENERGY_DISCHARGED" => "discharge",
+                _ => ImportedEnergyPhenomenon(measurement) is null ? null : "charge"
+            };
         }
 
         #endregion
@@ -243,41 +279,39 @@ namespace cloud.charging.open.chargy.EV
                                                          JObject  Sample)
         {
 
-            var phenomenon  = ImportedEnergyPhenomenon(Measurement);
-            var unit        = EVJSON.IsNullish(phenomenon?["unit"])        ? Measurement["unit"]        : phenomenon!["unit"];
-            var encoded     = EVJSON.IsNullish(phenomenon?["unitEncoded"]) ? Measurement["unitEncoded"] : phenomenon!["unitEncoded"];
-            var context     = EVJSON.Str(Session["@context"]);
-            var legacy      = context is EDL40SessionContext or PCDFSessionContext;
-            var already     = Measurement["alreadyScaled"];
+            return StationReadingEnergy(Session, Measurement, Sample).Joules;
+        }
 
-            JToken? scale;
+        /// <summary>Resolve format-specific descriptors, including EMH and BSM per-reading scales.</summary>
+        public static EnergyResult StationReadingEnergy(JObject session, JObject measurement, JObject sample)
+        {
+            var context = EVJSON.Str(session["@context"]);
+            var emh = context == "https://open.charging.cloud/contexts/SessionSignatureFormats/EMHCrypt01+json";
+            var already = measurement["alreadyScaled"];
+            if (already is not null && (already.Type != JTokenType.Boolean || (emh && already.Value<Boolean>())))
+                return Failure("ENERGY_INVALID_SCALE");
 
-            if (EVJSON.IsNullish(already) ? legacy : EVJSON.IsTruthy(already))
+            var descriptor = emh ? sample["emhUnit"] as JObject ?? measurement : measurement;
+            var phenomenon = emh ? null : ImportedEnergyPhenomenon(measurement);
+            var unit = EVJSON.IsNullish(phenomenon?["unit"]) ? descriptor["unit"] : phenomenon!["unit"];
+            var encoded = EVJSON.IsNullish(phenomenon?["unitEncoded"]) ? descriptor["unitEncoded"] : phenomenon!["unitEncoded"];
+            if ((unit is not null && unit.Type != JTokenType.String) || (encoded is not null && !EVJSON.IsNumber(encoded)))
+                return Failure("ENERGY_UNIT_UNKNOWN");
+            var (symbol, issue) = Resolve(EVJSON.Str(unit), encoded?.Value<Double>());
+            if (issue is not null)
+                return Failure(issue);
+            if (emh && encoded is not null && symbol is not ("Wh" or "J"))
+                return Failure("ENERGY_UNIT_CONFLICT");
+
+            JToken? scale = descriptor["scale"];
+            if (already?.Value<Boolean>() ?? (context is EDL40SessionContext or PCDFSessionContext))
                 scale = 0;
-
             else if (phenomenon is not null)
-                scale = !EVJSON.IsNullish(Sample["RCR_SF"])
-                            ? Sample["RCR_SF"]
-                            : !EVJSON.IsNullish(phenomenon["scale"])
-                                  ? phenomenon["scale"]
-                                  : 0;
-
-            else
-                scale = Measurement["scale"];
-
-            if (!EVJSON.IsNumber(scale) || (unit is not null && unit.Type != JTokenType.String))
-                return null;
-
-            var safeScale = EVJSON.SafeInteger(scale);
-
-            if (!safeScale.HasValue)
-                return null;
-
-            return StationEnergyJoules(Sample["value"],
-                                       EVJSON.Str(unit),
-                                       safeScale.Value,
-                                       EVJSON.IsNumber(encoded) ? encoded!.Value<Double>() : null);
-
+                scale = !EVJSON.IsNullish(sample["RCR_SF"]) ? sample["RCR_SF"] :
+                        !EVJSON.IsNullish(phenomenon["scale"]) ? phenomenon["scale"] : 0;
+            return EVJSON.SafeInteger(scale) is Int64 exponent
+                ? NormalizeEnergy(sample["value"], symbol, exponent)
+                : Failure("ENERGY_INVALID_SCALE");
         }
 
         #endregion
@@ -293,18 +327,27 @@ namespace cloud.charging.open.chargy.EV
         public static ExactDecimal? StationDeltaJoules(JObject Session, JObject Measurement)
         {
 
-            var values = EVJSON.Arr(Measurement["values"]);
+            return StationDeltaEnergy(Session, Measurement).Joules;
+        }
 
-            if (values is null || values.Count < 2 || values[0] is not JObject first || values[^1] is not JObject last)
-                return null;
-
-            var start = StationReadingJoules(Session, Measurement, first);
-            var end   = StationReadingJoules(Session, Measurement, last);
-
-            return start.HasValue && end.HasValue
-                       ? SubtractQuantities(end.Value, start.Value)
-                       : null;
-
+        /// <summary>Validate all readings, including intermediate descriptors, before subtraction.</summary>
+        public static EnergyResult StationDeltaEnergy(JObject session, JObject measurement)
+        {
+            if (measurement["values"] is not JArray { Count: >= 2 } values)
+                return Failure("ENERGY_INSUFFICIENT_READINGS");
+            ExactDecimal start = 0, end = 0;
+            for (var i = 0; i < values.Count; i++)
+            {
+                if (values[i] is not JObject sample)
+                    return Failure("ENERGY_INVALID_VALUE");
+                var reading = StationReadingEnergy(session, measurement, sample);
+                if (reading.Joules is not { } joules)
+                    return reading;
+                if (i == 0)
+                    start = joules;
+                end = joules;
+            }
+            return Bounded(end - start);
         }
 
         #endregion

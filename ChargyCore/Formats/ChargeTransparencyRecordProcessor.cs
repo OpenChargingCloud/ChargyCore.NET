@@ -141,6 +141,9 @@ namespace cloud.charging.open.chargy.Formats
 
                 var verificationResult = Verify(chargingSession, LookupMeter);
 
+                var signatureStatus = verificationResult.Status;
+                var energy = AssessEnergy(chargingSession);
+
                 #region A valid signature still has to be a plausible reading
 
                 // The cryptography can only say that the meter really reported
@@ -148,7 +151,7 @@ namespace cloud.charging.open.chargy.Formats
                 // 2.1 MWh is a different question, and one an EV driver is
                 // entitled to have raised on their behalf.
                 if (verificationResult.Status == SessionVerificationResult.ValidSignature &&
-                    IsImplausible(chargingSession))
+                    energy.Any(item => item.Decision.Result == "implausible"))
                 {
 
                     var warning = new Warning(
@@ -181,6 +184,8 @@ namespace cloud.charging.open.chargy.Formats
                                                              )
                                                            : null;
 
+                chargingSession.Dimensions = SessionDimensions.Evaluate(chargingSession, signatureStatus, energyMeters.ConflictingMeterIds, energy);
+
                 #endregion
 
             }
@@ -197,133 +202,28 @@ namespace cloud.charging.open.chargy.Formats
         #endregion
 
 
-        #region (private) IsImplausible      (ChargingSession)
-
-        /// <summary>
-        /// Whether the energy a charging session claims to have delivered is
-        /// implausible.
-        ///
-        /// Only the total energy is judged, and only as the difference between
-        /// the first and the last reading: that difference is what the EV driver
-        /// is billed for, and it is the only number a plausibility rule can be
-        /// stated about without knowing the meter's history. A negative
-        /// difference is always implausible: a meter that ran backwards during a
-        /// charging session did not deliver energy.
-        ///
-        /// The energy is either an "ENERGY_TOTAL" measurement, or — for the
-        /// meters that sign several quantities at once, like BSM — the phenomenon
-        /// that is the measurement's own value. Both are scaled by their power of
-        /// ten before they are compared: a reading of 2100 at scale 3 is 2.1 MWh,
-        /// not 2.1 kWh, and the rule is stated about energy, not about digits.
-        /// </summary>
-        /// <param name="ChargingSession">A charging session.</param>
-        private Boolean IsImplausible(ChargingSession ChargingSession)
+        private IReadOnlyList<RegisterAssessment> AssessEnergy(ChargingSession session)
         {
-
-            foreach (var measurement in ChargingSession.Measurements)
+            var rule = ValidationRules.TotalEnergy;
+            var threshold = rule is null ? null : EnergyQuantities.StationEnergyJoules(
+                ExactDecimal.From(rule.Threshold), rule.Unit, 0);
+            var context = new JObject { ["@context"] = session.JSONLDContext.FirstOrDefault() };
+            var results = new List<RegisterAssessment>();
+            for (var index = 0; index < session.Measurements.Count; index++)
             {
-
-                if (measurement.Values.Count < 2)
+                var measurement = (session.SourceJSON?["measurements"] as JArray)?.ElementAtOrDefault(index) as JObject
+                                  ?? session.Measurements[index].ToJSON();
+                if (EnergyQuantities.StationEnergyDirection(measurement) is not { } direction)
                     continue;
 
-                var firstValue = measurement.Values[0];
-                var lastValue  = measurement.Values[^1];
-
-                Decimal? energyKWh = null;
-
-                if (measurement.Name == "ENERGY_TOTAL")
-                {
-
-                    // The flag is what says the values are scaled already; the two
-                    // contexts stay as a fallback for records built elsewhere.
-                    var normalized = measurement.AlreadyScaled == true ||
-                                     ChargingSession.JSONLDContext.Contains(EDL40Format.SessionContext) ||
-                                     ChargingSession.JSONLDContext.Contains(PCDFFormat.SessionContext);
-
-                    energyKWh = EnergyInKWh(
-                                    lastValue.Value - firstValue.Value,
-                                    measurement.Unit,
-                                    normalized ? 0 : measurement.Scale,
-                                    measurement.UnitEncoded
-                                );
-
-                }
-
-                else if (measurement.Phenomena.FirstOrDefault(phenomenon => phenomenon.Value == "value" ||
-                                                                             phenomenon.Name  == "Real Energy Imported") is Phenomenon energy)
-                {
-
-                    var defaultScale = energy.Scale ?? 0;
-
-                    // A BSM snapshot carries the scale of its own reading.
-                    var firstKWh = EnergyInKWh(firstValue.Value,
-                                               energy.Unit,
-                                               firstValue is BSMMeasurementValue firstSnapshot ? firstSnapshot.RCRScale : defaultScale,
-                                               energy.UnitEncoded);
-
-                    var lastKWh  = EnergyInKWh(lastValue.Value,
-                                               energy.Unit,
-                                               lastValue  is BSMMeasurementValue lastSnapshot  ? lastSnapshot.RCRScale  : defaultScale,
-                                               energy.UnitEncoded);
-
-                    if (firstKWh.HasValue && lastKWh.HasValue)
-                        energyKWh = lastKWh.Value - firstKWh.Value;
-
-                }
-
-                if (energyKWh.HasValue &&
-                   (energyKWh.Value < 0 || ValidationRules.TotalEnergy?.IsViolatedBy(energyKWh.Value) == true))
-                {
-                    return true;
-                }
-
+                var delta = EnergyQuantities.StationDeltaEnergy(context, measurement);
+                var decision = direction == "charge" && delta.Joules is { } joules
+                    ? EnergyQuantities.AssessImportLimit(joules, rule?.Operator.AsText(), threshold)
+                    : new EnergyDecision("not-evaluated", delta.Issue ?? "ENERGY_EXPORT", null);
+                results.Add(new(index, direction, delta, decision));
             }
-
-            return false;
-
+            return results;
         }
-
-        #endregion
-
-        #region (private, static) EnergyInKWh(Value, Unit, Scale, UnitEncoded)
-
-        /// <summary>
-        /// An amount of energy in kWh, or null when its unit is unknown or the
-        /// amount cannot be represented.
-        ///
-        /// A rule stated in kWh must never be compared against a number whose
-        /// unit is unknown: that is how a perfectly ordinary charging session
-        /// gets flagged as impossible, or an impossible one waved through. Where
-        /// the unit's name says nothing, the DLMS/COSEM code 30 (watt hours)
-        /// still does.
-        /// </summary>
-        /// <param name="Value">The amount, before scaling.</param>
-        /// <param name="Unit">Its unit: "Wh", "kWh", "MWh" or "mWh".</param>
-        /// <param name="Scale">The power of ten the amount is scaled by.</param>
-        /// <param name="UnitEncoded">The DLMS/COSEM unit code, when known.</param>
-        private static Decimal? EnergyInKWh(Decimal  Value,
-                                            String?  Unit,
-                                            Int32    Scale,
-                                            UInt16?  UnitEncoded)
-        {
-
-            var exponent = EnergyValidationRule.ExponentToKWh(Unit);
-
-            if (exponent is null)
-            {
-
-                if (UnitEncoded != 30)
-                    return null;
-
-                exponent = -3;
-
-            }
-
-            return EnergyValidationRule.ScaleByPowerOfTen(Value, exponent.Value + Scale);
-
-        }
-
-        #endregion
 
         #region (private) Verify             (ChargingSession, LookupMeter)
 

@@ -81,6 +81,9 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         /// </summary>
         public OCMFSignatureAlgorithm?  SignatureAlgorithm    { get; internal set; }
 
+        /// <summary>Component results for an OCMF composite signature.</summary>
+        public CompositeResult? Composite { get; internal set; }
+
         /// <summary>
         /// How the hash is described in a verification trace.
         /// </summary>

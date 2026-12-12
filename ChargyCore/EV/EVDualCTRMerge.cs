@@ -32,6 +32,20 @@ namespace cloud.charging.open.chargy.EV
     /// </summary>
     public static class EVDualCTRMerge
     {
+        // An annotation never enters the signed JSON. A copied signature can
+        // have a different source from its enclosing receipt.
+        private sealed record Source(JObject Document);
+
+        internal static JObject SourceOf(JToken item, JObject fallback)
+            => item.AncestorsAndSelf().Select(node => node.Annotation<Source>()).FirstOrDefault(source => source is not null)?.Document ?? fallback;
+
+        private static JToken CopyFrom(JToken item)
+        {
+            var copy = item.DeepClone();
+            copy.AddAnnotation(new Source((JObject) item.Root));
+            return copy;
+        }
+
 
         #region ReconcileDualCTRs(StationCTR, VehicleCTR, PublicKeys = null)
 
@@ -64,6 +78,12 @@ namespace cloud.charging.open.chargy.EV
             var station             = Inspect(StationCTR);
             var vehicle             = Inspect(VehicleCTR);
             var merged              = (JObject) StationCTR.DeepClone();
+            merged.Remove("signatures");
+            if (!JToken.DeepEquals(StationCTR["keyIdGeneration"], VehicleCTR["keyIdGeneration"]))
+                merged.Remove("keyIdGeneration");
+            foreach (var session in EVJSON.Objects(merged["chargingSessions"]))
+                session.AddAnnotation(new Source(StationCTR));
+
             var topFindings         = new List<EVFinding>();
             var sessionComparisons  = new List<DualCTRSessionComparison>();
 
@@ -108,15 +128,23 @@ namespace cloud.charging.open.chargy.EV
 
             var overallStatus       = EVVerificationStatus.Valid;
 
+            var documentStatus = EVVerificationStatus.Valid;
             foreach (var source in new[] { station, vehicle })
             {
 
-                overallStatus = overallStatus.Worst(source.Document.Status switch {
+                documentStatus = documentStatus.Worst(source.Document.Status switch {
                                     DocumentSignaturesStatus.Unsigned  => EVVerificationStatus.Unsigned,
                                     DocumentSignaturesStatus.AllValid  => PublicKeys is null ? EVVerificationStatus.Warning : EVVerificationStatus.Valid,
                                     _                                  => EVVerificationStatus.Invalid
                                 });
 
+                if (source.Document.Signatures.Any(sig => sig.ExcludedProperties?.Contains("chargingSessions") == true))
+                {
+                    documentStatus = documentStatus.Worst(EVVerificationStatus.Warning);
+                    topFindings.Add(EVFinding.Warning("DUAL_CTR_SESSIONS_EXCLUDED",
+                        ReferenceEquals(source, station) ? "Station signature excludes chargingSessions." : "Vehicle signature excludes chargingSessions."));
+                }
+                overallStatus = overallStatus.Worst(documentStatus);
                 foreach (var item in source.Sessions)
                     overallStatus = overallStatus.Worst(item.Verification?.Status ?? EVVerificationStatus.Unsigned);
 
@@ -141,18 +169,27 @@ namespace cloud.charging.open.chargy.EV
                                                   (matchedStationSession is not null &&
                                                    candidates.Count(list => list.Any(candidate => ReferenceEquals(candidate, matchedStationSession))) > 1);
 
-                if (matchedStationSession is null || ambiguous)
+                var inconsistent = matchedStationSession is not null && !ambiguous &&
+                    new[] { "EVSEId", "chargingStationId", "electricVehicleId" }.Any(field =>
+                        vehicleSession[field] is not null && matchedStationSession[field] is not null &&
+                        !EVJSON.StrictEquals(vehicleSession[field], matchedStationSession[field]));
+
+                if (matchedStationSession is null || ambiguous || inconsistent)
                 {
 
-                    overallStatus = overallStatus.Worst(EVVerificationStatus.Warning);
+                    var unmatched = documentStatus.Worst(ElementAtOrNull(vehicle.Sessions, index)?.Verification?.Status ?? EVVerificationStatus.Unsigned)
+                                                  .Worst(inconsistent ? EVVerificationStatus.Invalid : EVVerificationStatus.Warning);
+                    overallStatus = overallStatus.Worst(unmatched);
 
-                    sessionFindings.Add(EVFinding.Warning(ambiguous ? "DUAL_CTR_SESSION_AMBIGUOUS" : "DUAL_CTR_SESSION_MISSING_IN_STATION_CTR",
+                    sessionFindings.Add(inconsistent
+                        ? EVFinding.Error("DUAL_CTR_SESSION_IDENTITY_CONFLICT", "Station, EVSE or vehicle identities disagree.")
+                        : EVFinding.Warning(ambiguous ? "DUAL_CTR_SESSION_AMBIGUOUS" : "DUAL_CTR_SESSION_MISSING_IN_STATION_CTR",
                                                           $"Vehicle session '{EVJSON.JSString(vehicleSession["@id"])}' has no unique station counterpart."));
 
                     sessionComparisons.Add(new DualCTRSessionComparison(
                                                vehicleSession["@id"],
                                                false,
-                                               EVVerificationStatus.Warning,
+                                               unmatched,
                                                omittedConfirmationIds,
                                                omittedRejectionIds,
                                                conflictingStationReadings,
@@ -171,6 +208,7 @@ namespace cloud.charging.open.chargy.EV
                                                  ElementAtOrNull(vehicle.Sessions, index)?.       Verification?.Status ?? EVVerificationStatus.Unsigned,
                                                  ElementAtOrNull(station.Sessions, stationIndex)?.Verification?.Status ?? EVVerificationStatus.Unsigned
                                              );
+                status = status.Worst(documentStatus);
                 var stationOriginal        = (StationCTR["chargingSessions"] as JArray)?.ElementAtOrDefault(stationIndex) as JObject;
                 var vehicleResults         = ElementAtOrNull(vehicle.Sessions, index)?.Verification?.EVConfirmationResults;
 
@@ -282,7 +320,7 @@ namespace cloud.charging.open.chargy.EV
                         }
 
                         else if (st is null)
-                            stationConfirmations.Add(v.DeepClone());
+                            stationConfirmations.Add(CopyFrom(v));
 
                         else if (v["stationCountersignatures"] is JArray { Count: > 0 } countersignatures)
                         {
@@ -295,7 +333,7 @@ namespace cloud.charging.open.chargy.EV
                                 {
                                     var hash = DocumentSignatures.ComputeCanonicalObjectHash(signature as JObject ?? [], []);
                                     if (!stationCountersignatures.Any(other => DocumentSignatures.ComputeCanonicalObjectHash(other as JObject ?? [], []) == hash))
-                                        stationCountersignatures.Add(signature.DeepClone());
+                                        stationCountersignatures.Add(CopyFrom(signature));
                                 }
 
                         }
@@ -443,7 +481,7 @@ namespace cloud.charging.open.chargy.EV
 
             foreach (var entry in entries)
                 if (!targetEntries.Any(existing => Exists(existing as JObject ?? [], entry as JObject ?? [])))
-                    targetEntries.Add(entry.DeepClone());
+                    targetEntries.Add(CopyFrom(entry));
 
         }
 
