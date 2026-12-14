@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <Features>$(Features);runtime-async=on</Features>
     <RootNamespace>cloud.charging.open.chargy.qrcodes</RootNamespace>
     <AssemblyName>cloud.charging.open.chargy.qrcodes</AssemblyName>
     <IsPackable>true</IsPackable>

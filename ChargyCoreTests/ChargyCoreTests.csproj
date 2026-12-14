@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <Features>$(Features);runtime-async=on</Features>
     <RootNamespace>cloud.charging.open.chargy.tests</RootNamespace>
     <AssemblyName>cloud.charging.open.chargy.tests</AssemblyName>
     <!-- Test names say what they mean; an XML comment on every one of them would
