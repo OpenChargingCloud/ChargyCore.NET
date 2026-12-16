@@ -156,6 +156,7 @@ public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeO
         if (binding is null) return [];
         if (original.Sessions.Count != 1) { check["reason"] = "ambiguous-session"; return []; }
         check["status"] = "verified";
+        ReplayFacts.CarryCheckpointReader(result, check);
         check["reason"] = null;
         check["commitIds"] = new JArray(binding.Evidence.CommitId);
         check["publications"] = new JArray(new JObject {

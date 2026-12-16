@@ -262,6 +262,9 @@ namespace cloud.charging.open.chargy.Formats.ChargePoint
                     ChargingSession.PublicKey  = publicKey;
                     ChargingSession.HashValue  = hash;
 
+                    Audit.ReplayFacts.RememberSignature(ChargingSession, "ChargePoint", Audit.ReplayFacts.ECDSAProfile(publicKey.Algorithm?.Name ?? ""),
+                                                        publicKey.Value, PlainText);
+
                     // Stop at the first key that works. When no key named this EVSE
                     // and all of them were tried as a fallback, carrying on would
                     // let a later, unrelated key overwrite a result that already

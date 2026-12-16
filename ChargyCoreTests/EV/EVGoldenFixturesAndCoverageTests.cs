@@ -92,7 +92,9 @@ namespace cloud.charging.open.chargy.tests.EV
             Assert.That(ev, Is.Not.Null);
 
             Assert.Multiple(() => {
-                Assert.That(ev!.Status,                                                 Is.EqualTo(EVVerificationStatus.Unsigned));
+                // The reconciliation gives the signed difference but neither residual nor verdict:
+                // the station uncertainty and the cable loss estimate are unsigned (-> "warning").
+                Assert.That(ev!.Status,                                                 Is.EqualTo(EVVerificationStatus.Warning));
                 Assert.That(ev.VehicleResolved,                                         Is.True);
                 Assert.That(ev.ClockComparisonResults,                                  Has.Count.EqualTo(1));
                 Assert.That(ev.ClockComparisonResults[0].Status,                        Is.EqualTo(EVVerificationStatus.Valid));
@@ -107,9 +109,12 @@ namespace cloud.charging.open.chargy.tests.EV
                 Assert.That(ev.ScheduledReadingResults![0].Status,                      Is.EqualTo(EVVerificationStatus.Valid));
                 Assert.That(ev.ScheduledReadingResults[0].StationFulfilled,             Is.True);
                 Assert.That(ev.ScheduledReadingResults[0].EVFulfilled,                  Is.True);
-                Assert.That(ev.ReconciliationResult?.Status,                            Is.EqualTo(EVVerificationStatus.Unsigned));
-                Assert.That(ev.ReconciliationResult?.Charge?.Verdict,                   Is.EqualTo("withinTolerance"));
-                Assert.That(ev.ReconciliationResult?.Charge?.Residual,                  Is.EqualTo("0 kWh"));
+                Assert.That(ev.ReconciliationResult?.Status,                            Is.EqualTo(EVVerificationStatus.Warning));
+                Assert.That(ev.ReconciliationResult?.Charge?.Verdict,                   Is.EqualTo("unknown"));
+                Assert.That(ev.ReconciliationResult?.Charge?.Difference,                Is.EqualTo("0.1 kWh"));
+                Assert.That(ev.ReconciliationResult?.Charge?.Residual,                  Is.Null);
+                Assert.That(ev.ReconciliationResult?.Charge?.Findings.Select(finding => finding.Code),
+                            Is.SupersetOf(new[] { "RECONCILIATION_STATION_UNCERTAINTY_UNSIGNED", "RECONCILIATION_UNRESOLVED" }));
             });
 
         }
@@ -380,8 +385,11 @@ namespace cloud.charging.open.chargy.tests.EV
                     Assert.That(confirmation.ChainValid,                      Is.True);
                 }
 
-                Assert.That(ev.ReconciliationResult?.Charge?.Verdict,         Is.EqualTo("withinTolerance"));
-                Assert.That(ev.ReconciliationResult?.Charge?.Residual,        Is.EqualTo("0 kWh"));
+                // Reconciliation reports the variable heating auxiliary energy. The cable and OBC
+                // loss estimates are unsigned, so neither residual nor verdict exists.
+                Assert.That(ev.ReconciliationResult?.Charge?.Verdict,         Is.EqualTo("unknown"));
+                Assert.That(ev.ReconciliationResult?.Charge?.Difference,      Is.EqualTo("2.114 kWh"));
+                Assert.That(ev.ReconciliationResult?.Charge?.Residual,        Is.Null);
                 Assert.That(ev.ReconciliationResult?.Charge?.EVAuxiliaryEnergy, Is.Not.Null);
 
             });
@@ -421,8 +429,45 @@ namespace cloud.charging.open.chargy.tests.EV
                 }
 
                 Assert.That(confirmations[12].ErrorCode?.Value<String>(),                 Is.EqualTo("METERING_DEVIATION_EXCEEDED"));
-                Assert.That(ev.ReconciliationResult?.Charge?.Verdict,                     Is.EqualTo("deviation"));
 
+                // The signed difference contains the station overbilling. Without signed loss
+                // estimates and station uncertainty, residual and verdict stay open.
+                Assert.That(ev.ReconciliationResult?.Charge?.Verdict,                     Is.EqualTo("unknown"));
+                Assert.That(ev.ReconciliationResult?.Charge?.Difference,                  Is.EqualTo("7.314 kWh"));
+                Assert.That(ev.ReconciliationResult?.Charge?.Residual,                    Is.Null);
+
+            });
+
+            // Neither an inflated station uncertainty nor a declared loss that absorbs the
+            // overbilling may turn it into "withinTolerance" (ChargyCore.TS af483c7, 8420106).
+            var session = EVSessionView.FromChargingSession(record.ChargingSessions[0]);
+            foreach (var measurement in EVJSON.Objects(session["measurements"]))
+                foreach (var value in EVJSON.Objects(measurement["values"]))
+                    value["measurementUncertainty"] = "10000 kWh";
+            if (session["evReconciliation"]?["directions"]?["charge"] is JObject declared)
+                declared["estimatedCableLoss"] = "(5.200 ±0.001) kWh, k=2";
+
+            var inflated = EVMeasurementVerification.VerifySessionEVData(
+                               session,
+                               record.SourceJSON!,
+                               DocumentSignatures.CollectDocumentPublicKeys(record.SourceJSON!)
+                           )?.ReconciliationResult?.Charge;
+
+            Assert.That(inflated, Is.Not.Null);
+
+            Assert.Multiple(() => {
+                Assert.That(inflated!.Verdict,           Is.EqualTo("unknown"));
+                Assert.That(inflated.UncertaintyBound,   Is.Null);
+                Assert.That(inflated.Difference,         Is.EqualTo("7.314 kWh"));
+                Assert.That(inflated.Residual,           Is.Null);
+                var budget = inflated.Metrology(new BalancePolicy("1 kWh", "2", "independent", AlignmentUncertainty: "1 Wh"))["budget"]!;
+                Assert.That(budget["terms"]!.Count(),    Is.Zero);
+                Assert.That((String?) budget["reason"],  Is.EqualTo("BALANCE_UNAVAILABLE"));
+                Assert.That(inflated.Findings.Any(finding => finding.Code     == "RECONCILIATION_UNRESOLVED" &&
+                                                             finding.Severity == EVFindingSeverity.Warning   &&
+                                                             finding.Details  == "Unsigned interval estimate: estimatedCableLoss"),  Is.True);
+                Assert.That(inflated.Findings.Any(finding => finding.Code     == "RECONCILIATION_STATION_UNCERTAINTY_UNSIGNED" &&
+                                                             finding.Severity == EVFindingSeverity.Informational),                  Is.True);
             });
 
         }

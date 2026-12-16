@@ -1349,8 +1349,10 @@ namespace cloud.charging.open.chargy.tests.EV
                           }
                           """);
 
-            // Charge:    10.0 - 9.0 - 0.5 (aux) - 0.2 (cable) - 0.3 (obc) = 0.0 kWh -> withinTolerance
-            // Discharge: (5.0 - 4.5) - 0.05 (cable) = 0.45 kWh > bound (0.25 kWh) -> deviation, contradicting declared withinTolerance!
+            // Charge:    10.0 - 9.0 - 0.5 (aux) - 0.2 (cable) - 0.3 (obc) = 0.0 kWh
+            // Discharge: (5.0 - 4.5) - 0.05 (cable) = 0.45 kWh, declared withinTolerance
+            // Since ChargyCore.TS 0.23.0 neither the station uncertainty nor the declared
+            // losses are used: none of them is covered by a signature.
 
             var evResults = EVJSON.Objects(session["evMeasurements"]).
                                    Select(series => EVMeasurementVerification.VerifyEVMeasurementSeries(series, new JObject())).
@@ -1361,14 +1363,31 @@ namespace cloud.charging.open.chargy.tests.EV
             Assert.That(rec,  Is.Not.Null);
 
             Assert.Multiple(() => {
-                Assert.That(rec!.Charge?.Verdict,                                                                                               Is.EqualTo("withinTolerance"));
-                Assert.That(rec.Charge?.Residual,                                                                                               Is.EqualTo("0 kWh"));
+                // The station uncertainty is unsigned, so no endpoint bound and no verdict exist.
+                Assert.That(rec!.Charge?.Verdict,                                                                                               Is.EqualTo("unknown"));
+                Assert.That(rec.Charge?.UncertaintyBound,                                                                                       Is.Null);
+                Assert.That(rec.Charge?.Findings.Any(finding => finding.Code == "RECONCILIATION_STATION_UNCERTAINTY_UNSIGNED"),               Is.True);
+                // The declared cable and OBC losses are unsigned, so the BMS balance keeps them open.
+                Assert.That(rec.Charge?.Difference,                                                                                             Is.EqualTo("1 kWh"));
+                Assert.That(rec.Charge?.Residual,                                                                                               Is.Null);
                 Assert.That(rec.Charge?.EVAuxiliaryEnergy,                                                                                      Is.EqualTo("0.5 kWh"));
+                Assert.That(rec.Charge?.Findings.Select(finding => finding.Details),                                                           Is.SupersetOf(new[] {
+                                "Unsigned interval estimate: estimatedCableLoss", "Unsigned interval estimate: estimatedObcLoss" }));
+                Assert.That(rec.Discharge?.Findings.Select(finding => finding.Details),                                                        Does.Contain("Unsigned interval estimate: estimatedCableLoss"));
 
-                Assert.That(rec.Discharge?.Verdict,                                                                                             Is.EqualTo("deviation"));
+                var policy = new BalancePolicy("250 Wh", "1", "independent", AlignmentUncertainty: "1 Wh");
+                foreach (var direction in new[] { rec.Charge, rec.Discharge })
+                {
+                    var budget = direction!.Metrology(policy)["budget"]!;
+                    Assert.That(budget["terms"]!.Count(),                                                                                       Is.Zero);
+                    Assert.That(budget["residual"]!.Type,                                                                                       Is.EqualTo(JTokenType.Null));
+                    Assert.That((String?) budget["reason"],                                                                                     Is.EqualTo("BALANCE_UNAVAILABLE"));
+                }
+
+                Assert.That(rec.Discharge?.Verdict,                                                                                             Is.EqualTo("unknown"));
                 Assert.That(rec.Discharge?.DeclaredVerdict?.ToString(),                                                                         Is.EqualTo("withinTolerance"));
-                Assert.That(rec.Discharge?.Status,                                                                                              Is.EqualTo(EVVerificationStatus.Invalid));
-                Assert.That(rec.Discharge?.Findings.Any(finding => finding.Code == "RECONCILIATION_VERDICT_MISMATCH" && finding.Severity == EVFindingSeverity.Error),  Is.True);
+                Assert.That(rec.Discharge?.Status,                                                                                              Is.EqualTo(EVVerificationStatus.Warning));
+                Assert.That(rec.Discharge?.Findings.Any(finding => finding.Code == "RECONCILIATION_VERDICT_MISMATCH" && finding.Severity == EVFindingSeverity.Warning),  Is.True);
             });
 
             // Without evReconciliation disambiguation, two charge meters on both sides must be reported as unresolved
@@ -1379,6 +1398,109 @@ namespace cloud.charging.open.chargy.tests.EV
 
             Assert.That(ambigRec?.Charge?.Verdict,                                                         Is.EqualTo("unknown"));
             Assert.That(ambigRec?.Charge?.Findings.Any(finding => finding.Code == "RECONCILIATION_UNRESOLVED"),  Is.True);
+
+        }
+
+        #endregion
+
+        #region KeepsUnsignedLossEstimatesOutOfTheResidualAndTheEnergyBudget()
+
+        /// <summary>
+        /// A declared loss that would exactly hide 1 kWh of overbilling enters neither
+        /// the residual nor the energy budget (ChargyCore.TS 8420106).
+        /// </summary>
+        [Test]
+        public void KeepsUnsignedLossEstimatesOutOfTheResidualAndTheEnergyBudget()
+        {
+
+            static JObject Session(String MeasuringPoint)
+
+                => ParseJSON($$"""
+                   {
+                       "@id": "urn:session:losses",
+                       "clockComparisons": [{
+                           "@id": "urn:clk:losses", "name": "CLOCK_OFFSET_ENERGY_METER", "protocol": "ISO15118-20",
+                           "method": "four-timestamp-exchange", "evClock": { "clockId": "clk-ev", "referenceSource": "GNSS", "synchronized": true },
+                           "peerRole": "energyMeter", "peerClockId": "clk-meter",
+                           "values": [
+                               { "timestamp": "2026-12-01T10:00:00.000Z", "offset": "(100 ±15) ms", "phase": "sessionStart" },
+                               { "timestamp": "2026-12-01T10:30:00.000Z", "offset": "(100 ±15) ms", "phase": "sessionEnd" }
+                           ]
+                       }],
+                       "measurements": [{
+                           "energyMeterId": "ST", "clockId": "clk-meter", "name": "ENERGY_TOTAL", "obis": "1-b:1.8.0", "unit": "kWh", "scale": 0,
+                           "values": [
+                               { "timestamp": "2026-12-01T10:00:00.105Z", "value": 100.000, "measurementUncertainty": "0.050 kWh" },
+                               { "timestamp": "2026-12-01T10:30:00.095Z", "value": 110.000, "measurementUncertainty": "0.050 kWh" }
+                           ]
+                       }],
+                       "evMeasurements": [{
+                           "energyMeterId": "EV", "clockId": "clk-ev", "measuringPoint": "{{MeasuringPoint}}", "direction": "charge", "independentOfEVSE": true,
+                           "name": "EV_ENERGY_CHARGED", "obis": "1-0:1.8.0*255", "valueType": "counter",
+                           "values": [
+                               { "timestamp": "2026-12-01T10:00:00.000Z", "value": "(10.000 ±0.050) kWh, k=2" },
+                               { "timestamp": "2026-12-01T10:30:00.000Z", "value": "(19.000 ±0.050) kWh, k=2" }
+                           ]
+                       }],
+                       "evReconciliation": {
+                           "stationEnergyMeterId": "ST", "evPrimaryEnergyMeterId": "EV", "clockComparisonSeriesIds": [ "urn:clk:losses" ],
+                           "directions": { "charge": { "stationEnergy": "10.000 kWh", "evEnergy": "9.000 kWh",
+                               "estimatedCableLoss": "(1.000 ±0.050) kWh, k=2", "verdict": "withinTolerance" } }
+                       }
+                   }
+                   """);
+
+            static EVDirectionReconciliationVerification? Check(String MeasuringPoint)
+            {
+                var session = Session(MeasuringPoint);
+                return EVReconciliation.VerifyEVReconciliation(session,
+                           EVJSON.Objects(session["evMeasurements"]).
+                                  Select(series => EVMeasurementVerification.VerifyEVMeasurementSeries(series, new JObject())).
+                                  ToArray())?.Charge;
+            }
+
+            var energyBalance = new BalancePolicy("250 Wh", "2", "independent", AlignmentUncertainty: "1 Wh");
+
+            // A reference meter needs no loss term: the residual is the plain difference.
+            var reference = Check("referenceMeter");
+            Assert.That(reference, Is.Not.Null);
+
+            var budget = reference!.Metrology(energyBalance)["budget"]!;
+
+            Assert.Multiple(() => {
+                Assert.That(reference.Residual,                                     Is.EqualTo("1 kWh"));
+                Assert.That(reference.Verdict,                                      Is.EqualTo("unknown"));
+                Assert.That((String?) budget["residual"],                           Is.EqualTo("3600000 J"));
+                Assert.That((String?) budget["decision"],                           Is.EqualTo("notEvaluated"));
+                Assert.That((String?) budget["reason"],                             Is.EqualTo("UNCERTAINTY_UNAVAILABLE"));
+                Assert.That(budget["terms"]!.Select(term => (String?) term["id"]),  Is.EqualTo(new[] {
+                                "station.begin", "station.end", "vehicle.begin", "vehicle.end", "alignment" }));
+                foreach (var station in budget["terms"]!.Take(2))
+                {
+                    Assert.That(station["uncertainty"]!.Type,                       Is.EqualTo(JTokenType.Null));
+                    Assert.That(station["source"]!.Type,                            Is.EqualTo(JTokenType.Null));
+                }
+                // The clock match within ±15 ms needs an explicit alignment term.
+                Assert.That((String?) reference.Metrology(energyBalance with { AlignmentUncertainty = null })["budget"]!["reason"],
+                                                                                    Is.EqualTo("ALIGNMENT_UNCERTAINTY_UNAVAILABLE"));
+            });
+
+            // At the inlet the cable loss is required, and the declared one is unsigned.
+            var inlet = Check("inlet");
+            Assert.That(inlet, Is.Not.Null);
+
+            var inletBudget = inlet!.Metrology(energyBalance)["budget"]!;
+
+            Assert.Multiple(() => {
+                Assert.That(inlet.Difference,                                       Is.EqualTo("1 kWh"));
+                Assert.That(inlet.Residual,                                         Is.Null);
+                Assert.That(inlet.Findings.Any(finding => finding.Code     == "RECONCILIATION_UNRESOLVED" &&
+                                                          finding.Severity == EVFindingSeverity.Warning   &&
+                                                          finding.Details  == "Unsigned interval estimate: estimatedCableLoss"),  Is.True);
+                Assert.That(inletBudget["terms"]!.Count(),                          Is.Zero);
+                Assert.That((String?) inletBudget["decision"],                      Is.EqualTo("notEvaluated"));
+                Assert.That((String?) inletBudget["reason"],                        Is.EqualTo("BALANCE_UNAVAILABLE"));
+            });
 
         }
 

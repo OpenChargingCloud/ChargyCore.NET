@@ -111,7 +111,7 @@ namespace cloud.charging.open.chargy.Formats.EDL40
             if (MeasurementValue is EDL40MeasurementValue edl40MeasurementValue)
             {
 
-                var result = new CryptoResult(edl40MeasurementValue.Document.ValidationStatus);
+                var result = Remember(new CryptoResult(edl40MeasurementValue.Document.ValidationStatus), edl40MeasurementValue.Document);
 
                 MeasurementValue.Result = result;
 
@@ -140,6 +140,20 @@ namespace cloud.charging.open.chargy.Formats.EDL40
         /// former status, hash and signature fields are replaced by those found now.
         /// </summary>
         /// <param name="MeasurementValue">A reading read from JSON.</param>
+        private static CryptoResult Remember(CryptoResult Result, EDL40Document Document)
+        {
+
+            // Keep the key and the signed bytes of a valid reading for a later
+            // long-term replay. Only this live result carries them.
+            if (Result.Status == VerificationResult.ValidSignature)
+                Audit.ReplayFacts.RememberSignature(Result, Document.Variant.ToString(), Audit.ReplayFacts.ECDSAProfile(Document.Curve.ToString()),
+                                                    "04" + ChargyLib.CleanHex(Document.PublicKey), Convert.FromHexString(Document.SignedData),
+                                                    new(Document.ServerId, null));
+
+            return Result;
+
+        }
+
         private static CryptoResult VerifyAgainstSignedData(MeasurementValue MeasurementValue)
         {
 
@@ -182,11 +196,13 @@ namespace cloud.charging.open.chargy.Formats.EDL40
                                                      signed.PaginationId == MeasurementValue.PaginationId &&
                                                      signed.Value        == MeasurementValue.Value);
 
-            return new CryptoResult(
-                       sameMeasurement && signedReading
-                           ? VerificationResult.ValidSignature
-                           : VerificationResult.InvalidMeasurement
-                   );
+            var result = new CryptoResult(
+                             sameMeasurement && signedReading
+                                 ? VerificationResult.ValidSignature
+                                 : VerificationResult.InvalidMeasurement
+                         );
+
+            return Remember(result, document);
 
         }
 

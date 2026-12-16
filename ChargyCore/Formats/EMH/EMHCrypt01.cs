@@ -23,6 +23,8 @@ using cloud.charging.open.chargy.Crypto;
 
 #endregion
 
+using Newtonsoft.Json.Linq;
+
 namespace cloud.charging.open.chargy.Formats.EMH
 {
 
@@ -55,6 +57,16 @@ namespace cloud.charging.open.chargy.Formats.EMH
         /// The JSON-LD context of an EMH charging session.
         /// </summary>
         public const String SessionContext   = "https://open.charging.cloud/contexts/SessionSignatureFormats/EMHCrypt01+json";
+
+        /// <summary>
+        /// The session context of an EDL XML container (ChargyCore.TS d83e637). Its
+        /// authorization field is the complete binary 128 byte field of the signed
+        /// message, not a text identifier.
+        /// </summary>
+        public const String EDLXMLSessionContext = "https://open.charging.cloud/contexts/SessionSignatureFormats/EDL-XML+json";
+
+        private static readonly System.Text.RegularExpressions.Regex edlAuthorization =
+            new ("\\A[0-9a-fA-F]{256}\\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
         /// <summary>
         /// The length of the block an EMH energy meter signs.
@@ -139,6 +151,24 @@ namespace cloud.charging.open.chargy.Formats.EMH
 
             #endregion
 
+            #region The signed unit code and scale are those of the measurement
+
+            // Sign exactly the descriptor that applications display. A per-reading
+            // chargeIT descriptor ("emhUnit") of a record read back from JSON is only
+            // a consistency check (ChargyCore.TS cd39980).
+            if (!EV.EnergyQuantities.EmhUnitMatchesMeasurement(
+                     MeasurementValue.FormatProperties?["emhUnit"],
+                     measurement.UnitEncoded.HasValue ? new JValue(measurement.UnitEncoded.Value) : null,
+                     new JValue(measurement.Scale)))
+            {
+                var mismatch = new CryptoResult(VerificationResult.InvalidMeasurement);
+                AddVerificationError(mismatch, "Verification_UnitDescriptorMismatch");
+                MeasurementValue.Result = mismatch;
+                return mismatch;
+            }
+
+            #endregion
+
             #region Reassemble the exact bytes the meter signed
 
             Span<Byte> buffer = stackalloc Byte[SignedDataLength];
@@ -163,7 +193,14 @@ namespace cloud.charging.open.chargy.Formats.EMH
                 result.Scale                        = ChargyLib.SetInt8       (buffer, measurement.Scale,                                            30);
                 result.Value                        = ChargyLib.SetUInt64D    (buffer, MeasurementValue.Value,                                       31, true);
                 result.LogBookIndex                 = ChargyLib.SetHex        (buffer, MeasurementValue.LogBookIndex ?? "",                          39, false);
-                result.AuthorizationStart           = ChargyLib.SetText       (buffer, chargingSession.AuthorizationStart?.Id ?? "",                 41);
+                var authorization        = chargingSession.AuthorizationStart?.Id ?? "";
+                var binaryAuthorization  = chargingSession.JSONLDContext is [ EDLXMLSessionContext ];
+                if (binaryAuthorization && !edlAuthorization.IsMatch(authorization))
+                    throw new FormatException("Expected the complete EDL authorization field");
+
+                result.AuthorizationStart           = binaryAuthorization
+                                                          ? ChargyLib.SetHex (buffer, authorization, 41)
+                                                          : ChargyLib.SetText(buffer, authorization, 41);
                 result.AuthorizationStartTimestamp  = ChargyLib.SetTimestamp32(buffer, chargingSession.AuthorizationStart?.Timestamp
                                                                                            ?? MeasurementValue.Timestamp,                          169);
 
@@ -258,6 +295,7 @@ namespace cloud.charging.open.chargy.Formats.EMH
 
                 if (verificationKey.Verify(result.SHA256Value, signature.R, signature.S))
                 {
+                    Audit.ReplayFacts.RememberSignature(result, "EMHCrypt01", "ECDSA-secp192r1-SHA256", result.PublicKey ?? "", buffer.ToArray());
                     result.Status = VerificationResult.ValidSignature;
                     return result;
                 }

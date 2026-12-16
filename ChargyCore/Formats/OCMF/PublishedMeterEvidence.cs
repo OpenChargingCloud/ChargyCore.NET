@@ -280,7 +280,52 @@ public static class PublishedMeterEvidence
                     hashes["effectiveTree"],Hash(CanonicalJSON.ToUTF8Bytes(op["keyStatement"]!)),times));
             var outcome = signatures.All(s => s == VerificationResult.ValidSignature)
                 ? Result("verified", "published") : Result("invalid-signature", "meter-signature");
-            return outcome with { Binding = binding };
+            var accepted = outcome with { Binding = binding };
+            // Only this verifier can supply the replay capability. Never infer
+            // successful signatures from the checkpoint's untrusted list.
+            var candidates = Items(signed["signatures"]).Select(Obj).ToArray();
+            Audit.ReplayFacts.CheckpointReaders.AddOrUpdate(accepted, index => index != 0 || String.IsNullOrEmpty(policy.CheckpointId) ? null :
+                new Audit.ReplayFacts.CheckpointReplay(
+                    candidates.Select(sig => new Audit.ReplayFacts.CheckpointCandidate(
+                        (String?)sig["role"] ?? "", (String?)sig["signer"], Time(sig["signedAt"]).ToUnixTimeMilliseconds(),
+                        (String?)sig["keyId"] ?? "", (String?)sig["algorithm"] ?? "", null)).ToArray(),
+                    policy.RequiredWitnesses,
+                    indices => {
+                        try
+                        {
+                            var holders = new HashSet<String>();
+                            var witnesses = new HashSet<String>();
+                            var witnessKeys = new HashSet<String>();
+                            for (var i = 0; i < candidates.Length; i++)
+                            {
+                                if (!indices.Contains(i)) continue;
+                                var sig = candidates[i];
+                                var time = Time(sig["signedAt"]);
+                                var kid = Text(sig["keyId"]);
+                                var signer = Text(sig["signer"]);
+                                var content = With(Message(sig, "checkpointSignature/v1"), "checkpoint", checkpoint);
+                                Require(time >= publicationTime && time <= evaluatedAt, "checkpoint-time");
+                                if (Text(sig["role"]) == "witness")
+                                {
+                                    var witness = policy.Witnesses.SingleOrDefault(w => w.Name == signer && w.KeyId == kid);
+                                    // As above: an unpinned or invalid witness is not counted.
+                                    if (witness is not null && witness.NotBefore <= time && time <= witness.NotAfter &&
+                                        Verify(content, sig, witness.Key, kid) && witnessKeys.Add(kid))
+                                        witnesses.Add(signer);
+                                    continue;
+                                }
+                                var signing = OperatorKeys(later, anchor.Network, anchor.Keys, anchor.Minimum, time)[kid];
+                                Require(Text(sig["role"]) == "roamingNetworkOperator" && signer == Text(later["@id"]) &&
+                                        Verify(content, sig, Text(signing["key"]), kid), "checkpoint-signature");
+                                holders.Add(Text(signing["holder"]));
+                            }
+                            Require(holders.Count >= anchor.Minimum, "operator-quorum");
+                            Require(witnesses.Count >= policy.RequiredWitnesses, "witness-quorum");
+                            return (holders.Order(StringComparer.Ordinal).ToArray(), witnesses.Order(StringComparer.Ordinal).ToArray());
+                        }
+                        catch (Exception) { return null; }
+                    }));
+            return accepted;
         }
         catch (InvalidDataException ex) { return Result("invalid-evidence", ex.Message); }
         catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException or

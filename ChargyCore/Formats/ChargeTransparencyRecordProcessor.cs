@@ -258,6 +258,7 @@ namespace cloud.charging.open.chargy.Formats
                         method = new BSMCrypt01(I18N, LookupMeter);
                         break;
 
+                    case EMHCrypt01.EDLXMLSessionContext:
                     case EMHCrypt01.SessionContext:
                         method = new EMHCrypt01(I18N, LookupMeter);
                         break;

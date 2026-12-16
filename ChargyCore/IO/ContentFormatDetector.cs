@@ -694,6 +694,12 @@ namespace cloud.charging.open.chargy.IO
                             if (entries.Count == 0)
                                 continue;
 
+                            // An evidence package has a separate, authenticated entry
+                            // point. Its archived policies and original records are
+                            // not fed to the importer (ChargyCore.TS 2940f13, 040b4e6).
+                            if (IsEvidencePackage(file.Name, entries))
+                                throw new InvalidDataException("Open VEP inputs with LongTermVerification.Verify or VerificationEvidencePackage.Replay");
+
                             totalExtractedSize += entries.Sum(entry => (Int64) entry.Data.Length);
 
                             if (totalExtractedSize > ArchiveReader.MaxDecompressedBytes)
@@ -1067,20 +1073,15 @@ namespace cloud.charging.open.chargy.IO
                 default:
                     {
 
+                        // An EDL XML container is recognised by its root alone and
+                        // never guessed from a failed SAFE parse (ChargyCore.TS d83e637).
+                        if (rootLocalName == "signedMeterValues")
+                            return TryParseXML(Formats.XMLContainer, document);
+
                         if (rootLocalName is "ChargingProcess" or "Billing")
                             return TryParseXML(Formats.Mennekes, document);
 
-                        var result = TryParseXML(Formats.SAFEXML, document);
-
-                        // Maybe it is the generic XML container format instead? A
-                        // container has no "chargingStation" element anywhere.
-                        if (LooksUnreadable(result) &&
-                            !document.Descendants().Any(element => element.Name.LocalName == "chargingStation"))
-                        {
-                            return TryParseXML(Formats.XMLContainer, document);
-                        }
-
-                        return result;
+                        return TryParseXML(Formats.SAFEXML, document);
 
                     }
 
@@ -1147,6 +1148,20 @@ namespace cloud.charging.open.chargy.IO
 
             #endregion
 
+            #region An OCPI envelope of OCMF documents, which names itself by its fields
+
+            // Recognised explicitly rather than left to the most confident guess
+            // below (ChargyCore.TS d83e637).
+            if ((json["@context"] is null ||
+                 json["@context"] is JValue { Type: JTokenType.String, Value: "" }) &&
+                json["encoding_method"] is JValue { Type: JTokenType.String, Value: "OCMF" } &&
+                json.Property("signed_values") is not null)
+            {
+                return TryParseJSON(Formats.OCPI, json);
+            }
+
+            #endregion
+
             var context = json["@context"]?.Type == JTokenType.String
                               ? json["@context"]!.Value<String>()
                               : null;
@@ -1164,6 +1179,9 @@ namespace cloud.charging.open.chargy.IO
                                      SessionVerificationResult.InvalidPublicKey,
                                      I18N.GetMultilanguageText("UnknownOrInvalidPublicKeyFormat")
                                  );
+
+                if (context == cloud.charging.open.chargy.Formats.OCPI.OCPIFormat.ContainerContext)
+                    return TryParseJSON(Formats.OCPI, json);
 
                 if (context.StartsWith("https://www.lichtblick.de/contexts/charging-station-json",         StringComparison.Ordinal) ||
                     context.StartsWith("https://www.eneco.com/contexts/charging-station-json",             StringComparison.Ordinal) ||
@@ -1392,6 +1410,32 @@ namespace cloud.charging.open.chargy.IO
         #endregion
 
 
+        #region (private, static) IsEvidencePackage(FileName, Entries)
+
+        /// <summary>
+        /// Whether an archive is a verification evidence package, by its name or
+        /// by the entries only such a package holds.
+        /// </summary>
+        /// <param name="FileName">The name of the archive.</param>
+        /// <param name="Entries">The files within the archive.</param>
+        private static Boolean IsEvidencePackage(String                      FileName,
+                                                 IReadOnlyList<ArchiveEntry> Entries)
+        {
+
+            Boolean Has(String Path)
+                => Entries.Any(entry => entry.Path == Path);
+
+            var name = FileName.ToLowerInvariant();
+
+            return name.EndsWith(".vep",  StringComparison.Ordinal) ||
+                   name.EndsWith(".vepl", StringComparison.Ordinal) ||
+                   (Has("evidence.vep")   && Has("timestamps/0001.cose")) ||
+                   (Has("manifest.mcbor") && Has("reports/verification.mcbor"));
+
+        }
+
+        #endregion
+
         #region (private) TryCombineChargePointArchive(File, Entries)
 
         /// <summary>
@@ -1547,21 +1591,6 @@ namespace cloud.charging.open.chargy.IO
                    null                             => -1,
                    _                                => 0
                };
-
-        #endregion
-
-        #region (private, static) LooksUnreadable            (Result)
-
-        /// <summary>
-        /// Whether a data format failed to make sense of a document, which is the
-        /// signal to try the next candidate format.
-        /// </summary>
-        /// <param name="Result">What a data format made of a file.</param>
-        private static Boolean LooksUnreadable(Object? Result)
-
-            => Result is null ||
-              (Result is SessionCryptoResult result &&
-               result.Status != SessionVerificationResult.Unvalidated);
 
         #endregion
 

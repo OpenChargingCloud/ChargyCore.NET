@@ -101,12 +101,31 @@ namespace cloud.charging.open.chargy.Formats.PCDF
         {
 
             var result = MeasurementValue is PCDFMeasurementValue pcdfMeasurementValue
-                             ? new CryptoResult(pcdfMeasurementValue.Document.ValidationStatus)
+                             ? Remember(new CryptoResult(pcdfMeasurementValue.Document.ValidationStatus), pcdfMeasurementValue.Document)
                              : VerifyAgainstOriginalDocument(MeasurementValue);
 
             MeasurementValue.Result = result;
 
             return result;
+
+        }
+
+        #endregion
+
+        #region (private) Remember(Result, Document)
+
+        /// <summary>
+        /// Keep the key and the signed bytes of a valid reading for a later
+        /// long-term replay. Only this live result carries them.
+        /// </summary>
+        private static CryptoResult Remember(CryptoResult Result, PCDFDocument Document)
+        {
+
+            if (Result.Status == VerificationResult.ValidSignature)
+                Audit.ReplayFacts.RememberSignature(Result, "PCDF", "ECDSA-secp256r1-SHA256", Document.PublicKeyHEX,
+                                                    System.Text.Encoding.UTF8.GetBytes(Document.SignedPayload), new(Document.HardwareSerial, null));
+
+            return Result;
 
         }
 
@@ -161,11 +180,13 @@ namespace cloud.charging.open.chargy.Formats.PCDF
                                MeasurementValue.Value      == document.ReadingValue                  &&
                                meterKeys.All(key => IsKey(key.Value, document.PublicKeyHEX));
 
-            return new CryptoResult(
-                       document.ValidationStatus == VerificationResult.ValidSignature && !sameReading
-                           ? VerificationResult.InvalidMeasurement
-                           : document.ValidationStatus
-                   );
+            var result = new CryptoResult(
+                             document.ValidationStatus == VerificationResult.ValidSignature && !sameReading
+                                 ? VerificationResult.InvalidMeasurement
+                                 : document.ValidationStatus
+                         );
+
+            return Remember(result, document);
 
             static Boolean IsKey(String PublicKeyHEX, String DocumentKeyHEX)
             {

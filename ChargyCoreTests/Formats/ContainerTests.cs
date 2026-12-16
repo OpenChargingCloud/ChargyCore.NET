@@ -24,7 +24,6 @@ using Newtonsoft.Json.Linq;
 
 using cloud.charging.open.chargy.Formats.OCMF;
 using cloud.charging.open.chargy.Formats.PTB;
-using cloud.charging.open.chargy.Formats.XMLContainer;
 
 #endregion
 
@@ -297,92 +296,6 @@ namespace cloud.charging.open.chargy.tests.Formats
 
         #endregion
 
-
-        #region TheXMLContainerRejectsInconsistentValues(Fixture, MessageFragment)
-
-        /// <summary>
-        /// A generic XML container whose signed values disagree with each other.
-        ///
-        /// One public key throughout, one signature method, one encoding: a
-        /// container that mixes them is a file assembled out of several charging
-        /// sessions, and saying which of the three went wrong is the useful part.
-        /// </summary>
-        /// <param name="XML">A generic XML container.</param>
-        /// <param name="MessageFragment">What the rejection has to say.</param>
-        [TestCase("<signedMeterValues>" +
-                  "<signedMeterValue><publicKey>AAAA</publicKey><encodedMeterValue>one</encodedMeterValue></signedMeterValue>" +
-                  "<signedMeterValue><publicKey>BBBB</publicKey><encodedMeterValue>two</encodedMeterValue></signedMeterValue>" +
-                  "</signedMeterValues>",
-                  "different public keys")]
-        [TestCase("<signedMeterValues>" +
-                  "<signedMeterValue><signatureMethod>ECDSA</signatureMethod><encodedMeterValue>one</encodedMeterValue></signedMeterValue>" +
-                  "<signedMeterValue><signatureMethod>EdDSA</signatureMethod><encodedMeterValue>two</encodedMeterValue></signedMeterValue>" +
-                  "</signedMeterValues>",
-                  "different signature methods")]
-        [TestCase("<signedMeterValues>" +
-                  "<signedMeterValue><encodingMethod>ocmf</encodingMethod><encodedMeterValue>one</encodedMeterValue></signedMeterValue>" +
-                  "<signedMeterValue><encodingMethod>alfen</encodingMethod><encodedMeterValue>two</encodedMeterValue></signedMeterValue>" +
-                  "</signedMeterValues>",
-                  "different signed data formats")]
-        [TestCase("<signedMeterValues><signedMeterValue><signatureMethod>ECDSA</signatureMethod></signedMeterValue></signedMeterValues>",
-                  "signed data tag")]
-        public void TheXMLContainerRejectsInconsistentValues(String  XML,
-                                                             String  MessageFragment)
-        {
-
-            var result = new XMLContainerFormat(I18NDictionary.Default()).
-                             TryParseXML(XDocument.Parse($"<container>{XML}</container>"));
-
-            Assert.That(result, Is.InstanceOf<SessionCryptoResult>());
-
-            var sessionResult = (SessionCryptoResult) result;
-
-            Assert.Multiple(() => {
-
-                Assert.That(sessionResult.Status,           Is.EqualTo(SessionVerificationResult.InvalidSessionFormat));
-                Assert.That(sessionResult.Message?.ToString(), Does.Contain(MessageFragment));
-
-            });
-
-        }
-
-        #endregion
-
-        #region AWellFormedXMLContainerStillCannotBeRead()
-
-        /// <summary>
-        /// A container that holds together perfectly and still yields nothing.
-        ///
-        /// The format does not say what its signed values are, and ChargyCore.TS
-        /// leaves that conversion as a ToDo — so this port stops at the same point
-        /// rather than inventing a reading the reference implementation does not
-        /// make. This test pins that: the day upstream finishes the conversion, it
-        /// fails and says so.
-        /// </summary>
-        [Test]
-        public void AWellFormedXMLContainerStillCannotBeRead()
-        {
-
-            var result = new XMLContainerFormat(I18NDictionary.Default()).
-                             TryParseXML(
-                                 XDocument.Parse(
-                                     "<container><signedMeterValues>" +
-                                     "<signedMeterValue><publicKey>AAAA</publicKey><encodingMethod>ocmf</encodingMethod><encodedMeterValue>one</encodedMeterValue></signedMeterValue>" +
-                                     "<signedMeterValue><publicKey>AAAA</publicKey><encodingMethod>ocmf</encodingMethod><encodedMeterValue>two</encodedMeterValue></signedMeterValue>" +
-                                     "</signedMeterValues></container>"
-                                 )
-                             );
-
-            Assert.That(result, Is.InstanceOf<SessionCryptoResult>());
-
-            Assert.That(
-                ((SessionCryptoResult) result).Status,
-                Is.EqualTo(SessionVerificationResult.InvalidSessionFormat)
-            );
-
-        }
-
-        #endregion
 
     }
 

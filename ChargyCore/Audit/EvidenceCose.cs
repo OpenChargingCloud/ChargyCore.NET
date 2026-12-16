@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using org.GraphDefined.Vanaheimr.Illias;
+using COSEKey = org.GraphDefined.Vanaheimr.Illias.COSEKey;
 
 namespace cloud.charging.open.chargy.Audit;
 
@@ -61,4 +62,51 @@ public static class EvidenceCose
     /// <summary>Verify the exact attached report against an independently supplied public COSE key.</summary>
     public static Boolean VerifyReport(VerificationReport report, Byte[] envelope, Byte[] publicKey)
         => Verify(envelope, report.ToMcbor(), publicKey, ReportType);
+
+    #region Algorithm-agile COSE primitives (ES384, ML-DSA, composite ML-DSA)
+
+    /// <summary>The hexadecimal RFC 9679 COSE key thumbprint. External pins use it, never a self-asserted issuer ID.</summary>
+    public static String KeyId(COSEKey key) => Convert.ToHexStringLower(key.ToPublicCOSEKey().Thumbprint());
+
+    /// <summary>Raw public key: the uncompressed EC point, the OKP x coordinate or the AKP public key.</summary>
+    internal static Byte[] PublicKeyBytes(COSEKey key) => key switch {
+        { Y: { } y, X: { } x } => [0x04, ..x, ..y],
+        { X: { } x } => x.ToArray(),
+        { Pub: { } pub } => pub.ToArray(),
+        _ => throw new InvalidDataException("Unsupported COSE key")
+    };
+
+    private static COSEHeaders Headers(COSEKey key, String contentType)
+    {
+        var algorithm = key.Algorithm ?? throw new InvalidDataException("Signing keys require an explicit COSE algorithm");
+        return COSEHeaders.Create(algorithm)
+            .Set(CBORValue.FromInt64(3), CBORValue.FromText(contentType))
+            .Set(CBORValue.FromInt64(4), CBORValue.FromBytes(key.ToPublicCOSEKey().Thumbprint()));
+    }
+
+    /// <summary>Attached, tagged COSE_Sign1 with algorithm, content type and key thumbprint in the protected bucket.</summary>
+    internal static Byte[] SignPayload(Byte[] payload, COSEKey key, String contentType)
+        => COSESign1.Sign(payload, key.ToPrivateKey(), Headers(key, contentType), CanonicalizePayload: false).ToByteArray();
+
+    /// <summary>Exact protected headers, empty unprotected bucket and the algorithm the external key names.</summary>
+    internal static (Boolean Verified, String Reason, Byte[]? Payload, String? Algorithm) VerifyPayload(Byte[] bytes, COSEKey publicKey, String contentType)
+    {
+        COSESign1 envelope;
+        try { envelope = COSESign1.Parse(bytes); }
+        catch (Exception) { return (false, "invalid-envelope", null, null); }
+        if (!envelope.IsTagged || envelope.Payload is null || !envelope.UnprotectedHeader.IsEmpty)
+            return (false, "invalid-envelope", null, null);
+        try
+        {
+            if (publicKey.Algorithm is not { } algorithm ||
+                !envelope.ProtectedHeaderBytes.AsSpan().SequenceEqual(Headers(publicKey, contentType).ToProtectedByteArray()))
+                return (false, "unexpected-headers", null, null);
+            if (!envelope.Verify(publicKey.ToPublicCOSEKey().ToPublicKey(), out _, ExpectedAlgorithm: algorithm))
+                return (false, "invalid-signature", null, null);
+            return (true, "", envelope.Payload, algorithm.Name);
+        }
+        catch (Exception) { return (false, "invalid-signature", null, null); }
+    }
+
+    #endregion
 }

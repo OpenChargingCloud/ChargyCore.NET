@@ -1,3 +1,4 @@
+using cloud.charging.open.chargy.Crypto;
 using cloud.charging.open.chargy.EV;
 using System.Security.Cryptography;
 using Newtonsoft.Json.Linq;
@@ -28,12 +29,18 @@ public static class VerificationEvidencePackage
     };
 
     /// <summary>Run offline, sign the report and its inventory separately, and return a canonical archive.</summary>
-    public static async Task<Byte[]> Create(IEnumerable<FileInfo> inputs, ValidationRules rules, DateTimeOffset createdAt,
-                                             ECDsa manifestKey, ECDsa reportKey, BalancePolicy? balance = null, MeterTrustPolicy? meterTrust = null)
+    public static Task<Byte[]> Create(IEnumerable<FileInfo> inputs, ValidationRules rules, DateTimeOffset createdAt,
+                                       ECDsa manifestKey, ECDsa reportKey, BalancePolicy? balance = null, MeterTrustPolicy? meterTrust = null)
+        => CreateCore(inputs, rules, createdAt, manifestKey, reportKey ?? throw new ArgumentNullException(nameof(reportKey)), balance, meterTrust);
+
+    /// <summary>Without a report key the package carries the manifest signature only, as ChargyCore.TS permits.</summary>
+    internal static async Task<Byte[]> CreateCore(IEnumerable<FileInfo> inputs, ValidationRules rules, DateTimeOffset? createdAt,
+                                                  ECDsa manifestKey, ECDsa? reportKey, BalancePolicy? balance = null, MeterTrustPolicy? meterTrust = null,
+                                                  IReadOnlyList<DocumentPublicKey>? evPublicKeys = null)
     {
         meterTrust = meterTrust?.Snapshot();
         var files = inputs.Select(f => new FileInfo(f.Name,f.Data.ToArray(),f.Type)).ToArray();
-        var report = await VerificationReport.Create(files, rules, createdAt,balance,meterTrust).ConfigureAwait(false);
+        var report = await VerificationReport.CreateCore(files, rules, createdAt,balance,meterTrust,null,evPublicKeys).ConfigureAwait(false);
         var doc = report.ToJSON();
         var entries = new Dictionary<String,Byte[]>();
         for (var i = 0; i < files.Length; i++) entries.Add($"inputs/{i+1:D4}.bin", files[i].Data.ToArray());
@@ -43,11 +50,12 @@ public static class VerificationEvidencePackage
             validation["chargingSession"] ??= new JObject();
             validation["chargingSession"]!["energyBalance"] = doc["policy"]!["energyBalance"];
         }
-        entries.Add(Policy,Json(new JObject { ["validationRules"] = validation, ["evPublicKeys"] = null, ["meterKeyTrust"] = meterTrust?.Policy() }));
+        entries.Add(Policy,Json(new JObject { ["validationRules"] = validation,
+            ["evPublicKeys"] = evPublicKeys is null ? null : VerificationReport.EVPinsJSON(evPublicKeys), ["meterKeyTrust"] = meterTrust?.Policy() }));
         entries.Add(Payload,report.ToMcbor());
         entries.Add(Report,report.Serialize());
         entries.Add(Log,VerificationDecisionLog.Create(report));
-        entries.Add(Signature,EvidenceCose.SignReport(report,reportKey));
+        if (reportKey is not null) entries.Add(Signature,EvidenceCose.SignReport(report,reportKey));
         var manifest = new JObject {
             ["@context"] = "https://open.charging.cloud/contexts/evqi/verificationEvidencePackage/v1",
             ["profile"] = "evidence", ["createdAt"] = doc["createdAt"], ["software"] = doc["software"],
@@ -126,5 +134,75 @@ public static class VerificationEvidencePackage
         {
             return new(false,stage,null,ex.Message);
         }
+    }
+
+    internal sealed record Reproduction(VerificationReport Original, VerificationReport Actual, Boolean PolicyMatches, Boolean ReportMatches);
+
+    /// <summary>The archived policy entry the given local verification options would produce.</summary>
+    internal static Byte[] PolicyBytes(ValidationRules rules, BalancePolicy? balance, MeterTrustPolicy? meterTrust,
+                                       IReadOnlyList<DocumentPublicKey>? evPublicKeys)
+    {
+        var validation = rules.ToJSON();
+        if (balance is not null)
+        {
+            validation["chargingSession"] ??= new JObject();
+            validation["chargingSession"]!["energyBalance"] = balance.ToJSON().ToObject<BalancePolicy>()!.ToJSON();
+        }
+        return Json(new JObject { ["validationRules"] = validation,
+            ["evPublicKeys"] = evPublicKeys is null ? null : VerificationReport.EVPinsJSON(evPublicKeys), ["meterKeyTrust"] = meterTrust?.Policy() });
+    }
+
+    /// <summary>
+    /// Authenticate with externally selected keys and rerun with local verification options. A report signature
+    /// must be present exactly when a report key is given. Authentication failures throw; a policy or report
+    /// difference is reported, not thrown. The observer receives the live sessions of the fresh replay.
+    /// </summary>
+    internal static async Task<Reproduction> ReplayWithSessions(Byte[] archive, Byte[] manifestKey, Byte[]? reportKey, ValidationRules rules,
+                                                                BalancePolicy? balance, MeterTrustPolicy? meterTrust,
+                                                                Action<IReadOnlyList<SignatureHistory.Source>>? observe,
+                                                                IReadOnlyList<DocumentPublicKey>? evPublicKeys)
+    {
+        meterTrust = meterTrust?.Snapshot();
+        var entries = EvidenceArchive.Read(archive);
+        Byte[] Required(String path) => entries.TryGetValue(path, out var bytes) ? bytes : throw new InvalidDataException("Missing VEP entry " + path);
+        var manifest = Parse(Required("manifest.json"));
+        Validate("verification-evidence-package-v1",manifest);
+        var payload = Mcbor(manifest);
+        if (!Required("manifest.mcbor").SequenceEqual(payload) ||
+            !EvidenceCose.Verify(Required("manifest.cose"),payload,manifestKey,EvidenceCose.ManifestType))
+            throw new InvalidDataException("Invalid VEP signature for " + EvidenceCose.ManifestType);
+        var original = VerificationReport.Read(Required(Report));
+        if (!Required(Payload).SequenceEqual(original.ToMcbor())) throw new InvalidDataException("Inconsistent report encodings");
+        var signed = entries.TryGetValue(Signature, out var signature);
+        if (signed != (reportKey is not null)) throw new InvalidDataException("Missing VEP signature or trusted signer for " + EvidenceCose.ReportType);
+        if (signed && !EvidenceCose.VerifyReport(original,signature!,reportKey!))
+            throw new InvalidDataException("Invalid VEP signature for " + EvidenceCose.ReportType);
+        var doc = original.ToJSON();
+        var expected = new HashSet<String> { "manifest.json", "manifest.mcbor", "manifest.cose" };
+        foreach (var item in manifest["artifacts"]!)
+        {
+            var path = (String)item["path"]!;
+            if (!expected.Add(path) || Role(path) != (String?)item["role"]) throw new InvalidDataException("Unexpected VEP artifacts");
+            var bytes = Required(path);
+            if (bytes.Length != (Int32)item["length"]! || Convert.ToHexStringLower(SHA384.HashData(bytes)) != (String?)item["sha384"])
+                throw new InvalidDataException("Inconsistent manifest and artifact " + path);
+        }
+        if (!expected.SetEquals(entries.Keys) || !JToken.DeepEquals(doc["software"],manifest["software"]) ||
+            !JToken.DeepEquals(doc["createdAt"],manifest["createdAt"]) || Digest(Required(Policy)) != (String?)manifest["policySha256"])
+            throw new InvalidDataException("Unexpected VEP artifacts or inconsistent manifest and report");
+        if (!VerificationDecisionLog.Verify(original,Required(Log))) throw new InvalidDataException("VEP decision log differs from report");
+        Parse(Required(Policy));
+        var inputs = new List<FileInfo>();
+        foreach (var input in doc["inputs"]!)
+        {
+            var bytes = Required($"inputs/{inputs.Count+1:D4}.bin");
+            if (Digest(bytes) != (String?)input["sha256"] || bytes.Length != (Int32)input["bytes"]!)
+                throw new InvalidDataException("Input binding mismatch");
+            inputs.Add(new FileInfo((String)input["name"]!,bytes,(String?)input["mediaType"]));
+        }
+        var policyMatches = Required(Policy).SequenceEqual(PolicyBytes(rules,balance,meterTrust,evPublicKeys));
+        var createdAt = (String?)doc["createdAt"] is { } t ? DateTimeOffset.Parse(t, System.Globalization.CultureInfo.InvariantCulture) : (DateTimeOffset?)null;
+        var actual = await VerificationReport.CreateCore(inputs,rules,createdAt,balance,meterTrust,observe,evPublicKeys).ConfigureAwait(false);
+        return new(original,actual,policyMatches,original.EquivalentTo(actual));
     }
 }

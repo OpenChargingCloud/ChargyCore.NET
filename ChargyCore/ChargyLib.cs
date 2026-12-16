@@ -443,27 +443,52 @@ namespace cloud.charging.open.chargy
 
         #endregion
 
+        #region ObisEnergyDirection     (OBIS)
+
+        /// <summary>
+        /// Classify a total active energy register as import ("charge") or export
+        /// ("discharge"), or null for anything else. The original identifier is kept
+        /// for signature checks; OCMF also uses a literal "b" channel and may omit the
+        /// storage suffix.
+        /// </summary>
+        public static String? ObisEnergyDirection(String? OBIS)
+        {
+
+            if (OBIS is null)
+                return null;
+
+            var register = ObisEnergyRegisterRegex().Match(OBIS);
+            if (register.Success)
+                return register.Groups[1].Value == "1" ? "charge" : "discharge";
+
+            // Six-byte hexadecimal OBIS as used in some meter exports.
+            var hex = ObisEnergyHexRegex().Match(OBIS);
+            if (hex.Success)
+                return hex.Groups[1].Value == "1" ? "charge" : "discharge";
+
+            // https://www.dzg.de/fileadmin/dzg/content/downloads/produkte-zaehler/gsh/DZG_GSH01_product_manual_2022_12_08.pdf
+            // 1-0:152.8.0*255   Total Transaction Import Device Energy
+            return OBIS is "1-0:1.17.0*255" or "1-0:152.8.0*255" or "01-00:98.08.00.FF"
+                       ? "charge"
+                       : null;
+
+        }
+
+        #endregion
+
         #region OBIS2MeasurementName    (OBIS)
 
         /// <summary>
-        /// The measurement name of well-known OBIS numbers, or the OBIS number itself.
+        /// The derived measurement name of a total energy register ("ENERGY_TOTAL" for
+        /// import, "ENERGY_DISCHARGED" for export), "Total Real Power" for 1-0:1.7.0*255,
+        /// or the OBIS number itself.
         /// </summary>
         public static String OBIS2MeasurementName(String OBIS)
 
-            => OBIS switch {
-
-                   "1-0:1.7.0*255"      => "Total Real Power",
-
-                   "1-0:1.8.0*198"      => "ENERGY_TOTAL",
-                   "1-0:1.8.0*255"      => "ENERGY_TOTAL",
-                   "1-0:1.17.0*255"     => "ENERGY_TOTAL",
-
-                   // DZG GSH01, "Total Transaction Import Device Energy"
-                   "1-0:152.8.0*255"    => "ENERGY_TOTAL",
-                   "01-00:98.08.00.FF"  => "ENERGY_TOTAL",
-
-                   _                    => OBIS
-
+            => ObisEnergyDirection(OBIS) switch {
+                   "charge"     => "ENERGY_TOTAL",
+                   "discharge"  => "ENERGY_DISCHARGED",
+                   _            => OBIS == "1-0:1.7.0*255" ? "Total Real Power" : OBIS
                };
 
         #endregion
@@ -476,8 +501,9 @@ namespace cloud.charging.open.chargy
         public static String MeasurementName2Human(String MeasurementName)
 
             => MeasurementName switch {
-                   "ENERGY_TOTAL"  => "Bezogene Energiemenge",
-                   _               => MeasurementName
+                   "ENERGY_TOTAL"       => "Bezogene Energiemenge",
+                   "ENERGY_DISCHARGED"  => "Rückgespeiste Energiemenge",
+                   _                    => MeasurementName
                };
 
         #endregion
@@ -1226,6 +1252,14 @@ namespace cloud.charging.open.chargy
         /// </summary>
         [GeneratedRegex(@"((\d+)\-)?((\d+):)?((\d+)\.)(\d+)(\.(\d+))?(\*(\d+))?")]
         private static partial Regex OBISRegex();
+
+        /// <summary>A total active energy register: [1-B:|0:]C.8.0[*F] with C = 1 or 2.</summary>
+        [GeneratedRegex(@"\A(?:1-(?:[0-9]+|b):|0:)?([12])\.8\.0(?:\*[0-9]+)?\z")]
+        private static partial Regex ObisEnergyRegisterRegex();
+
+        /// <summary>A six-byte hexadecimal total active energy register.</summary>
+        [GeneratedRegex(@"\A01[0-9a-fA-F]{2}0([12])0800[0-9a-fA-F]{2}\z")]
+        private static partial Regex ObisEnergyHexRegex();
 
         [GeneratedRegex(@"\s+")]
         private static partial Regex WhitespaceRegex();
