@@ -149,16 +149,19 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         /// <param name="PublicKey">The public key of the energy meter, when one arrived.</param>
         /// <param name="PublicKeyEncoding">How the public key is encoded, when known.</param>
         /// <param name="ContainerInfos">What the surrounding container knew, if anything.</param>
+        /// <param name="ExactEnvelope">Whether every given text must be exactly one OCMF document of one charging session.</param>
         public Object TryParse(IEnumerable<String>  OCMFDocuments,
                                String?              PublicKey,
                                String?              PublicKeyEncoding,
-                               ContainerInfos?      ContainerInfos)
+                               ContainerInfos?      ContainerInfos,
+                               Boolean              ExactEnvelope = false)
 
             => TryParse(
                    OCMFDocuments,
                    PublicKey is null ? null : new[] { PublicKey },
                    PublicKeyEncoding,
-                   ContainerInfos
+                   ContainerInfos,
+                   ExactEnvelope
                );
 
         #endregion
@@ -179,13 +182,20 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         /// <param name="PublicKeys">The candidate public keys, when any arrived.</param>
         /// <param name="PublicKeyEncoding">How the public keys are encoded, when known.</param>
         /// <param name="ContainerInfos">What the surrounding container knew, if anything.</param>
+        /// <param name="ExactEnvelope">
+        /// Whether every given text must be exactly one OCMF document, and all of them
+        /// of one charging session. An OCPI envelope is read this way: a prefix of its
+        /// entries is never silently returned (ChargyCore.TS d83e637).
+        /// </param>
         public Object TryParse(IEnumerable<String>   OCMFDocuments,
                                IEnumerable<String>?  PublicKeys,
                                String?               PublicKeyEncoding,
-                               ContainerInfos?       ContainerInfos)
+                               ContainerInfos?       ContainerInfos,
+                               Boolean               ExactEnvelope = false)
         {
 
-            var scanned = scanner.Scan(OCMFDocuments);
+            var texts   = OCMFDocuments.ToArray();
+            var scanned = scanner.Scan(texts);
 
             if (!scanned.Success)
                 return new SessionCryptoResult(
@@ -210,6 +220,17 @@ namespace cloud.charging.open.chargy.Formats.OCMF
             // what gets returned: a file holding two unrelated sessions is a case
             // the format detector resolves, not this parser.
             var groups = GroupByIdentity(scanned.Documents);
+
+            if (ExactEnvelope &&
+               (groups.Count             != 1            ||
+                scanned.Documents.Count  != texts.Length ||
+                scanned.Documents.Where((document, index) => document.Raw != texts[index].Trim()).Any()))
+            {
+                return new SessionCryptoResult(
+                           SessionVerificationResult.InvalidSessionFormat,
+                           i18n.GetMultilanguageText("MissingOrInvalidSignedValues")
+                       );
+            }
 
             return BuildChargeTransparencyRecord(groups[0], ContainerInfos);
 
@@ -245,32 +266,24 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
                 var payload = document.Payload;
 
-                var key = String.Join("|", [
-                              Text(payload, "FV") ?? "",
-                              Text(payload, "GI") ?? "",
-                              Text(payload, "GS") ?? "",
-                              Text(payload, "GV") ?? "",
-                              Text(payload, "MV") ?? "",
-                              Text(payload, "MM") ?? "",
-                              Text(payload, "MS") ?? "",
-                              Text(payload, "MF") ?? "",
-                              payload["IS"]?.Type == JTokenType.Boolean && payload["IS"]!.Value<Boolean>() ? "1" : "0",
-                              Text(payload, "IL") ?? "",
-                              Text(payload, "IT") ?? "",
-                              Text(payload, "ID") ?? "",
-                              // "TT" is deliberately not part of this key. A
-                              // tariff may change during a charging session —
-                              // OCMF has a reading reason of its own for it, TX
-                              // "T" — and the documents before and after such a
-                              // change are one session, not two. Grouping by
-                              // "TT" split them, and since only the first group
-                              // is returned, every reading metered under a later
-                              // tariff was dropped without a word (upstream
-                              // a02c7a0).
-                              Text(payload, "CF") ?? "",
-                              Text(payload, "CT") ?? "",
-                              Text(payload, "CI") ?? ""
-                          ]);
+                // A delimiter can occur in an identifier, so the field boundaries
+                // are kept unambiguous (ChargyCore.TS d83e637). "TT" is
+                // deliberately not part of this key: a tariff may change during a
+                // charging session — OCMF has a reading reason of its own for it,
+                // TX "T" — and the documents before and after such a change are
+                // one session, not two (upstream a02c7a0).
+                static JToken Field(JObject Payload, String Name)
+                    => Payload[Name] is JToken token && token.Type is not (JTokenType.Null or JTokenType.Undefined)
+                           ? token.DeepClone()
+                           : new JValue("");
+
+                var key = new JArray(
+                              Field(payload, "FV"), Field(payload, "GI"), Field(payload, "GS"), Field(payload, "GV"),
+                              Field(payload, "MV"), Field(payload, "MM"), Field(payload, "MS"), Field(payload, "MF"),
+                              payload["IS"] is JToken @is && @is.Type != JTokenType.Undefined ? @is.DeepClone() : JValue.CreateNull(),
+                              Field(payload, "IL"), Field(payload, "IT"), Field(payload, "ID"),
+                              Field(payload, "CF"), Field(payload, "CT"), Field(payload, "CI")
+                          ).ToString(Newtonsoft.Json.Formatting.None);
 
                 if (!groups.TryGetValue(key, out var group))
                 {

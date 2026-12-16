@@ -52,4 +52,45 @@ public class EnergyNormalizationTests : AChargyTests
     [TestCase("2:2.8.0", null)]
     public void DirectedRegisters(String obis, String? direction)
         => Assert.That(EnergyQuantities.StationEnergyDirection(new JObject { ["obis"] = obis }), Is.EqualTo(direction));
+
+    // ChargyCore.TS cd39980: the apps display every reading with one scale,
+    // so mixed signed scales are no valid chargeIT data.
+    [Test]
+    public async Task MixedSignedChargeITScalesAreNoValidChargeITData()
+    {
+        var json = ReadTextFixture("chargeIT/chargeIT-Testdata-02.chargy");
+        var last = json.LastIndexOf("\"scale\": -1", StringComparison.Ordinal);
+        Assert.That(last, Is.GreaterThan(0));
+        var changed = json[..last] + "\"scale\": 0" + json[(last + "\"scale\": -1".Length)..];
+        var result = await Verify([new FileInfo("test.chargy", System.Text.Encoding.UTF8.GetBytes(changed), "application/json")]);
+        Assert.That(result, Is.Not.InstanceOf<ChargeTransparencyRecord>());
+        Assert.That((result as SessionCryptoResult)?.Status, Is.EqualTo(SessionVerificationResult.InvalidSessionFormat), result.ToString());
+    }
+
+    // ChargyCore.TS cd39980: the signed measurement scale is used, never a different one of the reading.
+    [Test]
+    public void UsesTheSignedMeasurementScaleNeverADifferentOneOfTheReading()
+    {
+        var session = new JObject { ["@id"] = "emh",
+            ["@context"] = "https://open.charging.cloud/contexts/SessionSignatureFormats/EMHCrypt01+json" };
+        JObject Meter(Int32 scale) => new() { ["energyMeterId"] = "meter", ["name"] = "ENERGY_TOTAL", ["obis"] = "1-0:1.8.0",
+            ["unit"] = "WATT_HOUR", ["unitEncoded"] = 30, ["scale"] = scale, ["values"] = new JArray() };
+        JObject Reading(Int32? unitEncoded = null, Int32 scale = -1)
+        {
+            var reading = new JObject { ["timestamp"] = "2026-01-01T00:00:00Z", ["value"] = "6484" };
+            if (unitEncoded is not null)
+                reading["emhUnit"] = new JObject { ["unit"] = "WATT_HOUR", ["unitEncoded"] = unitEncoded, ["scale"] = scale };
+            return reading;
+        }
+        Assert.Multiple(() => {
+            Assert.That(EnergyQuantities.StationReadingEnergy(session, Meter(-1), Reading()).Joules?.ToFixed(),         Is.EqualTo("2334240"));
+            Assert.That(EnergyQuantities.StationReadingEnergy(session, Meter(-1), Reading(30, -1)).Joules?.ToFixed(),   Is.EqualTo("2334240"));
+            var changedScale = EnergyQuantities.StationReadingEnergy(session, Meter(0), Reading(30, -1));
+            Assert.That(changedScale.Joules,  Is.Null);
+            Assert.That(changedScale.Issue,   Is.EqualTo("ENERGY_UNIT_CONFLICT"));
+            var changedCode = EnergyQuantities.StationReadingEnergy(session, Meter(-1), Reading(22, -1));
+            Assert.That(changedCode.Joules,   Is.Null);
+            Assert.That(changedCode.Issue,    Is.EqualTo("ENERGY_UNIT_CONFLICT"));
+        });
+    }
 }

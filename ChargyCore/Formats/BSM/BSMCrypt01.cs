@@ -213,6 +213,8 @@ namespace cloud.charging.open.chargy.Formats.BSM
 
             if (signatureValid)
             {
+                Audit.ReplayFacts.RememberSignature(result, "BSMCrypt01", "ECDSA-secp256r1-SHA256", RawKeyOf(publicKey), buffer,
+                                                    new(snapshot.MA1 ?? "", snapshot.Epoch * 1000));
                 result.Status = VerificationResult.ValidSignature;
                 return result;
             }
@@ -285,6 +287,21 @@ namespace cloud.charging.open.chargy.Formats.BSM
         /// than as bare coordinates, so the point has to be taken out of it first.
         /// </summary>
         /// <param name="PublicKey">The public key of the energy meter.</param>
+        private static String RawKeyOf(PublicKey PublicKey)
+        {
+            if (!String.Equals(PublicKey.Format, "DER", StringComparison.OrdinalIgnoreCase))
+                return PublicKey.Value;
+
+            try
+            {
+                return Convert.ToHexStringLower(ASN1DER.DecodeSubjectPublicKeyInfo(Convert.FromHexString(ChargyLib.CleanHex(PublicKey.Value))).PublicKey);
+            }
+            catch (Exception)
+            {
+                return PublicKey.Value;
+            }
+        }
+
         private static ECVerificationKey? PublicKeyOf(PublicKey PublicKey)
         {
 

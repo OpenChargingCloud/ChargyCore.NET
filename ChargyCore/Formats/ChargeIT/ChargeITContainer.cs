@@ -350,6 +350,64 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
 
         #endregion
 
+        #region TryParseOCPIMeterValues(MeterValueContext, SignedMeterValues, EVSEId, PlaceInfo, ControllerSoftwareVersion)
+
+        /// <summary>
+        /// Read the signed meter values of an "ocpi-2.1" container, which only
+        /// declares the chargeIT BSM profiles and Alfen by their exact names
+        /// (ChargyCore.TS d83e637). The wrapper carries no authenticated operator,
+        /// and no charging tariffs are taken from it.
+        /// </summary>
+        /// <param name="MeterValueContext">What the signed meter values say they are.</param>
+        /// <param name="SignedMeterValues">The signed meter values.</param>
+        /// <param name="EVSEId">The identification of the EVSE the readings came from.</param>
+        /// <param name="PlaceInfo">Where the charging station stands.</param>
+        /// <param name="ControllerSoftwareVersion">The charging station software version the container claims, if any.</param>
+        /// <returns>A record, a reason why it is none, or null for an undeclared profile.</returns>
+        public Object? TryParseOCPIMeterValues(String?   MeterValueContext,
+                                               JArray    SignedMeterValues,
+                                               String    EVSEId,
+                                               JObject?  PlaceInfo,
+                                               String?   ControllerSoftwareVersion)
+        {
+
+            if (MeterValueContext is "https://www.chargeit-mobility.com/contexts/bsm-ws36a-json-v0" or
+                                     "https://www.chargeit-mobility.com/contexts/bsm-ws36a-json-v1")
+            {
+
+                if (bsm is null)
+                    return Unsupported();
+
+                var parsed = bsm.TryParse(EVSEId, ControllerSoftwareVersion, SignedMeterValues);
+
+                return parsed is BSMChargingSession session
+                           ? BuildRecord(
+                                 session,
+                                 EVSEId,
+                                 AddressOf    (PlaceInfo?["address"]     as JObject, DefaultCountry: ""),
+                                 GeoLocationOf(PlaceInfo?["geoLocation"] as JObject),
+                                 ControllerSoftwareVersion,
+                                 ChargingTariffs:    null,
+                                 AnonymousOperator:  true
+                             )
+                           : parsed;
+
+            }
+
+            if (MeterValueContext == "ALFEN")
+                return alfen is not null
+                           ? alfen.TryParse(
+                                 SignedMeterValues.Select(value => Text(value as JObject, "payload") ?? ""),
+                                 new ContainerInfos()
+                             )
+                           : Unsupported();
+
+            return null;
+
+        }
+
+        #endregion
+
         #region (private) Dispatch(...)
 
         /// <summary>
@@ -472,6 +530,17 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
             var first  = meterValues[0];
             var last   = meterValues[^1];
 
+            // Applications display every reading with the measurement's unit code
+            // and scale, so each signed reading must carry exactly those
+            // (ChargyCore.TS cd39980).
+            if (meterValues.Any(meterValue => meterValue.UnitEncoded != first.UnitEncoded ||
+                                              meterValue.Scale       != first.Scale))
+            {
+                var message = i18n.GetMultilanguageText("InconsistentSignedMeterValueUnits");
+                return new SessionCryptoResult(SessionVerificationResult.InvalidSessionFormat, message, Certainty: 0).
+                           AddError(new Error(message, SeverityLevel.High, "InconsistentSignedMeterValueUnits"));
+            }
+
             #region The energy meter and its public key
 
             var energyMeter = new EnergyMeter(
@@ -584,7 +653,8 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
                                                             Address?            Address,
                                                             GeoCoordinate?      GeoLocation,
                                                             String?             ControllerSoftwareVersion,
-                                                            JArray?             ChargingTariffs)
+                                                            JArray?             ChargingTariffs,
+                                                            Boolean             AnonymousOperator = false)
         {
 
             var record = new ChargeTransparencyRecord(
@@ -600,19 +670,31 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
                                              : SessionVerificationResult.InvalidSessionFormat
                          );
 
+            var chargingStation = ChargeITOperator.BuildChargingStation(
+                                      EVSEId,
+                                      Address,
+                                      GeoLocation,
+                                      Firmware:      ControllerSoftwareVersion is not null
+                                                         ? new Firmware(ControllerSoftwareVersion)
+                                                         : null,
+                                      EnergyMeters:  [ Session.EnergyMeter ]
+                                  );
+
+            // An OCPI wrapper has no authenticated operator identity or keys, so it
+            // must not borrow chargeIT's (ChargyCore.TS d83e637).
             record.AddChargingStationOperator(
-                ChargeITOperator.Build(
-                    ChargeITOperator.BuildChargingStation(
-                        EVSEId,
-                        Address,
-                        GeoLocation,
-                        Firmware:      ControllerSoftwareVersion is not null
-                                           ? new Firmware(ControllerSoftwareVersion)
-                                           : null,
-                        EnergyMeters:  [ Session.EnergyMeter ]
-                    ),
-                    ParseChargingTariffs(ChargingTariffs)
-                )
+                AnonymousOperator
+                    ? new ChargingStationOperator(
+                          "",
+                          Contact:           null,
+                          Support:           null,
+                          Privacy:           null,
+                          ChargingStations:  [ chargingStation ]
+                      )
+                    : ChargeITOperator.Build(
+                          chargingStation,
+                          ParseChargingTariffs(ChargingTariffs)
+                      )
             );
 
             record.AddChargingSession(Session.ChargingSession);

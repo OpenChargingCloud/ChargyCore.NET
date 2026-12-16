@@ -176,8 +176,9 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
         /// This reading as a signed reading of a charge transparency record.
         /// </summary>
         public MeasurementValue ToMeasurementValue()
+        {
 
-            => new (
+            var measurementValue = new MeasurementValue(
                    Timestamp,
                    Value,
                    Signatures:    [
@@ -195,6 +196,19 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
                    PaginationId:  MeasurementId,
                    LogBookIndex:  LogBookIndex
                );
+
+            // The original chargeIT descriptor of this reading. Its code and scale
+            // must equal those of the measurement, which are signed and displayed
+            // (ChargyCore.TS cd39980); a record read back checks them.
+            measurementValue.SetFormatProperty("emhUnit", new JObject(
+                new JProperty("unit",         Unit),
+                new JProperty("unitEncoded",  UnitEncoded),
+                new JProperty("scale",        Scale)
+            ));
+
+            return measurementValue;
+
+        }
 
         #endregion
 

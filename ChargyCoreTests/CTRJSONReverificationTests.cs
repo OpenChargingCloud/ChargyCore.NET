@@ -429,6 +429,101 @@ namespace cloud.charging.open.chargy.tests
 
         #endregion
 
+        #region chargeIT EMH records read again as CTR JSON (ChargyCore.TS cd39980)
+
+        private static async Task<JObject> ExportedEMH()
+        {
+
+            var record = await ImportFixture("chargeIT/chargeIT-Testdata-02.chargy");
+
+            Assert.That(SessionStatus(record), Is.EqualTo(SessionVerificationResult.ValidSignature));
+
+            return Export(record);
+
+        }
+
+        private static JObject ExportedMeasurement(JObject Exported)
+            => (JObject) Exported["chargingSessions"]![0]!["measurements"]![0]!;
+
+        [Test]
+        public async Task EMH_VerifiesTheReadingsAgainWithTheSignedUnitCodeAndScale()
+        {
+
+            var exported = await ExportedEMH();
+
+            Assert.Multiple(() => {
+                Assert.That(ExportedMeasurement(exported)["unitEncoded"]?.Value<Int32>(),          Is.EqualTo(30));
+                Assert.That(ExportedMeasurement(exported)["scale"]?.Value<Int32>(),                Is.EqualTo(-1));
+                Assert.That(ExportedReadings(exported)[0]["emhUnit"]?["unitEncoded"]?.Value<Int32>(), Is.EqualTo(30));
+                Assert.That(ExportedReadings(exported)[0]["emhUnit"]?["scale"]?.Value<Int32>(),       Is.EqualTo(-1));
+            });
+
+            var again = await ImportAgain(exported);
+
+            Assert.Multiple(() => {
+                Assert.That(SessionStatus  (again), Is.EqualTo(SessionVerificationResult.ValidSignature), VerificationReport.Format(again));
+                Assert.That(ReadingStatuses(again), Has.All.EqualTo(VerificationResult.ValidSignature));
+            });
+
+        }
+
+        // The displayed energy is value * 10^measurement.scale. A per-reading
+        // descriptor that keeps the signed scale must not let the displayed one move.
+        [TestCase("scale",        0)]
+        [TestCase("unitEncoded", 31)]
+        public async Task EMH_RefusesADisplayedDescriptorThatDiffersFromTheSignedReading(String Property, Int32 Value)
+        {
+
+            var exported = await ExportedEMH();
+
+            ExportedMeasurement(exported)[Property] = Value;
+
+            var again = await ImportAgain(exported);
+
+            Assert.Multiple(() => {
+                Assert.That(SessionStatus  (again), Is.Not.EqualTo(SessionVerificationResult.ValidSignature));
+                Assert.That(ReadingStatuses(again), Has.None.EqualTo(VerificationResult.ValidSignature));
+                Assert.That(ReadingStatuses(again), Has.Some.EqualTo(VerificationResult.InvalidMeasurement));
+            });
+
+        }
+
+        [Test]
+        public async Task EMH_RefusesAPerReadingDescriptorThatDiffersFromTheMeasurement()
+        {
+
+            var exported = await ExportedEMH();
+
+            ExportedReadings(exported)[0]["emhUnit"]!["scale"] = 0;
+
+            var again = await ImportAgain(exported);
+
+            Assert.Multiple(() => {
+                Assert.That(SessionStatus  (again),    Is.Not.EqualTo(SessionVerificationResult.ValidSignature));
+                Assert.That(ReadingStatuses(again)[0], Is.EqualTo(VerificationResult.InvalidMeasurement));
+                Assert.That(again.ChargingSessions[0].Measurements[0].Values[0].Result?.Errors.FirstOrDefault()?.Code,
+                                                       Is.EqualTo("Verification_UnitDescriptorMismatch"));
+            });
+
+        }
+
+        [Test]
+        public async Task EMH_SignsTheMeasurementDescriptorWhenNoPerReadingDescriptorIsStored()
+        {
+
+            var exported = await ExportedEMH();
+
+            foreach (var reading in ExportedReadings(exported))
+                reading.Remove("emhUnit");
+
+            var again = await ImportAgain(exported);
+
+            Assert.That(SessionStatus(again), Is.EqualTo(SessionVerificationResult.ValidSignature), VerificationReport.Format(again));
+
+        }
+
+        #endregion
+
     }
 
 }

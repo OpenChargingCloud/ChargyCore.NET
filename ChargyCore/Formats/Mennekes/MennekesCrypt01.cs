@@ -211,6 +211,8 @@ namespace cloud.charging.open.chargy.Formats.Mennekes
 
                 if (verificationKey.Verify(hash, signature.R, signature.S))
                 {
+                    Audit.ReplayFacts.RememberSignature(result, "Mennekes", "ECDSA-secp192r1-SHA256", "04" + publicKey, signedData,
+                                                        new(measurement.ChargingProcess.MeterId, null));
                     result.Status = VerificationResult.ValidSignature;
                     return result;
                 }

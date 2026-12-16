@@ -281,13 +281,13 @@ namespace cloud.charging.open.chargy.Crypto
 
         #endregion
 
-        #region (private) ReadElement          (Bytes, Offset)
+        #region (internal) ReadElement         (Bytes, Offset)
 
         /// <summary>
         /// Read the tag, length and value position of the element at the given offset.
         /// </summary>
         /// <returns>The tag, where its value starts, how long it is, and where the next element starts.</returns>
-        private static (Byte Tag, Int32 ValueStart, Int32 ValueLength, Int32 NextOffset) ReadElement(ReadOnlySpan<Byte>  Bytes,
+        internal static (Byte Tag, Int32 ValueStart, Int32 ValueLength, Int32 NextOffset) ReadElement(ReadOnlySpan<Byte>  Bytes,
                                                                                                     Int32               Offset)
         {
 
@@ -308,12 +308,12 @@ namespace cloud.charging.open.chargy.Crypto
 
         #endregion
 
-        #region (private) DecodeOID            (Bytes)
+        #region (internal) DecodeOID           (Bytes)
 
         /// <summary>
         /// Decode the value of an OBJECT IDENTIFIER into its dotted form.
         /// </summary>
-        private static String DecodeOID(ReadOnlySpan<Byte> Bytes)
+        internal static String DecodeOID(ReadOnlySpan<Byte> Bytes)
         {
 
             if (Bytes.Length == 0)

@@ -601,11 +601,40 @@ namespace cloud.charging.open.chargy.tests
         [TestCase("01-00:98.08.00.FF",  "ENERGY_TOTAL")]
         [TestCase("1-0:1.7.0*255",      "Total Real Power")]
         [TestCase("1-0:99.99.99*255",   "1-0:99.99.99*255")]
+        // ChargyCore.TS 05e97e3/d290183: total energy registers keep their direction,
+        // other quantities and malformed identifiers stay as they are.
+        [TestCase("1.8.0",              "ENERGY_TOTAL")]
+        [TestCase("0:1.8.0",            "ENERGY_TOTAL")]
+        [TestCase("1-b:1.8.0",          "ENERGY_TOTAL")]
+        [TestCase("1-0:1.8.0",          "ENERGY_TOTAL")]
+        [TestCase("0100010800ff",       "ENERGY_TOTAL")]
+        [TestCase("2.8.0",              "ENERGY_DISCHARGED")]
+        [TestCase("0:2.8.0",            "ENERGY_DISCHARGED")]
+        [TestCase("1-b:2.8.0",          "ENERGY_DISCHARGED")]
+        [TestCase("1-0:2.8.0*255",      "ENERGY_DISCHARGED")]
+        [TestCase("0100020800FF",       "ENERGY_DISCHARGED")]
+        [TestCase("1-b:1.8.1",          "1-b:1.8.1")]
+        [TestCase("1-b:1.9.0",          "1-b:1.9.0")]
+        [TestCase("1-b:1.8.0*",         "1-b:1.8.0*")]
+        [TestCase("7-0:1.8.0",          "7-0:1.8.0")]
+        [TestCase("7:1.8.0",            "7:1.8.0")]
+        [TestCase("prefix:1.8.0",       "prefix:1.8.0")]
+        [TestCase("1-b:1.8.0*255suffix","1-b:1.8.0*255suffix")]
+        [TestCase("1-b:1.8.0\n",        "1-b:1.8.0\n")]
         public void OBIS2MeasurementName_maps_the_well_known_OBIS_numbers(String OBIS, String Expected)
         {
 
             Assert.That(ChargyLib.OBIS2MeasurementName(OBIS),  Is.EqualTo(Expected));
 
+        }
+
+        [Test]
+        public void MeasurementName2Human_names_import_and_export()
+        {
+            Assert.Multiple(() => {
+                Assert.That(ChargyLib.MeasurementName2Human("ENERGY_TOTAL"),       Is.EqualTo("Bezogene Energiemenge"));
+                Assert.That(ChargyLib.MeasurementName2Human("ENERGY_DISCHARGED"),  Is.EqualTo("Rückgespeiste Energiemenge"));
+            });
         }
 
         #endregion

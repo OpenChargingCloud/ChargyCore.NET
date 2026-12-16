@@ -1,3 +1,4 @@
+using cloud.charging.open.chargy.Crypto;
 using System.Globalization;
 using Newtonsoft.Json.Linq;
 using org.GraphDefined.Vanaheimr.Illias;
@@ -83,17 +84,18 @@ public sealed class VerificationReport
             }
             Register("station",direction == "charge");
             Register("vehicle",direction == "discharge");
-            var aux = item["auxiliaryMeterId"]!.Type != JTokenType.Null;
-            if (aux) Register("auxiliary",false);
             if (terms.Any(t => t.Id == "alignment")) expected.Add(("alignment","+"));
-            if (aux || terms.Any(t => t.Id == "estimatedCableLoss")) expected.Add(("estimatedCableLoss","-"));
-            if (aux) expected.Add(("estimatedObcLoss","-"));
+            // Loss estimates are unsigned and never enter a budget. A BMS balance always
+            // needs an OBC loss, so it has no terms at all.
+            if (item["auxiliaryMeterId"]!.Type != JTokenType.Null)
+                throw new InvalidDataException("Invalid balance interval or register count");
             if (!expected.SequenceEqual(terms.Select(t => (t.Id,t.Sign)))) throw new InvalidDataException("Invalid balance terms");
             foreach (var t in terms)
             {
                 var original = t.Id switch {
                     "alignment" => new BalanceTerm("alignment","+","0 J",policy.AlignmentUncertainty),
-                    "station.begin" or "station.end" => new BalanceTerm(t.Id,t.Sign,t.Energy,t.Source,"1",t.Source),
+                    // No station meter signature covers an uncertainty, so a report may not claim one.
+                    "station.begin" or "station.end" => new BalanceTerm(t.Id,t.Sign,t.Energy,null,"1",null),
                     _ => EV.MeasurementUncertainty.FromSource(t.Id,t.Sign,t.Source ?? "")
                 };
                 if (original != t) throw new InvalidDataException("Invalid balance source");
@@ -137,8 +139,30 @@ public sealed class VerificationReport
     }
 
     /// <summary>Perform an offline verification with caller-selected rules and no trust inferred from stored results.</summary>
-    public static async Task<VerificationReport> Create(IEnumerable<FileInfo> inputs, ValidationRules rules,
-                                                         DateTimeOffset? createdAt = null, BalancePolicy? balance = null, MeterTrustPolicy? trust = null)
+    public static Task<VerificationReport> Create(IEnumerable<FileInfo> inputs, ValidationRules rules,
+                                                   DateTimeOffset? createdAt = null, BalancePolicy? balance = null, MeterTrustPolicy? trust = null)
+        => CreateCore(inputs, rules, createdAt, balance, trust, null, null);
+
+    /// <summary>The canonical JSON form of caller-selected EV pins, as ChargyCore.TS archives them.</summary>
+    internal static JArray EVPinsJSON(IEnumerable<DocumentPublicKey> keys) => new(keys.Select(k => {
+        var json = new JObject();
+        if (k.Id is not null) json["id"] = k.Id;
+        if (k.Subject is not null) json["subject"] = k.Subject;
+        if (k.Source is not null) json["source"] = k.Source;
+        if (k.EnergyMeterIds is not null) json["energyMeterIds"] = new JArray(k.EnergyMeterIds);
+        if (k.CertificateRole is not null) json["certificateRole"] = k.CertificateRole;
+        json["algorithm"] = k.Algorithm;
+        json["encodings"] = new JArray(k.Encodings);
+        json["value"] = k.Value;
+        json["keyUsage"] = new JArray(k.KeyUsage);
+        return json;
+    }));
+
+    /// <summary>The observer receives the same live sessions, and their proof checks, that the fresh report describes.</summary>
+    internal static async Task<VerificationReport> CreateCore(IEnumerable<FileInfo> inputs, ValidationRules rules, DateTimeOffset? createdAt,
+                                                              BalancePolicy? balance, MeterTrustPolicy? trust,
+                                                              Action<IReadOnlyList<SignatureHistory.Source>>? observe,
+                                                              IReadOnlyList<DocumentPublicKey>? evPublicKeys)
     {
         trust = trust?.Snapshot();
         balance = balance?.ToJSON().ToObject<BalancePolicy>();
@@ -147,7 +171,8 @@ public sealed class VerificationReport
             ["name"] = f.Name, ["mediaType"] = f.Type, ["bytes"] = f.Data.Length, ["sha256"] = Digest(f.Data.ToArray())
         }));
         var i18n = I18NDictionary.Default();
-        var verifier = new ContentFormatDetector(i18n, ChargeTransparencyFormats.All(i18n), ValidationRules: rules);
+        evPublicKeys = evPublicKeys?.ToArray();
+        var verifier = new ContentFormatDetector(i18n, ChargeTransparencyFormats.All(i18n), ValidationRules: rules, EVPublicKeys: evPublicKeys);
         var result = await verifier.DetectAndConvertContentFormat(files).ConfigureAwait(false);
         var record = result as ChargeTransparencyRecord;
         var policy = new JObject {
@@ -155,11 +180,13 @@ public sealed class VerificationReport
                 ["operator"] = rule.Operator.AsText(), ["threshold"] = rule.Threshold.ToString(CultureInfo.InvariantCulture),
                 ["unit"] = rule.Unit, ["level"] = rule.Level.AsText()
             },
-            ["evPublicKeysSha256"] = null
+            ["evPublicKeysSha256"] = evPublicKeys is null ? null : Digest(Json(EVPinsJSON(evPublicKeys)))
         };
         if (trust is not null) policy["meterKeyTrustSha256"] = Digest(Json(trust.Policy()));
         if (balance is not null) policy["energyBalance"] = balance.ToJSON();
-        return new(new JObject {
+        var sessions = record?.ChargingSessions.Select(s => (Session: s, JSON: Session(s,balance,trust,trust?.Verifier is null ? null :
+            record.Originals.SingleOrDefault(o => o.Sessions.Any(x => ReferenceEquals(s,x)))))).ToArray() ?? [];
+        var json = new JObject {
             ["@context"] = Prefix + (balance is not null ? "4" : trust is null ? "1" : trust.Verifier is null ? "2" : "3"),
             ["software"] = new JObject { ["name"] = "@open-charging-cloud/chargy-core", ["version"] = "0.22.2-dotnet" },
             ["createdAt"] = createdAt?.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
@@ -168,9 +195,11 @@ public sealed class VerificationReport
                 result is SessionCryptoResult invalid ? invalid.Status.AsText() : "unsupported",
             ["recordWarningCount"] = record?.Warnings.Count ?? 0, ["recordErrorCount"] = record?.Errors.Count ?? 0,
             ["invalidDataSetCount"] = record?.InvalidDataSets.Count ?? 0,
-            ["sessions"] = new JArray(record?.ChargingSessions.Select(s => Session(s,balance,trust,trust?.Verifier is null ? null :
-                record.Originals.SingleOrDefault(o => o.Sessions.Any(x => ReferenceEquals(s,x))))) ?? [])
-        }, true);
+            ["sessions"] = new JArray(sessions.Select(s => s.JSON))
+        };
+        var report = new VerificationReport(json, true);
+        observe?.Invoke(sessions.Select(s => new SignatureHistory.Source(s.Session, s.JSON["dimensions"]?["proofChecks"] as JArray)).ToArray());
+        return report;
     }
 
     /// <summary>Recompute from independent original inputs with the original creation time.</summary>

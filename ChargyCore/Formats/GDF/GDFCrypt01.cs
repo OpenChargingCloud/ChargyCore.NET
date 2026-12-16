@@ -18,6 +18,8 @@
 #region Usings
 
 using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
 
 using cloud.charging.open.chargy.Crypto;
 
@@ -61,6 +63,9 @@ namespace cloud.charging.open.chargy.Formats.GDF
         /// The length of the block a GDF energy meter signs.
         /// </summary>
         public const Int32  SignedDataLength  = 320;
+
+        private static readonly Regex obisPattern           = new (@"\A[0-9a-fA-F]{12}\z",            RegexOptions.CultureInvariant);
+        private static readonly Regex authorizationPattern  = new (@"\A(?:[0-9a-fA-F]{2}){0,128}\z",  RegexOptions.CultureInvariant);
 
         #endregion
 
@@ -146,6 +151,24 @@ namespace cloud.charging.open.chargy.Formats.GDF
             try
             {
 
+                // Validate before writing the fixed-width fields: an oversized
+                // identifier would be truncated or overwrite the next field, and a
+                // malformed OBIS code or authorization would be written partially
+                // (ChargyCore.TS d83e637).
+                var energyMeterId  = measurement.EnergyMeterId;
+                var authorization  = chargingSession.AuthorizationStart?.Id ?? "";
+
+                if (energyMeterId.Length == 0                              ||
+                    Encoding.UTF8.GetByteCount(energyMeterId) > 10         ||
+                    energyMeterId.Contains('\0')                           ||
+                    !obisPattern.         IsMatch(measurement.OBIS ?? "")  ||
+                    !authorizationPattern.IsMatch(authorization)           ||
+                    measurement.UnitEncoded is > 255                       ||
+                    measurement.Scale is < -128 or > 127)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(MeasurementValue), "Invalid GDFCrypt01 field width or encoding");
+                }
+
                 ChargyLib.SetText     (buffer, measurement.EnergyMeterId,                          0);
                 ChargyLib.SetTimestamp(buffer, MeasurementValue.Timestamp,                        10);
                 // The OBIS code goes in as the meter spells it, not converted: this
@@ -212,6 +235,8 @@ namespace cloud.charging.open.chargy.Formats.GDF
 
                 if (verificationKey.Verify(hash, signature.R, signature.S))
                 {
+                    Audit.ReplayFacts.RememberSignature(result, "GDFCrypt01", "ECDSA-secp256r1-SHA256",
+                                                        energyMeter.PublicKeys[0].Value.ToLowerInvariant(), buffer.ToArray());
                     result.Status = VerificationResult.ValidSignature;
                     return result;
                 }

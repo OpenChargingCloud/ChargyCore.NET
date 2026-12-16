@@ -1602,6 +1602,98 @@ entry above. The rest:
 
 975 tests pass; no golden report changed.
 
+### `103e9af`…`644cd34` — ChargyCore 0.23.0
+
+Baseline moves to `644cd34`: upstream v0.23.0. `05e97e3`…`c96b5c0` came with
+`port/ts-c96b5c0`; what it missed and what came after:
+
+* **`05e97e3` — measurement names from the OBIS code.** The earlier sync kept the OBIS
+  string as the name. `ChargyLib.ObisEnergyDirection` recognises the import and export
+  registers (`1-b:1.8.0`, `1.8.0*255`, the hexadecimal form and the three special
+  codes), `OBIS2MeasurementName` names them `ENERGY_TOTAL` and `ENERGY_DISCHARGED`, and
+  `EnergyQuantities.StationEnergyDirection` asks the OBIS code first. The KEBA, OCMF-01
+  and SAFE-02/03 golden reports are upstream's again.
+  ✅ `ChargyLibTests`.
+* **`af483c7`, `8420106` — security: the EV reconciliation uses signed terms only.**
+  A station reading's `measurementUncertainty` is not covered by the meter signature;
+  it is ignored and reported as `RECONCILIATION_STATION_UNCERTAINTY_UNSIGNED`. The
+  declared cable and on-board-charger loss estimates are never applied (`Missing` or
+  `Unsigned interval estimate`), the auxiliary load is reported but does not change the
+  residual, and without signed terms for every loss there is no residual and the energy
+  budget stays `BALANCE_UNAVAILABLE`. `VerificationReport.CheckBalance` accepts only
+  station terms without uncertainty and vehicle terms.
+  ✅ `EVExtensionsM2Tests.KeepsUnsignedLossEstimatesOutOfTheResidualAndTheEnergyBudget`,
+  `AuditReportTests.InletBudgetStaysOpenWithoutUnsignedLosses`,
+  `V4AcceptsStationAndVehicleTermsOnlyWithoutStationUncertainty`,
+  `V4RefusesAnImplicitZeroTimeContribution`; the golden EV fixtures moved with upstream's.
+* **`cd39980` — chargeIT/EMH unit code and scale belong to the displayed measurement.**
+  A chargeIT container whose readings differ in unit code or scale is
+  `InvalidSessionFormat` (`InconsistentSignedMeterValueUnits`); each reading keeps its
+  original descriptor as `emhUnit`, and `EMHCrypt01` refuses a reading whose descriptor
+  is not the measurement's (`Verification_UnitDescriptorMismatch`). The energy of a
+  station reading is computed from the signed descriptor (`ENERGY_UNIT_CONFLICT`).
+  ✅ `CTRJSONReverificationTests`, `EnergyNormalizationTests`.
+* **`d83e637` — format hardening.**
+  * *EDL XML* (`XMLContainerFormat`) is read now, where it used to stop as upstream did:
+    a namespace-free `signedMeterValues` root of at least two `signedMeterValue`s, each
+    with exactly the five fields of the `ECDSA192SHA256`/`EDL` profile, binary fields in
+    canonical hex or base64 of their exact length, unit 30 and zero padding, all of one
+    meter, key, OBIS code, scale, authorization and start. The session gets the context
+    `EMHCrypt01.EDLXMLSessionContext`, under which `EMHCrypt01` signs the authorization as
+    the complete 128 byte binary field. The detector recognises the root name instead of
+    trying the container after a failed SAFE parse.
+  * *OCPI*: every `signed_values` entry is verified, and all of them must be complete
+    OCMF documents of one session (`OCMFFormat.TryParse(…, ExactEnvelope: true)`). The
+    `ocpi-2.1` container has its own validation now instead of the chargeIT reader's:
+    nested objects, costs and meter fields are checked before anything is dispatched,
+    only the chargeIT BSM profiles and `ALFEN` are accepted by their exact names, and the
+    operator is anonymous (`""`, no contact, no keys). The detector routes both shapes
+    explicitly.
+  * *OCMF*: the grouping key is a JSON array, so a `|` inside an identifier cannot merge
+    two sessions.
+  * *GDF*: meter id (at most 10 bytes, no NUL), OBIS code (12 hex digits),
+    authorization (at most 128 bytes of hex), unit code and scale are validated before
+    the fixed-width fields are written. `GDFCrypt01Tests` use a 10 byte meter id and the
+    hexadecimal OBIS code now.
+  * The `ReplayFacts` hooks in the format verifiers belong to the long-term
+    verification below.
+  ✅ `FormatAuditTests`, the counterpart of upstream's `FormatAudit.tests.ts`; the EDL and
+  GDF vectors are copied byte for byte. Upstream's GDF measurement details (the
+  32 byte header) have no counterpart, because this port renders no GDF details.
+* **`2940f13` (missed by the earlier sync) — an evidence package is not an archive.**
+  A `.vep`/`.vepl` file, or a ZIP holding `evidence.vep` and `timestamps/0001.cose` or
+  `manifest.mcbor` and `reports/verification.mcbor`, is not unpacked by the importer.
+  ✅ `FormatAuditTests.AnEvidencePackageIsNeverImportedAsAPlainArchive`; the
+  conformance vector `fixture:time/alfen.vep` agrees again.
+* **`040b4e6`, `8823309`, `d83e637`, `65cd228`, `bb54063` — offline long-term
+  verification v1 to v3** (`Audit/LongTermVerification`, `LongTermPolicy`,
+  `EvidenceTimestamps`, `TimeRounds`, `RFC3161`, `TimeQuorum`, `SignatureHistory`,
+  `ReplayFacts`; the three report schemas are embedded byte for byte). COSE evidence
+  timestamps and post-quantum archive renewals, historical signer roles and WWCP
+  checkpoint quorums replayed from the signatures the format verifiers remember
+  (Alfen, BSM, ChargePoint, EDL40, EMH, GDF, Mennekes, PCDF, document signatures),
+  independent time quorums with RFC 3161 tokens and full archive renewals. Security
+  (`bb54063`): each time round and evidence timestamp is hashed once per algorithm, so a
+  crafted archive cannot make the verification quadratic. `EvidenceCose` gains the
+  algorithm-agile primitives of `213634d`; the rest of `213634d` only moves code between
+  modules. Where it differs: the evidence package of this port is ES384-only and always
+  signed (no `allowUnsigned`), so manifest and report trust keys are ES384 keys; the
+  pinned EV keys of a long-term report are new internal plumbing
+  (`LongTermVerificationOptions.EVPublicKeys`); the WWCP verifier also pins the effective
+  tree and checkpoint, and has no revocation list (`revokedFrom` is always null); the
+  schemas are checked by an internal draft-07 subset validator instead of Ajv.
+  ✅ `LongTerm/LongTermVerificationTests`, `SignatureHistoryTests`, `TimeQuorumTests`,
+  `TimeRoundHashingTests`, test for test upstream's four files; fixtures `time/`,
+  `VerificationReport/historical.key-policy.json` and `poi-trust.json` byte for byte.
+* `6792368`, `2f19709`, `8fbb5d5` and `f53f0f7` are dependencies and CI.
+
+The EDL container names no charging station; upstream writes one with the
+identification `""`. `ChargingStation.TryParse` needs an identification, so the
+station is added as an object, and a record written out and read in again loses it.
+
+1086 tests pass; the conformance suite reports no difference between this port and
+upstream v0.23.0 (252 vectors agree, 56 known, golden 38/38).
+
 ---
 
 ## 7c. Known limitations of this port

@@ -239,6 +239,9 @@ namespace cloud.charging.open.chargy.Formats.Alfen
 
                 if (result.Status != VerificationResult.ValidSignature)
                     AddVerificationError(result, "Verification_SignatureMismatch");
+                else
+                    Audit.ReplayFacts.RememberSignature(result, "Alfen", Audit.ReplayFacts.ECDSAProfile(publicKey.Algorithm?.Name ?? ""),
+                                                        publicKeyBytes, buffer.ToArray());
 
                 return result;
 

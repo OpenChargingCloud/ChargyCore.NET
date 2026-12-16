@@ -549,9 +549,13 @@ namespace cloud.charging.open.chargy.Crypto
                 // The suite hashes the canonical bytes itself, with the digest the
                 // algorithm names; the DER or compact shape of the signature is
                 // detected rather than assumed.
-                return Described(suite.Verify(signedBytes, signatureBytes, publicKeyBytes)
-                                     ? DocumentSignatureStatus.ValidSignature
-                                     : DocumentSignatureStatus.InvalidSignature);
+                var outcome = Described(suite.Verify(signedBytes, signatureBytes, publicKeyBytes)
+                                            ? DocumentSignatureStatus.ValidSignature
+                                            : DocumentSignatureStatus.InvalidSignature);
+
+                Audit.ReplayFacts.RememberSignature(outcome, "JCS", algorithm, publicKeyBytes, signedBytes);
+
+                return outcome;
 
             }
             catch (Exception exception)

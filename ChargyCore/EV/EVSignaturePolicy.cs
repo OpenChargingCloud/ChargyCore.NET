@@ -254,6 +254,8 @@ namespace cloud.charging.open.chargy.EV
 
                 assessments.Add(new EVSignatureAssessment(index, coveredProperties, contextBound, issuerBound, authorization, findings));
                 signatures. Add(math);
+                Audit.ReplayFacts.Receipts.AddOrUpdate(math, new(Policy.Receipt.AsText(), counter ? "stationCountersignature" : party,
+                    expectedSubject, Object[Policy.Receipt == EVReceipt.ScheduledReading ? "issuedAt" : "timestamp"]?.DeepClone()));
 
             }
 

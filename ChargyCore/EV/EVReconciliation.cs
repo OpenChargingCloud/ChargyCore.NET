@@ -67,13 +67,20 @@ namespace cloud.charging.open.chargy.EV
 
         /// <summary>
         /// Reconcile the cumulative station, EV primary and optional EV
-        /// auxiliary energy registers over their common observed interval,
-        /// in exact joules before any display rounding:
-        /// charge: residual = (E_station - E_ev) - E_aux (BMS only) - E_cableLoss (unless referenceMeter) - E_obcLoss (BMS only);
-        /// discharge: residual = (E_ev - E_station) - the same terms.
-        /// "withinTolerance" requires |residual| &lt;= the sum of all stated
-        /// uncertainties, "deviation" is reported beyond, and "unknown" whenever
-        /// a register, the common interval, a loss term or an uncertainty is missing.
+        /// auxiliary energy registers over their common observed interval.
+        /// The physical balance is (E_station - E_ev) - E_aux (BMS only) - E_cableLoss
+        /// (unless referenceMeter) - E_obcLoss (BMS only) for charging, with the first
+        /// two terms swapped for discharge. The loss estimates exist only in the unsigned
+        /// evReconciliation summary and never enter it, so a residual is computed only for
+        /// a reference meter: residual = E_station - E_ev (charge) or E_ev - E_station
+        /// (discharge), in exact joules before display rounding. Every other measuring
+        /// point reports the signed difference and the open loss terms.
+        /// "withinTolerance" requires |residual| &lt;= the sum of the stated endpoint
+        /// uncertainties, "deviation" is reported beyond, and "unknown" whenever a
+        /// register, the common interval, a loss term or an uncertainty is missing.
+        /// No station meter signature covers a reading's measurementUncertainty, so the
+        /// station endpoints never contribute an uncertainty and the verdict stays
+        /// "unknown" until a signed source exists (ChargyCore.TS 0.23.0).
         /// Null when there is nothing to reconcile.
         /// </summary>
         /// <param name="Session">The charging session, as JSON.</param>
@@ -159,11 +166,18 @@ namespace cloud.charging.open.chargy.EV
                 if (ev?.Delta is not null)
                     result.EVEnergy = ev.Delta;
 
+                // Station meter signatures cover the register value, never measurementUncertainty.
+                // An unsigned uncertainty could widen or narrow the tolerance at will, so it
+                // never enters a verdict or an energy budget.
+                if (EVJSON.Objects(station?["values"]).Any(value => value.Property("measurementUncertainty") is not null))
+                    findings.Add(EVFinding.Info("RECONCILIATION_STATION_UNCERTAINTY_UNSIGNED",
+                                                "The station reading uncertainty is not covered by the meter signature and is ignored."));
+
                 var stationPoints = OrderedPoints(EVJSON.Objects(station?["values"]).Select(value => new EnergyPoint(
                                                       EVJSON.JSString(value["timestamp"]),
                                                       station is not null ? EnergyQuantities.StationReadingJoules(Session, station, value) : null,
-                                                      value["measurementUncertainty"] is null ? null : ParseMetrologicalEnergyToJoules(EVJSON.Str(value["measurementUncertainty"])),
-                                                      EVJSON.Str(value["measurementUncertainty"])
+                                                      null,
+                                                      null
                                                   )));
 
                 Dictionary<Int64, EnergyPoint> VehiclePoints(EVMeasurementSeriesVerificationResult? Result)
@@ -277,49 +291,23 @@ namespace cloud.charging.open.chargy.EV
                         if (load is not null)
                         {
                             result.EVAuxiliaryEnergy  = EnergyText(load.Energy);
-                            residual                  = EnergyQuantities.SubtractQuantities(residual, load.Energy);
-                            bound                     = bound.HasValue && load.Uncertainty.HasValue
-                                                            ? EnergyQuantities.SubtractQuantities(bound.Value, -load.Uncertainty.Value)
-                                                            : null;
                             result.Status             = result.Status.Worst(aux?.Status ?? EVVerificationStatus.Warning);
                         }
 
-                        var complete = !needsAux || load is not null;
-                        var losses = new List<BalanceTerm>();
-                        var terms    = new List<String>();
+                        // Loss estimates exist only in the unsigned evReconciliation summary. A declared
+                        // loss could absorb any overbilling, so a balance that needs one stays open.
+                        var losses = new List<String>();
 
                         if (EVJSON.Str(ev?.MeasuringPoint) != "referenceMeter")
-                            terms.Add("estimatedCableLoss");
+                            losses.Add("estimatedCableLoss");
 
                         if (needsAux)
-                            terms.Add("estimatedObcLoss");
+                            losses.Add("estimatedObcLoss");
 
-                        foreach (var term in terms)
-                        {
+                        foreach (var term in losses)
+                            Unresolved((declared?.Property(term) is null ? "Missing" : "Unsigned") + " interval estimate: " + term);
 
-                            var text = declared?[term];
-                            var loss = text is null ? null : ParseMetrologicalEnergyToJoules(EVJSON.Str(text));
-
-                            if (!loss.HasValue || loss.Value.IsNegative)
-                            {
-                                Unresolved("Missing or invalid interval estimate: " + term);
-                                complete = false;
-                                continue;
-                            }
-
-                            residual = EnergyQuantities.SubtractQuantities(residual, loss.Value);
-
-                            var uncertainty = EnergyUncertaintyJoules(EVJSON.Str(text) ?? "");
-
-                            losses.Add(MeasurementUncertainty.FromSource(term, "-", EVJSON.Str(text)!));
-
-                            bound = bound.HasValue && uncertainty.HasValue
-                                        ? EnergyQuantities.SubtractQuantities(bound.Value, -uncertainty.Value)
-                                        : null;
-
-                        }
-
-                        if (complete)
+                        if (losses.Count == 0)
                         {
 
                             result.Residual = EnergyText(residual);
@@ -334,15 +322,13 @@ namespace cloud.charging.open.chargy.EV
                                     var sign = (time == end) == positive ? "+" : "-";
                                     snapped |= point.Snapped;
                                     result.Contributions.Add(id == "station"
-                                        ? new BalanceTerm(name,sign,point.Energy!.Value.ToFixed()+" J",point.Source,"1",point.Source)
+                                        ? new BalanceTerm(name,sign,point.Energy!.Value.ToFixed()+" J",null,"1",null)
                                         : MeasurementUncertainty.FromSource(name,sign,point.Source!));
                                 }
                             }
                             Endpoints("station", stationPoints, Direction == "charge");
                             Endpoints("vehicle", primary, Direction == "discharge");
-                            if (auxiliary is not null) Endpoints("auxiliary", auxiliary, false);
                             if (snapped) result.Contributions.Add(new("alignment","+","0 J",null));
-                            result.Contributions.AddRange(losses);
 
                             if (bound.HasValue)
                             {
@@ -352,11 +338,11 @@ namespace cloud.charging.open.chargy.EV
 
                                 if (result.Verdict == "deviation")
                                     findings.Add(EVFinding.Warning("RECONCILIATION_DEVIATION",
-                                                                   "Residual exceeds the sum of stated endpoint and loss uncertainties."));
+                                                                   "Residual exceeds the sum of stated endpoint uncertainties."));
 
                             }
                             else
-                                Unresolved("Absolute uncertainty missing for an interval endpoint or loss estimate.");
+                                Unresolved("Absolute uncertainty missing for an interval endpoint.");
 
                         }
 

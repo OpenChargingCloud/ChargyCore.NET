@@ -16,6 +16,7 @@
     <!-- The i18n dictionary and the default validation rules are shared verbatim with
          ChargyCore.TS and are embedded so that consumers need no side-car files. -->
     <EmbeddedResource Include="Audit\verification-*.schema.json" />
+    <EmbeddedResource Include="Audit\long-term-verification-v*.schema.json" />
     <EmbeddedResource Include="Resources\i18n.json" />
     <EmbeddedResource Include="Resources\validationRules.json" />
   </ItemGroup>

@@ -18,7 +18,7 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
 ### Added
 
 - **The port of [ChargyCore.TS](https://github.com/OpenChargingCloud/ChargyCore.TS)**,
-  following upstream up to `103e9af` (v0.22.2). Every one of the shared test fixtures is
+  following upstream up to `644cd34` (v0.23.0). Every one of the shared test fixtures is
   byte-identical with upstream, and the verification reports are compared line by line
   against upstream's golden files.
 
@@ -37,7 +37,7 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
     payload missing `MS`/`GS`, `PG` or `IS` is `InvalidSessionFormat` without a
     message, as upstream's parser reports it.
   - **Representations:** plain files, the chargeIT, Chargy, SAFE XML, PTB, OCPI and
-    generic XML containers, tar, ZIP, tar.gz and similar archives, and PDF/A-3
+    EDL XML containers, tar, ZIP, tar.gz and similar archives, and PDF/A-3
     files carrying a record as an embedded file.
   - **Live link:** `ChargeTransparencyLiveLinkClient` follows a charging session while
     it happens, including signed log messages and document signatures.
@@ -75,6 +75,22 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
     byte as upstream does, through Styx. Energy is compared in exact joules
     (`EnergyQuantities`, `ExactDecimal`). A verified charging session publishes its
     `evVerificationResult` under upstream's JSON property names.
+
+- **Offline long-term verification** (`Audit.LongTermVerification`, upstream v0.23.0):
+  reports v1 to v3 over verification evidence packages, with COSE evidence timestamps,
+  post-quantum archive renewals, historical signer roles, WWCP checkpoint quorums,
+  independent time quorums and RFC 3161 tokens. Every time round and timestamp is
+  hashed once per algorithm.
+
+- **EV reconciliation uses signed terms only** (upstream v0.23.0, security): an unsigned
+  station uncertainty and declared cable or on-board-charger losses no longer enter
+  the residual or the energy budget.
+
+- **Hardened formats** (upstream v0.23.0): EDL XML containers are verified, every entry
+  of an OCPI envelope is verified, `ocpi-2.1` is validated and gets no operator
+  identity of its own, chargeIT/EMH readings must sign the displayed unit and scale,
+  GDF fields are checked for their width, and an evidence package is never imported as
+  a plain archive.
 
 - **`cloud.charging.open.chargy.qrcodes`**, a separate package that reads records from
   QR code images (PNG, JPEG, GIF, WEBP, BMP and SVG), so that consumers who never see a

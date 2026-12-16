@@ -17,13 +17,15 @@
 
 #region Usings
 
-using System.Text;
-using System.Text.RegularExpressions;
+using System.Buffers.Binary;
+using System.Globalization;
+using System.Xml;
 using System.Xml.Linq;
 
-using org.GraphDefined.Vanaheimr.Illias;
+using Newtonsoft.Json.Linq;
 
 using cloud.charging.open.chargy.IO;
+using cloud.charging.open.chargy.Formats.EMH;
 
 #endregion
 
@@ -31,33 +33,30 @@ namespace cloud.charging.open.chargy.Formats.XMLContainer
 {
 
     /// <summary>
-    /// The generic XML container format.
+    /// The EDL XML container: a namespace-free list of signed meter values, each
+    /// carrying the public key, the signature and the complete 320 byte message an
+    /// EDL meter signed (ChargyCore.TS d83e637).
     ///
-    /// A plainer relative of the SAFE container: a list of signed meter values,
-    /// each with its own public key, signature, signature method and encoding, and
-    /// nothing at all about the charging station. It exists because several vendors
-    /// ship this shape, and Chargy has to be able to say something better about it
-    /// than "unreadable file".
-    ///
-    /// What it can say is limited, and deliberately so. The container is read and
-    /// checked for internal consistency — one public key throughout, one signature
-    /// method, one encoding — and then reported as a format whose signed values
-    /// cannot be turned into a charging session. **ChargyCore.TS stops at the same
-    /// point**: the conversion is left as a ToDo there, and inventing one here
-    /// would mean this port claiming to verify something the reference
-    /// implementation does not.
-    ///
-    /// The consistency checks are not wasted for that. A container that mixes two
-    /// public keys is a file assembled from several charging sessions, and saying
-    /// so is more useful than saying nothing.
+    /// Only the documented EDL envelope is decoded. The public key, the signature
+    /// and the message are binary and are never round-tripped through text; a
+    /// permissive decoder that ignores trailing or non-canonical characters would
+    /// let two different files show the same values. Every reading must belong to
+    /// the same meter, key, OBIS code, scale, authorization and start, and at
+    /// least two are needed for a session. The decoded readings are not trusted:
+    /// EMHCrypt01 verifies every reconstructed 320 byte message in the normal
+    /// session verification step.
     /// </summary>
     /// <param name="I18N">The dictionary used to describe what went wrong.</param>
-    public partial class XMLContainerFormat(I18NDictionary I18N) : IXMLChargeTransparencyFormat
+    public class XMLContainerFormat(I18NDictionary I18N) : IXMLChargeTransparencyFormat
     {
 
         #region Data
 
         private readonly I18NDictionary i18n = I18N;
+
+        private const Int32 PublicKeyLength  =  48;
+        private const Int32 SignatureLength  =  50;
+        private const Int32 MessageLength    = 320;
 
         #endregion
 
@@ -75,7 +74,7 @@ namespace cloud.charging.open.chargy.Formats.XMLContainer
         #region TryParseXML(Document)
 
         /// <summary>
-        /// Try to read a charge transparency record from a generic XML container.
+        /// Try to read a charge transparency record from an EDL XML container.
         /// </summary>
         /// <param name="Document">An XML document.</param>
         public Object TryParseXML(XDocument Document)
@@ -84,117 +83,102 @@ namespace cloud.charging.open.chargy.Formats.XMLContainer
             try
             {
 
-                var publicKey             = "";
-                var signatureMethod       = "";
-                var encodingMethod        = "";
-                var meterValueSignatures  = new List<String>();
-                var encodedMeterValues    = new List<String>();
+                var root = Document.Root;
 
-                var valueLists = ElementsByLocalName(Document, "signedMeterValues").ToArray();
+                if (Document.DocumentType is not null ||
+                    root is null                      ||
+                    root.Name.NamespaceName != ""     ||
+                    root.Name.LocalName     != "signedMeterValues")
+                {
+                    throw new FormatException("Expected a namespace-free EDL container");
+                }
 
-                if (valueLists.Length == 1)
-                    foreach (var value in ElementsByLocalName(valueLists[0], "signedMeterValue"))
-                    {
+                var readings  = Elements(root).Select(Reading).ToArray();
 
-                        #region The public key, which this container makes optional
+                if (readings.Length < 2)
+                    throw new FormatException("Incomplete or mixed EDL session");
 
-                        var publicKeyElement = ElementsByLocalName(value, "publicKey").FirstOrDefault();
+                var first     = readings[0];
+                var last      = readings[^1];
 
-                        if (publicKeyElement is not null)
-                        {
+                if (readings.Any(item => item.Key           != first.Key           ||
+                                         item.Meter         != first.Meter         ||
+                                         item.OBIS          != first.OBIS          ||
+                                         item.Scale         != first.Scale         ||
+                                         item.Authorization != first.Authorization ||
+                                         item.Start         != first.Start))
+                {
+                    throw new FormatException("Incomplete or mixed EDL session");
+                }
 
-                            var decoded = Decode(publicKeyElement);
+                var id = first.Meter + "/" + first.PaginationId + "/" + last.PaginationId;
 
-                            if (decoded is null)
-                                return Invalid("Unkown public key encoding within the given XML container!");
+                var json = new JObject(
+                               new JProperty("@id",       id),
+                               new JProperty("@context",  "https://open.charging.cloud/contexts/CTR+json"),
+                               new JProperty("certainty", 1),
+                               new JProperty("chargingSessions", new JArray(
+                                   new JObject(
+                                       new JProperty("@id",                 id),
+                                       new JProperty("@context",            EMHCrypt01.EDLXMLSessionContext),
+                                       new JProperty("begin",               first.Timestamp),
+                                       new JProperty("end",                 last. Timestamp),
+                                       new JProperty("authorizationStart",  new JObject(
+                                           new JProperty("@id",        first.Authorization),
+                                           new JProperty("timestamp",  first.Start)
+                                       )),
+                                       new JProperty("measurements",        new JArray(
+                                           new JObject(
+                                               new JProperty("energyMeterId",  first.Meter),
+                                               new JProperty("obis",           first.OBIS),
+                                               new JProperty("name",           ChargyLib.OBIS2MeasurementName(first.OBIS)),
+                                               new JProperty("unit",           "Wh"),
+                                               new JProperty("unitEncoded",    30),
+                                               new JProperty("scale",          first.Scale),
+                                               new JProperty("values",         new JArray(readings.Select(item => item.Value)))
+                                           )
+                                       ))
+                                   )
+                               ))
+                           );
 
-                            if (decoded.Length == 0)
-                                return Invalid("The public key within the given XML container must not be empty!");
+                if (ChargeTransparencyRecord.TryParse(json, out var record) && record is not null)
+                {
 
-                            if (publicKey.Length == 0)
-                                publicKey = decoded;
+                    // The container names no charging station. Added as an object,
+                    // because a station read from JSON needs an identification.
+                    record.AddChargingStation(
+                        new ChargingStation(
+                            "",
+                            EnergyMeters: [
+                                new EnergyMeter(
+                                    first.Meter,
+                                    PublicKeys: [
+                                        new PublicKey(
+                                            "04" + first.Key,
+                                            new OIDInfo("secp192r1"),
+                                            Format:    "SEC1",
+                                            Encoding:  "hex"
+                                        )
+                                    ]
+                                )
+                            ]
+                        )
+                    );
 
-                            else if (decoded != publicKey)
-                                return Invalid("Invalid mixture of different public keys within the given XML container!");
+                    return record;
 
-                        }
+                }
 
-                        #endregion
-
-                        #region The signature over the meter value
-
-                        var signatureElement = ElementsByLocalName(value, "meterValueSignature").FirstOrDefault();
-
-                        if (signatureElement is not null)
-                        {
-
-                            var decoded = Decode(signatureElement);
-
-                            if (decoded is null)
-                                return Invalid("Unkown meter value signature encoding within the given XML container!");
-
-                            if (decoded.Length == 0)
-                                return Invalid("The meter value signature within the given XML container must not be empty!");
-
-                            meterValueSignatures.Add(decoded);
-
-                        }
-
-                        #endregion
-
-                        #region ..., and every value has to agree with the others about how it was signed
-
-                        var currentSignatureMethod = TextOf(value, "signatureMethod");
-
-                        if (signatureMethod.Length == 0)
-                            signatureMethod = currentSignatureMethod;
-
-                        else if (currentSignatureMethod != signatureMethod)
-                            return Invalid("Invalid mixture of different signature methods within the given XML container!");
-
-                        var currentEncodingMethod = TextOf(value, "encodingMethod");
-
-                        if (encodingMethod.Length == 0)
-                            encodingMethod = currentEncodingMethod;
-
-                        else if (currentEncodingMethod != encodingMethod)
-                            return Invalid("Invalid mixture of different signed data formats within the given XML container!");
-
-                        #endregion
-
-                        #region The signed meter value itself, without which there is nothing to verify
-
-                        var encodedValue = ElementsByLocalName(value, "encodedMeterValue").FirstOrDefault();
-
-                        if (encodedValue is null)
-                            return Invalid("The signed data tag within the given XML container must not be empty!");
-
-                        var encodedText = Decode(encodedValue);
-
-                        if (encodedText is null)
-                            return Invalid("Unkown signed data encoding within the given XML container!");
-
-                        if (encodedText.Length == 0)
-                            return Invalid("The signed data value within the given XML container must not be empty!");
-
-                        encodedMeterValues.Add(encodedText);
-
-                        #endregion
-
-                    }
-
-                // Everything above holds together, and still nothing can be made of
-                // it: which format the signed values are in is not something this
-                // container says, and ChargyCore.TS does not work it out either.
-                return Invalid("UnknownOrInvalidChargingSessionFormat");
+                throw new FormatException("Invalid EDL charge transparency record");
 
             }
-            catch (Exception exception)
+            catch (Exception)
             {
                 return new SessionCryptoResult(
                            SessionVerificationResult.InvalidSessionFormat,
-                           i18n.GetMultilanguageText($"Exception occured: {exception.Message}"),
-                           Exception: exception
+                           i18n.GetMultilanguageText("UnknownOrInvalidChargingSessionFormat"),
+                           Certainty: 0
                        );
             }
 
@@ -203,92 +187,176 @@ namespace cloud.charging.open.chargy.Formats.XMLContainer
         #endregion
 
 
-        #region (private) Invalid   (MessageKey)
+        #region (private) EDLReading
 
-        /// <summary>
-        /// Report that the document is not a usable XML container.
-        /// </summary>
-        /// <param name="MessageKey">The i18n key of the reason.</param>
-        private SessionCryptoResult Invalid(String MessageKey)
-
-            => new (
-                   SessionVerificationResult.InvalidSessionFormat,
-                   i18n.GetMultilanguageText(MessageKey)
-               );
+        private sealed record EDLReading(String   Key,
+                                         String   Meter,
+                                         String   OBIS,
+                                         Int32    Scale,
+                                         String   Authorization,
+                                         String   Start,
+                                         String   Timestamp,
+                                         String   PaginationId,
+                                         JObject  Value);
 
         #endregion
 
-        #region (private, static) Decode    (Element)
+        #region (private, static) Reading   (Element)
 
         /// <summary>
-        /// The contents of an element, decoded the way its "encoding" attribute
-        /// says — or null when it names an encoding this container does not have.
+        /// Decode one signed meter value of the EDL profile.
         /// </summary>
-        /// <param name="Element">An element carrying encoded text.</param>
-        private static String? Decode(XElement Element)
+        private static EDLReading Reading(XElement Element)
         {
 
-            var encoding = Element.Attribute("encoding")?.Value.Trim().ToLowerInvariant() ?? "";
-            var text     = Element.Value.Trim();
+            var fields = Elements(Element);
 
-            try
+            if (Element.Name.LocalName != "signedMeterValue" ||
+                fields.Count           != 5                  ||
+                Field(fields, "signatureMethod").Value.Trim() != "ECDSA192SHA256" ||
+                Field(fields, "encodingMethod"). Value.Trim() != "EDL")
             {
-
-                return encoding switch {
-
-                           ""       or
-                           "plain"  => text,
-
-                           "base32" => Encoding.UTF8.GetString(text.FromBASE32()).Trim(),
-                           "base64" => Encoding.UTF8.GetString(Convert.FromBase64String(text)).Trim(),
-
-                           // Some people put whitespace, '-' or ':' into the
-                           // hexadecimal form.
-                           "hex"    => Encoding.UTF8.GetString(
-                                           Convert.FromHexString(NonHexRegex().Replace(text, ""))
-                                       ).Trim(),
-
-                           _        => null
-
-                       };
-
+                throw new FormatException("Unsupported EDL profile");
             }
-            catch (Exception)
+
+            var key        = Convert.ToHexStringLower(Binary(fields, "publicKey",           PublicKeyLength));
+            var signature  =                          Binary(fields, "meterValueSignature", SignatureLength);
+            var bytes      =                          Binary(fields, "encodedMeterValue",   MessageLength);
+
+            String Hex(Int32 Begin, Int32 End)
+                => Convert.ToHexStringLower(bytes, Begin, End - Begin);
+
+            if (bytes[29] != 30                                     ||
+                bytes.AsSpan(173).ContainsAnyExcept((Byte) 0)       ||
+                Convert.ToHexStringLower(signature, 48, 2) != Hex(39, 41))
             {
-                return null;
+                throw new FormatException("Unsupported EDL unit, padding or logbook index");
             }
+
+            var timestamp     = Timestamp(bytes, 10);
+            var paginationId  = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(19)).ToString("x8", CultureInfo.InvariantCulture);
+
+            var value = new JObject(
+                            new JProperty("timestamp",     timestamp),
+                            new JProperty("value",         BinaryPrimitives.ReadUInt64LittleEndian(bytes.AsSpan(31)).ToString(CultureInfo.InvariantCulture)),
+                            new JProperty("statusMeter",   Hex(14, 15)),
+                            new JProperty("secondsIndex",  BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(15))),
+                            new JProperty("paginationId",  paginationId),
+                            new JProperty("logBookIndex",  Hex(39, 41)),
+                            new JProperty("signatures",    new JArray(
+                                new JObject(
+                                    new JProperty("r", Convert.ToHexStringLower(signature,  0, 24)),
+                                    new JProperty("s", Convert.ToHexStringLower(signature, 24, 24))
+                                )
+                            ))
+                        );
+
+            return new EDLReading(
+                       key,
+                       Hex(0, 10),
+                       ChargyLib.ParseOBIS(Hex(23, 29)),
+                       (SByte) bytes[30],
+                       Hex(41, 169),
+                       Timestamp(bytes, 169),
+                       timestamp,
+                       paginationId,
+                       value
+                   );
 
         }
 
         #endregion
 
-        #region (private, static) XML helpers
+        #region (private, static) Elements  (Parent)
 
         /// <summary>
-        /// Every descendant with the given local name, whatever its namespace.
+        /// The child elements of the given element. Namespaced children and text
+        /// beside them make the structure ambiguous and are refused.
         /// </summary>
-        private static IEnumerable<XElement> ElementsByLocalName(XContainer  Parent,
-                                                                 String      LocalName)
+        private static List<XElement> Elements(XElement Parent)
+        {
 
-            => Parent.Descendants().Where(element => element.Name.LocalName == LocalName);
+            var children = Parent.Elements().ToList();
 
-        /// <summary>
-        /// The trimmed, lower cased text of the first descendant with the given local name.
-        /// </summary>
-        private static String TextOf(XElement  Parent,
-                                     String    LocalName)
+            if (children.Any(child => child.Name.NamespaceName != "") ||
+                Parent.Nodes().OfType<XText>().Any(text => text.Value.Trim() != ""))
+            {
+                throw new FormatException("Ambiguous XML structure");
+            }
 
-            => ElementsByLocalName(Parent, LocalName).FirstOrDefault()?.Value.Trim().ToLowerInvariant() ?? "";
+            return children;
+
+        }
 
         #endregion
 
-        #region (private) Regular expressions
+        #region (private, static) Field     (Children, Name)
 
-        [GeneratedRegex("[^a-fA-F0-9]")]
-        private static partial Regex NonHexRegex();
+        /// <summary>
+        /// The first child of the given name, which must be a single text field.
+        /// </summary>
+        private static XElement Field(IEnumerable<XElement>  Children,
+                                      String                 Name)
+        {
+
+            var child = Children.FirstOrDefault(entry => entry.Name.LocalName == Name);
+
+            if (child is null || child.HasElements)
+                throw new FormatException("Expected a single text field");
+
+            return child;
+
+        }
 
         #endregion
 
+        #region (private, static) Binary    (Children, Name, Length)
+
+        /// <summary>
+        /// The public key, the signature and the signed message are binary. They are
+        /// accepted only in their canonical hex or base64 form and with their exact length.
+        /// </summary>
+        private static Byte[] Binary(IEnumerable<XElement>  Children,
+                                     String                 Name,
+                                     Int32                  Length)
+        {
+
+            var node      = Field(Children, Name);
+            var encoding  = node.Attribute("encoding")?.Value.Trim().ToLowerInvariant();
+            var text      = new String(node.Value.Where(c => c is not (' ' or '\t' or '\r' or '\n')).ToArray());
+
+            var bytes     = encoding switch {
+                                "hex"    => Convert.FromHexString   (text),
+                                "base64" => Convert.FromBase64String(text),
+                                _        => throw new FormatException("Unsupported EDL encoding")
+                            };
+
+            var canonical = encoding == "hex"
+                                ? Convert.ToHexStringLower(bytes) == text.ToLowerInvariant()
+                                : Convert.ToBase64String  (bytes) == text;
+
+            if (bytes.Length != Length || !canonical)
+                throw new FormatException("Non-canonical EDL field");
+
+            return bytes;
+
+        }
+
+        #endregion
+
+        #region (private, static) Timestamp (Data, Offset)
+
+        /// <summary>
+        /// EDL supplies a wall-clock count without a zone. An explicit zero offset
+        /// keeps the projection lossless; it is not trusted UTC evidence.
+        /// </summary>
+        private static String Timestamp(Byte[]  Data,
+                                        Int32   Offset)
+
+            => DateTimeOffset.FromUnixTimeSeconds(BinaryPrimitives.ReadUInt32LittleEndian(Data.AsSpan(Offset))).
+                              ToString("yyyy-MM-dd'T'HH:mm:ss.fff'+00:00'", CultureInfo.InvariantCulture);
+
+        #endregion
 
     }
 

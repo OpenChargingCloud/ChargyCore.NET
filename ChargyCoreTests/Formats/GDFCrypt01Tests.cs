@@ -143,7 +143,7 @@ namespace cloud.charging.open.chargy.tests.Formats
                                                             Int32    Readings = 2)
         {
 
-            const String energyMeterId  = "GDF-METER-1";
+            const String energyMeterId  = "GDF-METER1";
             const String evseId         = "DE*GEF*EVSE*GDF*1";
 
             var suite    = ECCurveVerifier.secp256r1.Suite;
@@ -152,7 +152,7 @@ namespace cloud.charging.open.chargy.tests.Formats
             var measurement = new Measurement(
                                   energyMeterId,
                                   "ENERGY_TOTAL",
-                                  "1-0:1.8.0*255",
+                                  "0100010800ff",
                                   0,
                                   UnitEncoded: 30
                               );

@@ -234,13 +234,8 @@ namespace cloud.charging.open.chargy.EV
         /// <summary>Recognize active import and export registers, preferring OBIS to legacy names.</summary>
         public static String? StationEnergyDirection(JObject measurement)
         {
-            var obis = EVJSON.Str(measurement["obis"]) ?? "";
-            var code = System.Text.RegularExpressions.Regex.Match(obis,
-                @"\A(?:(?:1-(?:[0-9]+|b):|0:)?([12])\.8\.0(?:\*[0-9]+)?|01[0-9A-Fa-f]{2}0([12])0800[0-9A-Fa-f]{2})\z");
-            if (code.Success)
-                return code.Groups[1].Value + code.Groups[2].Value == "1" ? "charge" : "discharge";
-            if (obis is "1-0:1.17.0*255" or "1-0:152.8.0*255" or "01-00:98.08.00.FF")
-                return "charge";
+            if (ChargyLib.ObisEnergyDirection(EVJSON.Str(measurement["obis"])) is { } direction)
+                return direction;
             return EVJSON.Str(measurement["name"]) switch {
                 "ENERGY_TOTAL" or "ENERGY_CHARGED" => "charge",
                 "ENERGY_DISCHARGED" or "BPT_ENERGY_DISCHARGED" => "discharge",
@@ -282,6 +277,23 @@ namespace cloud.charging.open.chargy.EV
             return StationReadingEnergy(Session, Measurement, Sample).Joules;
         }
 
+        /// <summary>
+        /// A per-reading chargeIT descriptor ("emhUnit") is never an alternative source
+        /// for the signed DLMS code and scale: it must equal those of the displayed
+        /// measurement. Missing values compare like JavaScript's undefined.
+        /// </summary>
+        /// <param name="EmhUnit">The per-reading descriptor, if any.</param>
+        /// <param name="UnitEncoded">The measurement's unit code, if any.</param>
+        /// <param name="Scale">The measurement's scale, if any.</param>
+        public static Boolean EmhUnitMatchesMeasurement(JToken? EmhUnit, JToken? UnitEncoded, JToken? Scale)
+        {
+            if (EmhUnit is null)
+                return true;
+            static Boolean Same(JToken? a, JToken? b)
+                => (a is null || b is null) ? a is null && b is null : EVJSON.StrictEquals(a, b);
+            return EmhUnit is JObject unit && Same(unit["unitEncoded"], UnitEncoded) && Same(unit["scale"], Scale);
+        }
+
         /// <summary>Resolve format-specific descriptors, including EMH and BSM per-reading scales.</summary>
         public static EnergyResult StationReadingEnergy(JObject session, JObject measurement, JObject sample)
         {
@@ -291,7 +303,24 @@ namespace cloud.charging.open.chargy.EV
             if (already is not null && (already.Type != JTokenType.Boolean || (emh && already.Value<Boolean>())))
                 return Failure("ENERGY_INVALID_SCALE");
 
-            var descriptor = emh ? sample["emhUnit"] as JObject ?? measurement : measurement;
+            JObject descriptor = measurement;
+            if (emh)
+            {
+                if (!EmhUnitMatchesMeasurement(sample["emhUnit"], measurement["unitEncoded"], measurement["scale"]))
+                    return Failure("ENERGY_UNIT_CONFLICT");
+                // Keep the reading's unit text for conflict diagnostics. Code and
+                // scale are those signed by EMHCrypt01 (ChargyCore.TS cd39980).
+                descriptor = new JObject {
+                    ["unit"]         = EVJSON.IsNullish((sample["emhUnit"] as JObject)?["unit"])
+                                           ? measurement["unit"]?.DeepClone()
+                                           : sample["emhUnit"]!["unit"]!.DeepClone(),
+                    ["unitEncoded"]  = measurement["unitEncoded"]?.DeepClone(),
+                    ["scale"]        = measurement["scale"]?.DeepClone()
+                };
+                foreach (var missing in descriptor.Properties().Where(property => property.Value.Type == JTokenType.Null &&
+                                                                                  measurement[property.Name] is null).ToArray())
+                    missing.Remove();
+            }
             var phenomenon = emh ? null : ImportedEnergyPhenomenon(measurement);
             var unit = EVJSON.IsNullish(phenomenon?["unit"]) ? descriptor["unit"] : phenomenon!["unit"];
             var encoded = EVJSON.IsNullish(phenomenon?["unitEncoded"]) ? descriptor["unitEncoded"] : phenomenon!["unitEncoded"];
