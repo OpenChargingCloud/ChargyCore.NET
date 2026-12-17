@@ -22,6 +22,8 @@ using System.Security.Cryptography;
 using Newtonsoft.Json.Linq;
 
 using org.GraphDefined.Vanaheimr.Illias;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
+using org.GraphDefined.Vanaheimr.COSE;
 
 using cloud.charging.open.chargy.Crypto;
 using cloud.charging.open.chargy.EV;

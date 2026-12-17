@@ -338,19 +338,27 @@ heaviest dependency in this project. It therefore lives in its own assembly behi
 not have to carry an image stack. This mirrors ChargyCore.TS, where the image modules are
 optional dependencies and QR code reading simply degrades when they are absent.
 
-ChargyCore.NET references [Vanaheimr Styx](https://github.com/Vanaheimr/Styx) and
+ChargyCore.NET references [Vanaheimr Styx](https://github.com/Vanaheimr/Styx),
+[Vanaheimr COSE.NET](https://github.com/Vanaheimr/COSE.NET) and
 [Vanaheimr Hermod](https://github.com/Vanaheimr/Hermod) as sibling directories, exactly
-how Hermod itself references Styx. Clone all three next to each other:
+how Hermod itself references Styx. Clone all four next to each other. Styx and COSE.NET
+bring [Metrological CBOR](https://github.com/Vanaheimr/MetrologicalCBOR.NET) as a
+submodule, so clone those two with `--recurse-submodules`:
 
 ```
 <your source directory>/
 ├── ChargyCore.NET/
+├── COSE.NET/
 ├── Hermod/
 └── Styx/
 ```
 
 ```bash
-git clone https://github.com/Vanaheimr/Styx.git
+git clone --recurse-submodules https://github.com/Vanaheimr/Styx.git
+```
+
+```bash
+git clone --recurse-submodules https://github.com/Vanaheimr/COSE.NET.git
 ```
 
 ```bash
@@ -394,7 +402,7 @@ does rewrite the repository's other files — 199 of them the last time the leg 
 count; all 265 fixtures come through untouched.
 
 A [nightly workflow](.github/workflows/nightly.yml) runs the same suite again when nobody
-pushed, because Styx and Hermod are not pinned — they are sibling checkouts of master, so a
+pushed, because Styx, COSE.NET and Hermod are not pinned — they are sibling checkouts of master, so a
 breaking change there is a red night with nothing in this repository having moved. It also
 compares all 265 fixtures with `ChargyCore.TS` byte for byte, which is the one half of the
 parity contract neither test suite can check on its own: each only ever sees its own copy.
@@ -430,7 +438,7 @@ rather than taken for a broken one.
 `dotnet pack` on the two library projects produces `cloud.charging.open.chargy` and
 `cloud.charging.open.chargy.qrcodes`, each with the XML documentation, this README and
 a `.snupkg` of debug symbols. Project by project rather than solution-wide, because
-Styx and Hermod are in the solution as well.
+Styx, COSE.NET and Hermod are in the solution as well.
 
 ChargyCore.NET is consumed as a project reference, exactly as this repository's own CI
 does, and as Hermod itself consumes Styx.

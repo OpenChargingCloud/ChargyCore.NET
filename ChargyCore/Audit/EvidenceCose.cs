@@ -1,7 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
 using org.GraphDefined.Vanaheimr.Illias;
-using COSEKey = org.GraphDefined.Vanaheimr.Illias.COSEKey;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
+using org.GraphDefined.Vanaheimr.COSE;
+using COSEKey = org.GraphDefined.Vanaheimr.COSE.COSEKey;
 
 namespace cloud.charging.open.chargy.Audit;
 

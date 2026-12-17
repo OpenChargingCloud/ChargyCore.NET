@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Newtonsoft.Json.Linq;
 using org.GraphDefined.Vanaheimr.Illias;
+using org.GraphDefined.Vanaheimr.COSE;
 using cloud.charging.open.chargy.EV;
 using static cloud.charging.open.chargy.Audit.AuditEncoding;
 

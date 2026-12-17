@@ -4,6 +4,7 @@ using Org.BouncyCastle.Asn1.X9;
 using Org.BouncyCastle.Crypto.Parameters;
 using Org.BouncyCastle.Math;
 using org.GraphDefined.Vanaheimr.Illias;
+using org.GraphDefined.Vanaheimr.COSE;
 using cloud.charging.open.chargy.Audit;
 using cloud.charging.open.chargy.Crypto;
 using cloud.charging.open.chargy.Formats.OCMF;

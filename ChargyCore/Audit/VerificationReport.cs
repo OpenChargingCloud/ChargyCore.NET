@@ -2,6 +2,7 @@ using cloud.charging.open.chargy.Crypto;
 using System.Globalization;
 using Newtonsoft.Json.Linq;
 using org.GraphDefined.Vanaheimr.Illias;
+using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 using cloud.charging.open.chargy.EV;
 using cloud.charging.open.chargy.Formats.OCMF;
 using cloud.charging.open.chargy.IO;

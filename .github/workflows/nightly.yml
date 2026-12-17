@@ -4,8 +4,8 @@ name: Nightly
 # nobody pushed, because two things this repository depends on can move without
 # a commit here:
 #
-#  * Styx and Hermod. Neither is pinned — no submodule, no package version, just
-#    a sibling checkout of master — so a breaking change over there turns this
+#  * Styx, COSE.NET and Hermod. None is pinned — no submodule, no package
+#    version, just a sibling checkout of master — so a breaking change over there turns this
 #    red on a day when nothing in ChargyCore.NET moved at all. That is the whole
 #    reason this file exists.
 #  * The fixtures of ChargyCore.TS, which are shared with this port byte for
@@ -60,6 +60,13 @@ jobs:
         with:
           repository: Vanaheimr/Styx
           path: Styx
+          submodules: true
+
+      - uses: actions/checkout@v7
+        with:
+          repository: Vanaheimr/COSE.NET
+          path: COSE.NET
+          submodules: true
 
       - uses: actions/checkout@v7
         with:
@@ -108,8 +115,8 @@ jobs:
       # The same suite the gate runs. Repeating it is worth the minutes for the
       # reason at the top of this file — and because a test that only fails
       # sometimes needs more than one run to be seen. Fatal: a red here is a
-      # real regression, whether it originated in this repository or in Styx or
-      # Hermod.
+      # real regression, whether it originated in this repository or in Styx,
+      # COSE.NET or Hermod.
       - name: Test
         timeout-minutes: 30
         working-directory: ChargyCore.NET

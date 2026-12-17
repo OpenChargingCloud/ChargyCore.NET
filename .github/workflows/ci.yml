@@ -77,18 +77,30 @@ jobs:
           path: ChargyCore.NET
 
       # ChargyCore.NET cannot be built on its own: its projects reference
-      # ..\..\Styx\... and ..\..\Hermod\... — SIBLING directories — and there is
-      # no submodule for either. Both are checked out alongside, which
-      # reproduces the layout those relative paths assume, exactly as Hermod
-      # does for Styx.
+      # ..\..\Styx\..., ..\..\COSE.NET\... and ..\..\Hermod\... — SIBLING
+      # directories — and there is no submodule for any of them. All three are
+      # checked out alongside, which reproduces the layout those relative paths
+      # assume, exactly as Hermod does for Styx.
       #
-      # Note what this does not do: pin either of them. This builds against
+      # Styx and COSE.NET each carry Metrological CBOR as a submodule of their
+      # own (libs/MetrologicalCBOR.NET), so both need `submodules: true`:
+      # without it the directory is empty and the build fails on CBORValue,
+      # Watt and every other type that moved there.
+      #
+      # Note what this does not do: pin any of them. This builds against
       # their master branches, so a breaking change there turns this red without
       # anything in this repository having moved.
       - uses: actions/checkout@v7
         with:
           repository: Vanaheimr/Styx
           path: Styx
+          submodules: true
+
+      - uses: actions/checkout@v7
+        with:
+          repository: Vanaheimr/COSE.NET
+          path: COSE.NET
+          submodules: true
 
       - uses: actions/checkout@v7
         with:
@@ -161,7 +173,7 @@ jobs:
           name: test-results-${{ matrix.leg }}
           path: ChargyCore.NET/artifacts/*.trx
 
-      # Project by project rather than the whole solution: Styx and Hermod are in
+      # Project by project rather than the whole solution: Styx, COSE.NET and Hermod are in
       # the solution too, and packing them here would build other people's
       # projects into this repository's artifacts.
       #

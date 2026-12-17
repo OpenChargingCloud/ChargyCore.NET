@@ -1,4 +1,5 @@
 <Solution>
+  <Project Path="../COSE.NET/COSE/COSE.csproj" />
   <Project Path="../Hermod/Hermod/Hermod.csproj" />
   <Project Path="../Styx/Styx/Styx.csproj" />
   <Project Path="ChargyCore/ChargyCore.csproj" />
