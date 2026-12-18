@@ -129,8 +129,9 @@ public static class ApplicationIdentity
     private static JToken? Present(JObject obj, String name) => obj.TryGetValue(name, out var value) ? value : null;
 
     /// <summary>
-    /// Validate caller input and return the normalized identity. The chargy-core component is set to
-    /// <paramref name="coreVersion"/>; a different claimed version of it is rejected instead of replaced.
+    /// Validate caller input and return the normalized identity of an application running this port. The
+    /// ChargyCore.NET component is set to <paramref name="coreVersion"/>; a different claimed version of it is
+    /// rejected instead of replaced.
     /// </summary>
     public static JObject Normalize(JObject input, String coreVersion)
         => NormalizeFor(input, VerificationReport.SoftwareName, coreVersion);
@@ -235,10 +236,11 @@ public static class ApplicationIdentity
     public static Byte[] Serialize(JObject identity) => Json(identity);
 
     /// <summary>
-    /// Parse <c>software/application.json</c>. Requires the exact canonical, normalized form and the stated
-    /// chargy-core version. Validates the format only; the content remains a claim of the producer.
+    /// Parse <c>software/application.json</c>. Requires the exact canonical, normalized form and the implementation
+    /// that produced the report (its <c>software</c>) as a component with its version. Validates the format only;
+    /// the content remains a claim of the producer.
     /// </summary>
-    public static JObject Parse(Byte[] bytes, String coreVersion)
+    public static JObject Parse(Byte[] bytes, String implementationName, String implementationVersion)
     {
         String json;
         try { json = new UTF8Encoding(false, true).GetString(bytes); }
@@ -251,7 +253,7 @@ public static class ApplicationIdentity
         if (parsed["runtime"] is not JObject runtime || !runtime.ContainsKey("description") || !parsed.ContainsKey("origin") ||
             !parsed.ContainsKey("components") || !parsed.ContainsKey("artifacts"))
             throw Fail("missing required field");
-        var identity = Normalize(parsed, coreVersion);
+        var identity = NormalizeFor(parsed, implementationName, implementationVersion);
         if (!Json(identity).AsSpan().SequenceEqual(bytes)) throw Fail("not in canonical, normalized form");
         return identity;
     }

@@ -311,10 +311,11 @@ public class EvidenceEndorsementsTests
     [Test]
     public void AcceptsAReplayByAnotherImplementationThatListsItselfInTheReplayingApplication()
     {
-        var dotnet = new JObject { ["name"] = "ChargyCore.NET", ["version"] = "1.0.0" };
+        // Upstream signs as ChargyCore.TS and lets .NET replay; here it is the other way round.
+        var dotnet = new JObject { ["name"] = Report.ChargyCoreTSName, ["version"] = "1.0.0" };
         var server = ApplicationIdentity.NormalizeFor(new JObject {
             ["application"] = new JObject { ["name"] = "Chargy Verification Service", ["version"] = "1.0.0" },
-            ["runtime"] = new JObject { ["kind"] = "other", ["description"] = ".NET 10" } }, "ChargyCore.NET", "1.0.0");
+            ["runtime"] = new JObject { ["kind"] = "node", ["description"] = "Node.js 24" } }, Report.ChargyCoreTSName, "1.0.0");
         var replay = new JObject { ["reproduced"] = false, ["reportMatches"] = false, ["policyMatches"] = true, ["findingsMatch"] = true,
             ["originalReportDigest"] = "SHA-256:" + new String('a', 64), ["actualReportDigest"] = "SHA-256:" + new String('b', 64),
             ["archivedPolicyDigest"] = "SHA-256:" + new String('c', 64), ["manifestSignature"] = "unsigned", ["implementation"] = dotnet, ["application"] = server };
@@ -327,7 +328,7 @@ public class EvidenceEndorsementsTests
         var changes = new Action<JObject>[] {
             r => r["application"] = ownCore, r => r["application"] = otherVersion,
             r => { r["reportMatches"] = true; r["actualReportDigest"] = "SHA-256:" + new String('a', 64); r["findingsMatch"] = false; },
-            r => r["manifestSignature"] = "maybe", r => r["implementation"] = new JObject { ["name"] = "ChargyCore.NET" },
+            r => r["manifestSignature"] = "maybe", r => r["implementation"] = new JObject { ["name"] = Report.ChargyCoreTSName },
             r => r.Remove("implementation")
         };
         foreach (var change in changes)
