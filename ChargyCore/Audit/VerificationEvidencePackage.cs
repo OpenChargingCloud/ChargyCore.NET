@@ -331,7 +331,7 @@ public static class VerificationEvidencePackage
         try { Parse(policy); }
         catch (Exception e) when (e is not OutOfMemoryException) { throw new InvalidDataException("Non-canonical VEP policy"); }
         var application = entries.TryGetValue(Application, out var identity)
-            ? ApplicationIdentity.Parse(identity, (String)doc["software"]!["version"]!) : null;
+            ? ApplicationIdentity.Parse(identity, (String)doc["software"]!["name"]!, (String)doc["software"]!["version"]!) : null;
         var files = ((JArray)doc["inputs"]!).Select((input, i) =>
             new FileInfo((String)input["name"]!, Required(entries, InputPath(i)).ToArray(), (String?)input["mediaType"])).ToArray();
         var software = SoftwarePaths.Where(entries.ContainsKey).ToDictionary(p => Role(p), p => entries[p].ToArray(), StringComparer.Ordinal);

@@ -65,9 +65,10 @@ public class ApplicationIdentityTests
         Assert.That(identity, Is.Not.Null);
         Assert.That((String?)identity["@context"], Is.EqualTo(ApplicationIdentity.Context));
         Assert.That(identity["components"]!.Select(c => (String)c["name"]!),
-                    Is.EqualTo(new[] { Core, "@open-charging-cloud/chargy-gui", "@open-charging-cloud/wwcp-poi" }));
-        Assert.That((String?)identity["components"]![0]!["version"], Is.EqualTo(Report.SoftwareVersion));
-        Assert.That((String?)identity["components"]![0]!["version"], Is.EqualTo((String?)opened.Report.ToJSON()["software"]!["version"]));
+                    Is.EqualTo(new[] { "@open-charging-cloud/chargy-gui", "@open-charging-cloud/wwcp-poi", Core }));
+        // Sorted ordinally, so ChargyCore.NET comes after the scoped npm names, where upstream's chargy-core comes first.
+        Assert.That((String?)identity["components"]![2]!["version"], Is.EqualTo(Report.SoftwareVersion));
+        Assert.That((String?)identity["components"]![2]!["version"], Is.EqualTo((String?)opened.Report.ToJSON()["software"]!["version"]));
         Assert.That(identity["artifacts"]!.Select(a => (String)a["path"]!), Is.EqualTo(new[] { "chargyWebApp-bundle.js", "index.html" }));
         Assert.That(JToken.DeepEquals(identity["artifacts"]![0], new JObject {
             ["path"] = "chargyWebApp-bundle.js", ["bytes"] = Bundle.Length,
@@ -155,7 +156,7 @@ public class ApplicationIdentityTests
             => commit is null ? new() { ["name"] = name, ["version"] = version } : new() { ["name"] = name, ["version"] = version, ["commit"] = commit };
         static JObject Artifact(JToken bytes) => new() { ["path"] = "a.js", ["bytes"] = bytes, ["sha256"] = new String('0', 64), ["sha512"] = new String('0', 128) };
         var invalid = new[] {
-            With(a => a["components"] = new JArray(new JObject { ["name"] = Core, ["version"] = "0.1.0" })),
+            With(a => a["components"] = new JArray(new JObject { ["name"] = Core, ["version"] = "0.0.1" })),
             With(a => a["components"] = new JArray(new JObject { ["name"] = "a", ["version"] = "1" }, new JObject { ["name"] = "a", ["version"] = "2" })),
             With(a => ((JArray)a["artifacts"]!).Add(ApplicationIdentity.ArtifactOf("index.html", [2]))),
             With(a => a["application"] = App(" ChargyWebApp", "1.6.0")),
@@ -175,8 +176,8 @@ public class ApplicationIdentityTests
         var explicitCore = ApplicationIdentity.Normalize(With(a => a["components"] = new JArray(new JObject {
             ["name"] = Core, ["version"] = Report.SoftwareVersion })), Report.SoftwareVersion);
         Assert.That(explicitCore["components"]!.Count(c => (String?)c["name"] == Core), Is.EqualTo(1));
-        Assert.That(() => ApplicationIdentity.Parse(ApplicationIdentity.Serialize(explicitCore), "0.0.1"), Throws.Exception.Message.Contains("claims"));
-        Assert.That(() => ApplicationIdentity.Parse([0xff], Report.SoftwareVersion), Throws.Exception.Message.Contains("UTF-8"));
+        Assert.That(() => ApplicationIdentity.Parse(ApplicationIdentity.Serialize(explicitCore), Core, "0.0.1"), Throws.Exception.Message.Contains("claims"));
+        Assert.That(() => ApplicationIdentity.Parse([0xff], Core, Report.SoftwareVersion), Throws.Exception.Message.Contains("UTF-8"));
     }
 
     [Test]
@@ -255,5 +256,30 @@ public class ApplicationIdentityTests
         Assert.That(() => ApplicationIdentity.BuildDigest([upper]), Throws.Exception.Message.Contains("Invalid application identity"));
         Assert.That(() => ApplicationIdentity.BuildDigest([index], "MD5"), Throws.Exception.Message.Contains("Unsupported build digest algorithm"));
     }
-}
 
+    [Test]
+    public async Task AcceptsChargyCoreTSAndChargyCoreNETAsTheImplementationThatProducedAReportOrAPackageIdentity()
+    {
+        // Upstream's "accepts ChargyCore.NET as the implementation …", seen from this side.
+        Assert.That(Report.Implementations, Is.EqualTo(new[] { "@open-charging-cloud/chargy-core", "ChargyCore.NET" }));
+        var opened = VerificationEvidencePackage.Open(await Create(Application()), Unsigned);
+        Assert.That((String?)opened.Report.ToJSON()["software"]!["name"], Is.EqualTo("ChargyCore.NET"));
+        var ts = new JObject { ["name"] = "@open-charging-cloud/chargy-core", ["version"] = "0.24.1" };
+        JObject WithSoftware(JObject software) { var json = opened.Report.ToJSON(); json["software"] = software; return json; }
+        // A report of ChargyCore.TS names itself; the decoder and the report schema accept it, and nothing else.
+        Assert.That(JToken.DeepEquals(Report.Read(AuditEncoding.Json(WithSoftware(ts))).ToJSON()["software"], ts), Is.True);
+        Assert.That(() => Report.Read(AuditEncoding.Json(WithSoftware(new JObject { ["name"] = "Other", ["version"] = "1.0.0" }))), Throws.Exception);
+        // Its package identity lists ChargyCore.TS as the implementation, with the report's version.
+        var identity = opened.Application!;
+        var components = identity["components"]!.Where(c => (String?)c["name"] != Core).Append(ts)
+                                                .OrderBy(c => (String)c["name"]!, StringComparer.Ordinal).ToArray();
+        var other = (JObject)identity.DeepClone();
+        other["components"] = new JArray(components);
+        var bytes = AuditEncoding.Json(other);
+        Assert.That(ApplicationIdentity.Parse(bytes, "@open-charging-cloud/chargy-core", "0.24.1")["components"]!.Any(c => JToken.DeepEquals(c, ts)), Is.True);
+        Assert.That(() => ApplicationIdentity.Parse(bytes, "@open-charging-cloud/chargy-core", "0.0.1"),
+                    Throws.Exception.Message.Contains("claims @open-charging-cloud/chargy-core 0.24.1"));
+        Assert.That(() => ApplicationIdentity.Parse(bytes, Core, Report.SoftwareVersion), Throws.Exception.Message.Contains("canonical"));
+        Assert.That(JToken.DeepEquals(ApplicationIdentity.Parse(ApplicationIdentity.Serialize(identity), Core, Report.SoftwareVersion), identity), Is.True);
+    }
+}

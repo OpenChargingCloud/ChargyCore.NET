@@ -18,7 +18,7 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
 ### Added
 
 - **The port of [ChargyCore.TS](https://github.com/OpenChargingCloud/ChargyCore.TS)**,
-  following upstream up to `8186e88` (v0.24.1). Every one of the shared test fixtures is
+  following upstream up to `6232250` (v0.24.1 and the `ChargyCore.NET` implementation name). Every one of the shared test fixtures is
   byte-identical with upstream, and the verification reports are compared line by line
   against upstream's golden files.
 
@@ -82,7 +82,9 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
   unsigned; a replay reports `findingsMatch` and the differing report paths; signed
   endorsements of a package (`Audit.EvidenceEndorsements`), with the application check
   against a published release and the replayed report beside a refusal; long-term report
-  v4 over unsigned packages. ChargyCore.TS accepts the endorsements this port signs.
+  v4 over unsigned packages. Reports, package identities and endorsements name this
+  port as `ChargyCore.NET` with its own version (`0.1.0`); ChargyCore.TS accepts them
+  from its next release on.
 
 - **Offline long-term verification** (`Audit.LongTermVerification`, upstream v0.23.0):
   reports v1 to v3 over verification evidence packages, with COSE evidence timestamps,

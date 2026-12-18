@@ -107,10 +107,20 @@ public sealed class VerificationReport
             throw new InvalidDataException("Inconsistent energy budget");
     }
 
-    /// <summary>The software name every report records. The report schema fixes it to the chargy-core package name.</summary>
-    public const String SoftwareName = "@open-charging-cloud/chargy-core";
-    /// <summary>The upstream version this port follows, marked as the .NET implementation.</summary>
-    public const String SoftwareVersion = "0.24.1-dotnet";
+    /// <summary>The name of ChargyCore.TS, its npm package name, in <c>software.name</c> of its reports.</summary>
+    public const String ChargyCoreTSName = "@open-charging-cloud/chargy-core";
+    /// <summary>The name this port records in <c>software.name</c> of its reports, package identities and endorsements.</summary>
+    public const String SoftwareName = "ChargyCore.NET";
+    /// <summary>
+    /// The version of this port, its own SemVer and not upstream's (PORTING_PLAN.md §8). Which upstream version it
+    /// follows is stated in CHANGELOG.md.
+    /// </summary>
+    public const String SoftwareVersion = "0.1.0";
+    /// <summary>
+    /// The implementations that may name themselves in <c>software.name</c> of a report, as ChargyCore.TS
+    /// <c>verificationImplementations</c>. Reports of different implementations compare by findings, which ignore software.
+    /// </summary>
+    public static readonly IReadOnlyList<String> Implementations = [ChargyCoreTSName, SoftwareName];
 
     /// <summary>Report schema version.</summary>
     public Int32 Version { get; }

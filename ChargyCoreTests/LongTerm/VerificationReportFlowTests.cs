@@ -80,10 +80,12 @@ public class VerificationReportFlowTests
             var time = (await LongTermVerification.Verify(bytes, TimeOptions())).ToJSON();
             var original = TimeRounds.ExtractOriginalEvidencePackage(bytes);
             var packaged = VerificationEvidencePackage.Open(original, Unsigned).Report;
-            // An independent implementation never reproduces a report byte for byte: the report names its software.
-            // Upstream's reproduced corresponds to the archived policy and the findings matching here.
+            // reproduced = reportMatches && policyMatches, as upstream. The packaged report names ChargyCore.TS and the
+            // replayed one ChargyCore.NET, so this port never reproduces it byte for byte, by design; the answer across
+            // implementations is findingsMatch. Upstream, replaying its own report, records reproduced: true here.
             var replay = await VerificationEvidencePackage.Reproduce(original, Unsigned, new EvidenceReplayOptions { MeterTrust = MeterTrust });
             Assert.That((Boolean)time["reportMatches"]!, Is.False);
+            Assert.That((Boolean)time["reproduced"]!, Is.False);
             Assert.That((Boolean)time["policyMatches"]!, Is.EqualTo(replay.PolicyMatches));
             return new JObject {
                 ["opens"] = true,
@@ -100,7 +102,7 @@ public class VerificationReportFlowTests
                                           : new JArray(WithoutSoftware(VerificationEvidencePackage.Differences(packaged, e.Report).Differences))
                     };
                 })),
-                ["time"] = new JObject { ["context"] = time["@context"], ["manifest"] = time["manifest"], ["reproduced"] = (Boolean)time["policyMatches"]! && replay.FindingsMatch,
+                ["time"] = new JObject { ["context"] = time["@context"], ["manifest"] = time["manifest"], ["reproduced"] = (Boolean)time["policyMatches"]! && replay.FindingsMatch /* see above */,
                                          ["preservation"] = time["preservation"], ["firstProvenAt"] = Iso((Int64?)time["firstProvenAt"]) }
             };
         }
