@@ -11,11 +11,12 @@ using static cloud.charging.open.chargy.Audit.AuditEncoding;
 namespace cloud.charging.open.chargy.Audit;
 
 /// <summary>Offline long-term verification of a (timestamped) verification evidence package.</summary>
-/// <param name="ManifestKey">The trusted public COSE key of the manifest signer, as from <see cref="EvidenceCose.PublicKey"/>.</param>
+/// <param name="ManifestKey">The trusted public COSE key of the manifest signer, as from <see cref="EvidenceCose.PublicKey"/>.
+/// Null only for an unsigned package with <see cref="LongTermVerificationOptions.AllowUnsigned"/>.</param>
 /// <param name="EvaluatedAt">UTC Unix milliseconds of the evaluation.</param>
 /// <param name="Policy">The caller-selected historical algorithm and key policy.</param>
 /// <param name="TimeAuthorities">Independently trusted public COSE keys of time authorities.</param>
-public sealed record LongTermVerificationOptions(Byte[] ManifestKey, Int64 EvaluatedAt, LongTermPolicy Policy, IReadOnlyList<COSEKey> TimeAuthorities)
+public sealed record LongTermVerificationOptions(Byte[]? ManifestKey, Int64 EvaluatedAt, LongTermPolicy Policy, IReadOnlyList<COSEKey> TimeAuthorities)
 {
     /// <summary>The trusted report signer. Without one the package must not carry a report signature.</summary>
     public Byte[]? ReportKey { get; init; }
@@ -33,6 +34,11 @@ public sealed record LongTermVerificationOptions(Byte[] ManifestKey, Int64 Evalu
     public SignatureHistoryOptions? History { get; init; }
     /// <summary>Independent time quorum. Selects a v3 report and requires History.</summary>
     public TimeQuorumPolicy? TimeQuorum { get; init; }
+    /// <summary>
+    /// Assess an unsigned package, such as one a web application created. Requires History and TimeQuorum and selects
+    /// a v4 report with <c>manifest: null</c>. Only a time quorum can give such a package time evidence.
+    /// </summary>
+    public Boolean AllowUnsigned { get; init; }
 }
 
 /// <summary>An immutable long-term report. Integrity continuity only, never a verdict on a measurement, issuer or billing.</summary>
@@ -44,7 +50,7 @@ public sealed class LongTermVerificationReport
     {
         var context = (String?)json["@context"];
         Version = context == LongTermVerification.Context ? 1 : context == LongTermVerification.ContextV2 ? 2 :
-                  context == LongTermVerification.ContextV3 ? 3 : throw new InvalidDataException("Unknown long-term report context");
+                  context == LongTermVerification.ContextV3 ? 3 : context == LongTermVerification.ContextV4 ? 4 : throw new InvalidDataException("Unknown long-term report context");
         value = ChargyLib.ParseJSONWithoutDuplicateKeys(json.ToString(Newtonsoft.Json.Formatting.None));
         LongTermSchemas.Validate(Version, value);
         IsFresh = fresh;
@@ -53,7 +59,7 @@ public sealed class LongTermVerificationReport
     /// <summary>Read an archived report. It can be compared, but never signed.</summary>
     public static LongTermVerificationReport FromJSON(JObject json) => new(json, false);
 
-    /// <summary>1, 2 or 3.</summary>
+    /// <summary>1, 2, 3 or 4.</summary>
     public Int32 Version { get; }
     /// <summary>True only for a local assessment computed in this process.</summary>
     public Boolean IsFresh { get; }
@@ -79,6 +85,8 @@ public static class LongTermVerification
     public const String ContextV2 = "https://open.charging.cloud/contexts/evqi/longTermVerification/v2";
     /// <summary>JSON-LD context of a v3 report with independent time quorums.</summary>
     public const String ContextV3 = "https://open.charging.cloud/contexts/evqi/longTermVerification/v3";
+    /// <summary>JSON-LD context of a v4 report of an unsigned package, assessed over a time quorum.</summary>
+    public const String ContextV4 = "https://open.charging.cloud/contexts/evqi/longTermVerification/v4";
     /// <summary>Protected COSE content type of a signed long-term report.</summary>
     public const String ContentType = "application/vnd.openchargingcloud.evqi-long-term-verification+cbor";
 
@@ -108,7 +116,7 @@ public static class LongTermVerification
         var result = new List<Stamp>();
         for (var i = 0; i < chain.Tokens.Count; i++)
         {
-            var (bytes, stamp, keyId) = chain.Tokens[i];
+            var (bytes, stamp, keyId, _) = chain.Tokens[i];
             if (!authorities.TryGetValue(keyId, out var authority)) throw new InvalidDataException("Unknown time authority");
             var verified = EvidenceCose.VerifyPayload(bytes, authority, EvidenceTimestamps.ContentType);
             if (!verified.Verified) throw new InvalidDataException("Invalid timestamp signature");
@@ -217,17 +225,42 @@ public static class LongTermVerification
         var archiveSha512 = Convert.ToHexStringLower(SHA512.HashData(bytes));
         if (options.ExpectedArchiveSha512 is not null && options.ExpectedArchiveSha512 != archiveSha512)
             throw new InvalidDataException("Unexpected evidence archive head");
-        if (options.ManifestKey is null) throw new ArgumentException("Long-term verification requires a trusted manifest signer");
-        var manifestKey = COSEKey.Parse(options.ManifestKey);
+        // Without a manifest signer, time evidence is all a package can have, and serial timestamps give
+        // no quorum proof. The replay below rejects a signed manifest when no signer is configured.
+        if (options.ManifestKey is null && !options.AllowUnsigned)
+            throw new ArgumentException("Long-term verification requires a trusted manifest signer, or allowUnsigned for an unsigned package");
+        if (options.ManifestKey is null && (options.TimeQuorum is null || options.History is null))
+            throw new ArgumentException("Long-term verification of an unsigned package requires a time quorum and a history configuration");
+        var manifestKey = options.ManifestKey is null ? null : COSEKey.Parse(options.ManifestKey);
         var reportKey = options.ReportKey is null ? null : COSEKey.Parse(options.ReportKey);
         var timeline = new PolicyTimeline(options.Policy);
         var archive = options.TimeQuorum is null ? null : TimeRounds.Read(bytes);
         var chain = EvidenceTimestamps.ReadEvidenceChain(archive?.Base ?? bytes);
-        var producers = new HashSet<String>(StringComparer.Ordinal) { EvidenceCose.KeyId(manifestKey) };
-        if (reportKey is not null) producers.Add(EvidenceCose.KeyId(reportKey));
+        COSEKey[] signers = [..new[] { manifestKey, reportKey }.OfType<COSEKey>()];
+        var producers = signers.Select(EvidenceCose.KeyId).ToHashSet(StringComparer.Ordinal);
+        // A time authority that signed an endorsement can never be the clock for it, neither serial nor in a
+        // round, and neither with a COSE key nor as a pinned RFC 3161 TSA. The key ID in an endorsement is
+        // unauthenticated: only a signature by that key counts, so an appended forgery naming the authority
+        // cannot block the assessment. A TSA key has no COSE algorithm; the endorsement's own one is tried.
+        Boolean SignedEndorsement(COSEKey key)
+        {
+            var keyId = EvidenceCose.KeyId(key);
+            return chain.Endorsements.Any(e => {
+                if (e.Envelope.KeyId != keyId) return false;
+                try
+                {
+                    var algorithm = COSESign1.Parse(e.Envelope.Bytes).Algorithm;
+                    var signer = key.Algorithm is not null ? key : algorithm is null ? null : EvidenceCose.WithAlgorithm(key, algorithm.Value);
+                    return signer is not null && EvidenceCose.VerifyPayload(e.Envelope.Bytes, signer, EvidenceEndorsementFormat.ContentType).Verified;
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException) { return false; }
+            });
+        }
+        var tsaKeys = (options.TimeQuorum?.Authorities ?? []).Where(pin => pin.Certificate is not null).Select(pin => RFC3161.TSACoseKey(pin.Certificate!));
+        if (options.TimeAuthorities.Concat(tsaKeys).Any(SignedEndorsement))
+            throw new InvalidDataException("Ambiguous or non-independent time authority");
         if (archive is not null && options.History is null) throw new ArgumentException("Time quorum requires a history configuration");
-        var extended = archive is null ? null : TimeQuorum.VerifyRounds(archive, timeline, options.TimeQuorum!, options.TimeAuthorities, evaluatedAt,
-                                                                         reportKey is null ? [manifestKey] : [manifestKey, reportKey]);
+        var extended = archive is null ? null : TimeQuorum.VerifyRounds(archive, timeline, options.TimeQuorum!, options.TimeAuthorities, evaluatedAt, signers);
         var first = extended?.TimeRounds.FirstOrDefault();
         var timestamps = CheckTimestamps(chain, timeline, options, producers, first?.Upper);
         var preservation = PreservationOf(timestamps.Select(t => t.Status).ToArray());
@@ -247,22 +280,23 @@ public static class LongTermVerification
                 ["atProof"] = firstProvenAt is null ? null : timeline.Assess(algorithm, keyId, firstProvenAt.Value).ToJSON(),
                 ["atEvaluation"] = timeline.Assess(algorithm, keyId, evaluatedAt).ToJSON() };
         }
-        var manifest = SignerHistory(manifestKey);
+        var manifest = manifestKey is null ? null : SignerHistory(manifestKey);
         var reportSignature = reportKey is null ? null : SignerHistory(reportKey);
         var history = options.History is null ? null : new SignatureHistory(options.History, timeline, evaluatedAt, firstProvenAt);
-        var replay = await VerificationEvidencePackage.ReplayWithSessions(chain.Original, options.ManifestKey, options.ReportKey,
-            options.Rules ?? ValidationRules.Default, options.Balance, options.MeterTrust,
-            history is null ? null : history.Collect, options.EVPublicKeys).ConfigureAwait(false);
-        var actual = replay.Actual.ToJSON();
+        var replay = await VerificationEvidencePackage.ReplayWithSessions(chain.Original,
+            new EvidencePackageTrust(options.ManifestKey, options.ReportKey, options.AllowUnsigned),
+            new EvidenceReplayOptions { Rules = options.Rules, Balance = options.Balance, MeterTrust = options.MeterTrust, EVPublicKeys = options.EVPublicKeys },
+            history is null ? null : history.Collect).ConfigureAwait(false);
+        var actual = replay.ActualReport.ToJSON();
         var (measurements, unassessed) = MeasurementsOf(actual, timeline, evaluatedAt, firstProvenAt, history);
         var policy = timeline.Policy.ToJSON();
         var result = new JObject {
-            ["@context"] = history is null ? Context : extended is null ? ContextV2 : ContextV3,
+            ["@context"] = history is null ? Context : extended is null ? ContextV2 : manifest is null ? ContextV4 : ContextV3,
             ["evaluatedAt"] = evaluatedAt, ["archiveSha512"] = archiveSha512,
             ["packageSha512"] = Convert.ToHexStringLower(SHA512.HashData(chain.Original)),
             ["policy"] = policy, ["policySha256"] = Sha256Json(policy),
-            ["originalReportSha256"] = replay.Original.Sha256, ["replayReportSha256"] = replay.Actual.Sha256,
-            ["reproduced"] = replay.PolicyMatches && replay.ReportMatches, ["reportMatches"] = replay.ReportMatches,
+            ["originalReportSha256"] = replay.OriginalReport.Sha256, ["replayReportSha256"] = replay.ActualReport.Sha256,
+            ["reproduced"] = replay.Reproduced, ["reportMatches"] = replay.ReportMatches,
             ["policyMatches"] = replay.PolicyMatches,
             ["timestamps"] = new JArray(timestamps.Select(t => t.JSON)), ["firstProvenAt"] = firstProvenAt, ["preservation"] = preservation,
             ["manifest"] = manifest, ["reportSignature"] = reportSignature,

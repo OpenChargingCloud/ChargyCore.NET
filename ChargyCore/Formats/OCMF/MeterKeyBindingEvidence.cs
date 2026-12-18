@@ -31,6 +31,8 @@ namespace cloud.charging.open.chargy.Formats.OCMF
     /// <param name="TreeRoot">The root of the tree the commit belongs to.</param>
     /// <param name="KeyStatementDigest">The digest of the key statement.</param>
     /// <param name="MeasurementTimes">For a historical attestation: the reading times it covers.</param>
+    /// <param name="HistoricalStatementDigest">For a historical attestation: the digest of the historical statement, or null.</param>
+    /// <param name="AttestationValidUntil">For a historical attestation: no reading after this instant is covered, or null.</param>
     public sealed record MeterKeyBindingEvidence(DateTimeOffset                  VerifiedAt,
                                                  DateTimeOffset                  ValidUntil,
                                                  MeterKeyAssociation             Association,
@@ -40,6 +42,8 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                                                  UInt64                          Revision,
                                                  String                          TreeRoot,
                                                  String                          KeyStatementDigest,
-                                                 IReadOnlyList<DateTimeOffset>?  MeasurementTimes   = null);
+                                                 IReadOnlyList<DateTimeOffset>?  MeasurementTimes   = null,
+                                                 String?                         HistoricalStatementDigest = null,
+                                                 DateTimeOffset?                 AttestationValidUntil     = null);
 
 }

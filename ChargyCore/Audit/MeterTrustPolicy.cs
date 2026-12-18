@@ -28,7 +28,8 @@ public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeO
             String[] ids = [e.RoamingNetworkId,e.RoamingNetworkOperatorId,e.CommitId,e.TreeRoot,e.KeyStatementDigest,
                             b.EVSEId,b.MeterId,b.MeterSerialNumber,b.ChargingStationId,b.Key.Id];
             if (e.Association != Association || ids.Any(id => String.IsNullOrWhiteSpace(id) || id != id.Trim()) ||
-                Ms(e.VerifiedAt) < 0 || Ms(e.ValidUntil) < 0 || (Kind == Historical && e.MeasurementTimes is not { Count: > 0 }))
+                Ms(e.VerifiedAt) < 0 || Ms(e.ValidUntil) < 0 || (Kind == Historical && e.MeasurementTimes is not { Count: > 0 }) ||
+                (e.AttestationValidUntil is { } until && Ms(until) < 0))
                 throw new ArgumentException("Malformed meter binding");
         }
         return this with {
@@ -53,6 +54,8 @@ public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeO
     {
         var e = Evidence(b.Evidence);
         if (b.Evidence.MeasurementTimes is { } times) e["measurementTimes"] = new JArray(times.Select(Ms));
+        if (b.Evidence.HistoricalStatementDigest is { } digest) e["historicalStatementDigest"] = digest;
+        if (b.Evidence.AttestationValidUntil is { } until) e["attestationValidUntil"] = Ms(until);
         return new JObject {
             ["evseId"] = b.EVSEId, ["meterSerialNumber"] = b.MeterSerialNumber, ["chargingStationId"] = b.ChargingStationId,
             ["meterId"] = b.MeterId, ["key"] = EV.MeasurementUncertainty.Json(b.Key), ["evidence"] = e
@@ -69,8 +72,63 @@ public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeO
         }
     }
 
+    /// <summary>
+    /// The policy exactly as ChargyCore.TS received it, when read by <see cref="FromJSON"/>. Archived and hashed
+    /// unchanged, as upstream archives and hashes the caller's policy object, fields this port does not model included.
+    /// </summary>
+    internal JObject? Archived { get; init; }
+
+    /// <summary>
+    /// Read a ChargyCore.TS <c>IMeterKeyTrustPolicy</c> with direct bindings, e.g. a fixture or an archived VEP policy.
+    /// Revocation lists and proof verifiers have no counterpart in this port and are refused.
+    /// </summary>
+    public static MeterTrustPolicy FromJSON(JObject policy)
+    {
+        static Exception Invalid(String message) => new ArgumentException(message);
+        static MeterKeyAssociation Association(JToken? value) => (String?)value switch {
+            Historical => MeterKeyAssociation.HistoricalAttestation,
+            Current => MeterKeyAssociation.CurrentSnapshot,
+            _ => throw Invalid("Invalid meter-key evaluation time, association or quorum")
+        };
+        static Int64 Instant(JToken? value, String message)
+            => value?.Type == JTokenType.Integer && (Int64)value is var t && PolicyTimeline.Instant(t) ? t : throw Invalid(message);
+        if (policy["verifiers"] is not null) throw new NotSupportedException("A meter-key proof verifier cannot be read from JSON by this port");
+        if (policy["revocations"] is JArray { Count: > 0 }) throw new NotSupportedException("Meter-key revocations have no counterpart in this port");
+        var association = Association(policy["association"]);
+        var evaluatedAt = Instant(policy["evaluatedAt"], "Invalid meter-key evaluation time, association or quorum");
+        var minimum = policy["minimumOperators"];
+        if (minimum is not null && (minimum.Type != JTokenType.Integer || (Int64)minimum < 1 || (Int64)minimum > Int32.MaxValue))
+            throw Invalid("Invalid meter-key evaluation time, association or quorum");
+        const String binding = "Invalid meter-key binding or mismatched association";
+        static String Text(JToken? value) => value?.Type == JTokenType.String ? (String)value! : throw Invalid(binding);
+        var bindings = (policy["bindings"] as JArray ?? throw Invalid(binding)).Select(entry => {
+            var key = entry["key"] ?? throw Invalid(binding);
+            var e = entry["evidence"] ?? throw Invalid(binding);
+            if (Association(e["association"]) != association || e["revision"]?.Type != JTokenType.Integer || (Int64)e["revision"]! < 0)
+                throw Invalid(binding);
+            var attestationValidUntil = e["attestationValidUntil"] is { } until ? Instant(until, binding) : (Int64?)null;
+            var times = e["measurementTimes"] is JArray list ? list.Select(t => DateTimeOffset.FromUnixTimeMilliseconds(Instant(t, binding))).ToArray() : null;
+            var digest = e["historicalStatementDigest"];
+            return new MeterKeyBinding(Text(entry["evseId"]), Text(entry["chargingStationId"]), Text(entry["meterId"]), Text(entry["meterSerialNumber"]),
+                new AuthorizedMeterKey(Text(key["id"]), Text(key["idScheme"]), Text(key["canonicalId"]), Text(key["value"]),
+                    (key["encodings"] as JArray ?? throw Invalid(binding)).Select(Text).ToArray(), Text(key["algorithm"])),
+                new MeterKeyBindingEvidence(DateTimeOffset.FromUnixTimeMilliseconds(Instant(e["verifiedAt"], binding)),
+                    DateTimeOffset.FromUnixTimeMilliseconds(Instant(e["validUntil"], binding)), association,
+                    Text(e["roamingNetworkId"]), Text(e["roamingNetworkOperatorId"]), Text(e["commitId"]), (UInt64)(Int64)e["revision"]!,
+                    Text(e["treeRoot"]), Text(e["keyStatementDigest"]), times,
+                    digest is null || digest.Type == JTokenType.Null ? null : Text(digest),
+                    attestationValidUntil is null ? null : DateTimeOffset.FromUnixTimeMilliseconds(attestationValidUntil.Value)));
+        }).ToArray();
+        var result = new MeterTrustPolicy(association, DateTimeOffset.FromUnixTimeMilliseconds(evaluatedAt), bindings,
+                                          MinimumOperators: minimum is null ? 1 : (Int32)minimum) {
+            Archived = ChargyLib.ParseJSONWithoutDuplicateKeys(policy.ToString(Newtonsoft.Json.Formatting.None))
+        };
+        return result.Snapshot();
+    }
+
     internal JObject Policy()
     {
+        if (Archived is not null) return (JObject)Archived.DeepClone();
         var policy = new JObject { ["association"] = Kind, ["evaluatedAt"] = Ms(EvaluatedAt), ["minimumOperators"] = MinimumOperators };
         if (Bindings is not null) policy["bindings"] = new JArray(Bindings.Select(Binding));
         else policy["verifiers"] = new JArray(new JObject {
@@ -84,8 +142,8 @@ public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeO
         var key = OCMFKeyProfiles.Resolve(b.Key.Algorithm,b.Key.Value,b.Key.Encodings);
         var source = Evidence(b.Evidence);
         source.Remove("association");
-        source["historicalStatementDigest"] = null;
-        source["attestationValidUntil"] = null;
+        source["historicalStatementDigest"] = b.Evidence.HistoricalStatementDigest;
+        source["attestationValidUntil"] = b.Evidence.AttestationValidUntil is { } until ? Ms(until) : null;
         source["chargingStationId"] = b.ChargingStationId;
         source["meterId"] = b.MeterId;
         source["keyId"] = b.Key.Id;

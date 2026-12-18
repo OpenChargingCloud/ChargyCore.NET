@@ -70,6 +70,10 @@ public static class EvidenceCose
     /// <summary>The hexadecimal RFC 9679 COSE key thumbprint. External pins use it, never a self-asserted issuer ID.</summary>
     public static String KeyId(COSEKey key) => Convert.ToHexStringLower(key.ToPublicCOSEKey().Thumbprint());
 
+    /// <summary>The public part of a key restricted to <paramref name="algorithm"/>, as ChargyCore.TS CoseKey.withAlgorithm.</summary>
+    internal static COSEKey WithAlgorithm(COSEKey key, COSEAlgorithm algorithm)
+        => new(key.KeyType, key.Curve, key.X, key.Y, null, null, algorithm, Pub: key.Pub, N: key.N, E: key.E);
+
     /// <summary>Raw public key: the uncompressed EC point, the OKP x coordinate or the AKP public key.</summary>
     internal static Byte[] PublicKeyBytes(COSEKey key) => key switch {
         { Y: { } y, X: { } x } => [0x04, ..x, ..y],

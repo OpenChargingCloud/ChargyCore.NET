@@ -52,26 +52,12 @@ internal static class LongTermTestKeys
     public static FileInfo Fixture(String path, String? name = null)
         => new(name ?? path.Split('/')[^1], AChargyTests.ReadBinaryFixture(path));
 
-    /// <summary>The historical meter key policy fixture as direct bindings, as ReferenceTrust reads it.</summary>
+    /// <summary>The historical meter key policy fixture, read as ChargyCore.TS reads it.</summary>
     public static MeterTrustPolicy HistoricalKeyPolicy(out String meterKeyId)
     {
-        var json = ChargyLib.ParseJSON(AChargyTests.ReadTextFixture("VerificationReport/historical.key-policy.json"));
-        var bindings = json["bindings"]!.Cast<JObject>().Select(source => {
-            var evidence = source["evidence"]!;
-            var key = new AuthorizedMeterKey((String)source["key"]!["id"]!, (String)source["key"]!["idScheme"]!,
-                (String)source["key"]!["canonicalId"]!, (String)source["key"]!["value"]!,
-                source["key"]!["encodings"]!.Values<String>().ToArray()!, (String)source["key"]!["algorithm"]!);
-            return new MeterKeyBinding((String)source["evseId"]!, (String)source["chargingStationId"]!, (String)source["meterId"]!,
-                (String)source["meterSerialNumber"]!, key,
-                new MeterKeyBindingEvidence(DateTimeOffset.FromUnixTimeMilliseconds((Int64)evidence["verifiedAt"]!),
-                    DateTimeOffset.FromUnixTimeMilliseconds((Int64)evidence["validUntil"]!), MeterKeyAssociation.HistoricalAttestation,
-                    (String)evidence["roamingNetworkId"]!, (String)evidence["roamingNetworkOperatorId"]!, (String)evidence["commitId"]!,
-                    (UInt64)evidence["revision"]!, (String)evidence["treeRoot"]!, (String)evidence["keyStatementDigest"]!,
-                    evidence["measurementTimes"]?.Values<Int64>().Select(DateTimeOffset.FromUnixTimeMilliseconds).ToArray()));
-        }).ToArray();
-        meterKeyId = bindings[0].Key.Id;
-        return new MeterTrustPolicy(MeterKeyAssociation.HistoricalAttestation,
-            DateTimeOffset.FromUnixTimeMilliseconds((Int64)json["evaluatedAt"]!), bindings);
+        var policy = MeterTrustPolicy.FromJSON(ChargyLib.ParseJSON(AChargyTests.ReadTextFixture("VerificationReport/historical.key-policy.json")));
+        meterKeyId = policy.Bindings![0].Key.Id;
+        return policy;
     }
 
     /// <summary>

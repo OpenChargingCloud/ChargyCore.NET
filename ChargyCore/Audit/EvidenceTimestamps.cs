@@ -1,3 +1,4 @@
+using Newtonsoft.Json.Linq;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using org.GraphDefined.Vanaheimr.Illias;
@@ -26,16 +27,30 @@ public static class EvidenceTimestamps
     public const String ContentType = "application/vnd.openchargingcloud.evqi-evidence-timestamp+cbor";
 
     internal sealed record Stamp(String Hash, String PackageDigest, IReadOnlyList<String> PreviousDigests, Int64 IssuedAt);
-    internal sealed record Token(Byte[] Bytes, Stamp Stamp, String KeyId);
+    internal sealed record Token(Byte[] Bytes, Stamp Stamp, String KeyId, Int32 Position);
     internal sealed class Chain(Byte[] original)
     {
         internal Byte[] Original { get; } = original;
+        /// <summary>Every chain entry in order. Each timestamp covers the original and all earlier entries.</summary>
+        internal List<Byte[]> Entries { get; } = [];
         internal List<Token> Tokens { get; } = [];
+        internal List<Endorsement> Endorsements { get; } = [];
+    }
+    internal sealed class Endorsement(EndorsementEnvelope envelope, Int32 position)
+    {
+        internal EndorsementEnvelope Envelope { get; } = envelope;
+        internal Int32 Position { get; } = position;
+        /// <summary>Canonical JSON of the replayed report stored beside a replayed endorsement, or null.</summary>
+        internal Byte[]? Report { get; set; }
     }
 
     private const Int32 MaxTokens = 64;
     private const String OriginalPath = "evidence.vep";
     private static String Path(Int32 i) => "timestamps/" + (i + 1).ToString("D4") + ".cose";
+    private static String EndorsementPath(Int32 i) => "endorsements/" + (i + 1).ToString("D4") + ".cose";
+    /// <summary>The replayed report a replayed endorsement binds by actualReportDigest, stored beside it.</summary>
+    private static String ReportPath(Int32 i) => "endorsements/" + (i + 1).ToString("D4") + ".report.json";
+    private static readonly Regex ReportPattern = new(@"\Aendorsements/[0-9]{4}\.report\.json\z", RegexOptions.CultureInvariant);
 
     internal static Boolean Instant(Int64 time) => PolicyTimeline.Instant(time);
 
@@ -68,7 +83,7 @@ public static class EvidenceTimestamps
     private static EvidenceTimeRequest Request(Chain chain, String hash, ChainDigestCache cache)
     {
         var function = HashFunction(hash);
-        var digests = CachedChainDigests(cache, hash, chain.Original, chain.Tokens.Select(t => t.Bytes).ToArray(),
+        var digests = CachedChainDigests(cache, hash, chain.Original, chain.Entries,
                                          data => Convert.ToHexStringLower(function(data)));
         return new(hash, digests.Original, digests.Entries);
     }
@@ -112,7 +127,7 @@ public static class EvidenceTimestamps
 
     private static void Collect(Chain chain, Byte[] bytes, ChainDigestCache cache)
     {
-        if (bytes.Length == 0 || bytes.Length > 65536 || chain.Tokens.Count >= MaxTokens)
+        if (bytes.Length == 0 || bytes.Length > 65536 || chain.Entries.Count >= MaxTokens)
             throw new InvalidDataException("Timestamp chain limit exceeded");
         var envelope = COSESign1.Parse(bytes);
         var keyId = envelope.ProtectedHeader.KeyIdentifier;
@@ -128,7 +143,43 @@ public static class EvidenceTimestamps
             throw new InvalidDataException("Timestamp does not bind this VEP and its complete history");
         if (issuedAt <= (chain.Tokens.Count > 0 ? chain.Tokens[^1].Stamp.IssuedAt : -1))
             throw new InvalidDataException("Timestamp times must strictly increase");
-        chain.Tokens.Add(new(bytes, new(hash, expected.PackageDigest, expected.PreviousDigests, issuedAt), Convert.ToHexStringLower(keyId)));
+        chain.Tokens.Add(new(bytes, new(hash, expected.PackageDigest, expected.PreviousDigests, issuedAt), Convert.ToHexStringLower(keyId),
+                             chain.Entries.Count));
+        chain.Entries.Add(bytes);
+    }
+
+    // An endorsement binds the original package only, so it stays valid in any chain of
+    // that package. Its position decides which later timestamps cover it.
+    private static void Endorse(Chain chain, Byte[] bytes, EvidenceEndorsementFormat.PackageBinding binding)
+    {
+        if (chain.Entries.Count >= MaxTokens) throw new InvalidDataException("Timestamp chain limit exceeded");
+        var envelope = EvidenceEndorsementFormat.ParseEnvelope(bytes);
+        EvidenceEndorsementFormat.CheckBinding(envelope.Endorsement, binding);
+        if (chain.Endorsements.Any(e => e.Envelope.Bytes.AsSpan().SequenceEqual(bytes))) throw new InvalidDataException("Repeated endorsement");
+        chain.Endorsements.Add(new(envelope, chain.Entries.Count));
+        chain.Entries.Add(bytes);
+    }
+
+    // Not a chain entry of its own: the signed digest in the endorsement binds it, and every
+    // later timestamp covers that endorsement. Structure only: EvidenceEndorsements.Verify
+    // parses it and requires the canonical form of a verification report.
+    private static void AttachReport(Chain chain, Byte[] report)
+    {
+        var endorsement = chain.Endorsements.Count > 0 ? chain.Endorsements[^1] : null;
+        var digest = endorsement?.Envelope.Endorsement["replay"] is JObject replay ? (String?)replay["actualReportDigest"] : null;
+        if (endorsement is null || endorsement.Position != chain.Entries.Count - 1 || digest is null)
+            throw new InvalidDataException("A replayed report belongs to the replayed endorsement just before it");
+        if (EvidenceEndorsementFormat.Digest(EvidenceEndorsementFormat.DigestAlgorithm(digest), report) != digest)
+            throw new InvalidDataException("Replayed report does not match the endorsement's actualReportDigest");
+        endorsement.Report = report;
+    }
+
+    // A refusal without its reason says nothing anyone could check, so it is not accepted at all.
+    private static void RequireRefusalReport(Chain chain)
+    {
+        var endorsement = chain.Endorsements.Count > 0 ? chain.Endorsements[^1] : null;
+        if (endorsement?.Envelope.Endorsement["replay"] is JObject replay && !(Boolean)replay["findingsMatch"]! && endorsement.Report is null)
+            throw new InvalidDataException("A replayed endorsement whose findings differ requires the replayed report beside it");
     }
 
     /// <summary>Structural checks only. Authentication is always performed by the long-term verification.</summary>
@@ -141,14 +192,32 @@ public static class EvidenceTimestamps
                 throw new InvalidDataException("Expected an evidence package");
             return new(bytes.ToArray());
         }
-        if (entries.Count < 2 || entries.Count > MaxTokens + 1) throw new InvalidDataException("Invalid timestamp count");
+        var reports = entries.Keys.Count(ReportPattern.IsMatch);
+        var count = entries.Count - 1 - reports;
+        if (count < 1 || count > MaxTokens) throw new InvalidDataException("Invalid timestamp count");
         var chain = new Chain(original);
         var cache = new ChainDigestCache();
-        for (var i = 0; i < entries.Count - 1; i++)
+        var binding = new EvidenceEndorsementFormat.PackageBinding(original);
+        var attached = 0;
+        for (var i = 0; i < count; i++)
         {
-            if (!entries.TryGetValue(Path(i), out var token)) throw new InvalidDataException("Unexpected entry or missing timestamp");
-            Collect(chain, token, cache);
+            var hasToken = entries.TryGetValue(Path(i), out var token);
+            var hasEndorsement = entries.TryGetValue(EndorsementPath(i), out var endorsement);
+            var hasReport = entries.TryGetValue(ReportPath(i), out var report);
+            if (hasToken && !hasEndorsement && !hasReport) Collect(chain, token!, cache);
+            else if (hasEndorsement && !hasToken)
+            {
+                Endorse(chain, endorsement!, binding);
+                if (hasReport)
+                {
+                    AttachReport(chain, report!);
+                    attached++;
+                }
+                RequireRefusalReport(chain);
+            }
+            else throw new InvalidDataException("Unexpected entry or missing timestamp");
         }
+        if (attached != reports) throw new InvalidDataException("Unexpected entry or missing timestamp");
         return chain;
     }
 
@@ -156,7 +225,7 @@ public static class EvidenceTimestamps
     public static EvidenceTimeRequest CreateRequest(Byte[] bytes, String hash = "SHA-384")
     {
         var chain = ReadEvidenceChain(bytes);
-        if (chain.Tokens.Count >= MaxTokens) throw new InvalidDataException("Timestamp chain limit exceeded");
+        if (chain.Entries.Count >= MaxTokens) throw new InvalidDataException("Timestamp chain limit exceeded");
         return Request(chain, hash, new ChainDigestCache());
     }
 
@@ -169,8 +238,26 @@ public static class EvidenceTimestamps
     {
         var chain = ReadEvidenceChain(bytes);
         Collect(chain, token, new ChainDigestCache());
+        return EncodeChain(chain);
+    }
+
+    private static Byte[] EncodeChain(Chain chain)
+    {
         var entries = new Dictionary<String, Byte[]> { [OriginalPath] = chain.Original };
-        for (var i = 0; i < chain.Tokens.Count; i++) entries[Path(i)] = chain.Tokens[i].Bytes;
+        var endorsements = chain.Endorsements.Select(e => e.Position).ToHashSet();
+        for (var i = 0; i < chain.Entries.Count; i++) entries[endorsements.Contains(i) ? EndorsementPath(i) : Path(i)] = chain.Entries[i];
+        foreach (var endorsement in chain.Endorsements)
+            if (endorsement.Report is { } report) entries[ReportPath(endorsement.Position)] = report;
         return EvidenceArchive.Write(entries);
+    }
+
+    /// <summary>Internal, see <see cref="EvidenceEndorsements.Append"/>. <paramref name="report"/> is the canonical JSON of the replayed report.</summary>
+    internal static Byte[] AppendEndorsement(Byte[] bytes, Byte[] endorsement, Byte[]? report)
+    {
+        var chain = ReadEvidenceChain(bytes);
+        Endorse(chain, endorsement.ToArray(), new EvidenceEndorsementFormat.PackageBinding(chain.Original));
+        if (report is not null) AttachReport(chain, report);
+        RequireRefusalReport(chain);
+        return EncodeChain(chain);
     }
 }

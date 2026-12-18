@@ -9,6 +9,7 @@ using Org.BouncyCastle.Crypto.Signers;
 using Org.BouncyCastle.Security;
 using Org.BouncyCastle.Asn1.X9;
 using cloud.charging.open.chargy.Crypto;
+using org.GraphDefined.Vanaheimr.COSE;
 
 namespace cloud.charging.open.chargy.Audit;
 
@@ -157,6 +158,39 @@ public static class RFC3161
         spki.Done();
         Require(bits.Length > 1 && bits[0] == 0 && (bits[1] == 48 || (bits[1] == 4 && bits.Length == 66)));
         return bits[1..];
+    }
+
+    /// <summary>
+    /// The public key of a pinned TSA leaf as a COSE key without an algorithm, to recognize the same key as
+    /// another signer. RSA and P-256 keys only.
+    /// </summary>
+    public static COSEKey TSACoseKey(Byte[] certificate)
+    {
+        var spki = new Reader(ParseLeaf(certificate).Spki).Only();
+        var algorithm = spki.Group();
+        var oid = algorithm.OID();
+        if (oid == RSA + "1") Require(algorithm.Take(5).Length == 0);
+        else Require(oid == "1.2.840.10045.2.1" && algorithm.OID() == "1.2.840.10045.3.1.7");
+        algorithm.Done();
+        var bits = spki.Take(3);
+        spki.Done();
+        Require(bits.Length > 0 && bits[0] == 0);
+        if (oid != RSA + "1")
+        {
+            Require(bits.Length == 66 && bits[1] == 4);
+            return new COSEKey(COSEKeyType.EC2, COSECurve.P256, X: bits[2..34], Y: bits[34..]);
+        }
+        var rsaKey = new Reader(bits[1..]).Only();
+        static Byte[] Magnitude(Byte[] value)
+        {
+            var start = 0;
+            while (start < value.Length - 1 && value[start] == 0) start++;
+            return value[start..];
+        }
+        var n = Magnitude(rsaKey.Take(2));
+        var e = Magnitude(rsaKey.Take(2));
+        rsaKey.Done();
+        return new COSEKey(COSEKeyType.RSA, N: n, E: e);
     }
 
     /// <summary>SHA-256 of the SubjectPublicKeyInfo of an authorized TSA leaf.</summary>
