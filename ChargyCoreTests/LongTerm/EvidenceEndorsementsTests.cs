@@ -11,7 +11,7 @@ using Report = cloud.charging.open.chargy.Audit.VerificationReport;
 
 namespace cloud.charging.open.chargy.tests.LongTerm;
 
-/// <summary>ChargyCore.TS tests/EvidenceEndorsements.tests.ts (0.24.1).</summary>
+/// <summary>ChargyCore.TS tests/EvidenceEndorsements.tests.ts (0.25.0).</summary>
 [TestFixture]
 public class EvidenceEndorsementsTests
 {
@@ -357,6 +357,31 @@ public class EvidenceEndorsementsTests
         Assert.Catch(() => EvidenceEndorsements.Append(vep, Sign(claim, Officer, "application/cbor")));
     }
 
+    private static Boolean ValidEndorsement(JObject claim)
+    {
+        var assembly = typeof(EvidenceEndorsements).Assembly;
+        var path = assembly.GetManifestResourceNames().Single(p => p.EndsWith(".evidence-endorsement-v1.schema.json", StringComparison.Ordinal));
+        using var reader = new StreamReader(assembly.GetManifestResourceStream(path)!);
+        var schema = JObject.Parse(reader.ReadToEnd());
+        return LongTermSchemas.Matches(claim, schema, schema);
+    }
+
+    [Test]
+    public void LetsAServiceSignOnlyWhatItReplayed()
+    {
+        // A service that does not replay has nothing to sign: no builder, decoder or schema accepts it.
+        Assert.That(() => EvidenceEndorsements.Create(vep, new("service", "acknowledged"), Service.Cose),
+                    Throws.Exception.Message.Contains("a service signs only the statement replayed"));
+        Assert.That(() => EvidenceEndorsements.Preview(vep, new("service", "acknowledged")),
+                    Throws.Exception.Message.Contains("a service signs only the statement replayed"));
+        var claim = With(OfficerClaim(vep), c => c["role"] = "service");
+        Assert.That(() => EvidenceEndorsements.Append(vep, Sign(claim, Service)),
+                    Throws.Exception.Message.Contains("a service signs only the statement replayed"));
+        Assert.That(ValidEndorsement(claim), Is.False);
+        foreach (var role in new[] { "application", "officer" })
+            Assert.That(ValidEndorsement(With(claim, c => c["role"] = role)), Is.True, role);
+    }
+
     private static JObject ServiceReplayClaim(String packageDigest) => new() {
         ["@context"] = EvidenceEndorsementFormat.Context, ["packageDigest"] = packageDigest, ["role"] = "service", ["statement"] = "replayed",
         ["applicationCheck"] = null, ["authority"] = null, ["reference"] = null, ["claimedAt"] = null,
@@ -398,6 +423,8 @@ public class EvidenceEndorsementsTests
         var release = new JObject { ["name"] = "ChargyWebApp", ["version"] = "1.6.0", ["artifacts"] = new JArray(bundle.DeepClone(), styles.DeepClone()) };
         var signedRelease = new JObject { ["name"] = "ChargyWebApp", ["version"] = "1.6.0", ["commit"] = null,
                                           ["artifacts"] = new JArray(styles.DeepClone(), bundle.DeepClone()) };
+        var replayedBy = new EvidenceEndorsementInput("service", "replayed") {
+            Application = Application(), Reproduction = await VerificationEvidencePackage.Reproduce(submitted, Unsigned, Verification) };
         foreach (var (check, expected) in new[] {
             (new ApplicationCheckInput("knownRelease", release, uri, document),
              new JObject { ["result"] = "knownRelease", ["release"] = signedRelease, ["reference"] = signedReference }),
@@ -405,7 +432,7 @@ public class EvidenceEndorsementsTests
              new JObject { ["result"] = "unknownRelease", ["release"] = null, ["reference"] = signedReference }) })
         {
             var endorsed = EvidenceEndorsements.Append(submitted, EvidenceEndorsements.Create(submitted,
-                new("service", "acknowledged") { ApplicationCheck = check }, Service.Cose));
+                replayedBy with { ApplicationCheck = check }, Service.Cose));
             var assessment = EvidenceEndorsements.Verify(endorsed, [new("service", Service.Public)]).Endorsements[0];
             Assert.That(assessment.Signature, Is.EqualTo("verified"));
             Assert.That(JToken.DeepEquals(assessment.Claim["applicationCheck"], expected), Is.True, assessment.Claim.ToString());
@@ -415,23 +442,23 @@ public class EvidenceEndorsementsTests
                      r => r["artifacts"] = new JArray(styles.DeepClone()),
                      r => r["artifacts"] = new JArray(With(bundle, b => b["sha512"] = Sha512("other"u8.ToArray()))),
                      r => r["artifacts"] = new JArray(With(bundle, b => b["bytes"] = 7)) })
-            Assert.That(() => EvidenceEndorsements.Create(submitted, new("service", "acknowledged") {
+            Assert.That(() => EvidenceEndorsements.Create(submitted, replayedBy with {
                 ApplicationCheck = new("knownRelease", With(release, change), uri, document) }, Service.Cose),
                 Throws.Exception.Message.Contains("is not the release the package's application identity claims"));
-        Assert.That(() => EvidenceEndorsements.Create(submitted, new("service", "acknowledged") {
+        Assert.That(() => EvidenceEndorsements.Create(submitted, replayedBy with {
             ApplicationCheck = new("knownRelease", null, uri, document) }, Service.Cose), Throws.Exception.Message.Contains("exactly for knownRelease"));
-        Assert.That(() => EvidenceEndorsements.Create(submitted, new("service", "acknowledged") {
+        Assert.That(() => EvidenceEndorsements.Create(submitted, replayedBy with {
             ApplicationCheck = new("unknownRelease", release, uri, document) }, Service.Cose), Throws.Exception.Message.Contains("exactly for knownRelease"));
         // A link alone proves nothing, so the digest pins the document; the link itself must be plain https.
         foreach (var link in new[] { "http://releases.example.org/r.json", "https://Releases.example.org/r.json", "https://user:pw@example.org/r.json",
                                      "releases/r.json", " https://example.org/r.json", "https://example.org/" + new String('a', 2048) })
-            Assert.That(() => EvidenceEndorsements.Create(submitted, new("service", "acknowledged") {
+            Assert.That(() => EvidenceEndorsements.Create(submitted, replayedBy with {
                 ApplicationCheck = new("unknownRelease", null, link, document) }, Service.Cose), Throws.Exception.Message.Contains("https URL"), link);
         // A package without an application identity has nothing to check.
-        Assert.That(() => EvidenceEndorsements.Create(vep, new("service", "acknowledged") {
+        Assert.That(() => EvidenceEndorsements.Create(vep, new("officer", "acknowledged") {
             ApplicationCheck = new("unknownRelease", null, uri, document) }, Service.Cose),
             Throws.Exception.Message.Contains("applicationCheck requires a package with an application identity"));
-        var claim = With(OfficerClaim(vep), c => { c["role"] = "service";
+        var claim = With(OfficerClaim(vep), c => {
             c["applicationCheck"] = new JObject { ["result"] = "knownRelease", ["release"] = signedRelease.DeepClone(), ["reference"] = signedReference.DeepClone() }; });
         Assert.That(() => EvidenceEndorsements.Append(vep, Sign(claim, Service)),
                     Throws.Exception.Message.Contains("applicationCheck requires a package with an application identity"));
@@ -587,6 +614,110 @@ public class EvidenceEndorsementsTests
         Assert.That(async () => await LongTermVerification.Verify(signedRound, options), Throws.Exception.Message.Contains("No trusted signer"));
         Assert.That(async () => await LongTermVerification.Verify(archive, options with { TimeAuthorities = [Clock.Public, Second.Public, Service.Public] }),
                     Throws.Exception.Message.Contains("non-independent time authority"));
+    }
+
+    /// <summary>The describe "after a service's time round" of the TS suite.</summary>
+    private sealed record Answered(Byte[] Submitted, EvidenceReproduction Replayed, Byte[] Endorsed, Byte[] AnsweredArchive, Byte[] OfficerSigned,
+                                   Byte[] Countersigned, Byte[] Renewed, LongTermVerificationOptions Options, EndorserTrust[] Trusted);
+
+    private static Byte[] TwoClockRound(Byte[] bytes, Int64 at)
+    {
+        var request = TimeRounds.CreateRequest(bytes);
+        return TimeRounds.Append(bytes, request, [TimeRounds.Sign(request, at, 10, Clock.Cose), TimeRounds.Sign(request, at + 5, 10, Second.Cose)]);
+    }
+
+    private static readonly Lazy<Task<Answered>> AfterARound = new(async () => {
+        var submitted = await Package(2025, signed: false, Application());
+        var replayed = await VerificationEvidencePackage.Reproduce(submitted, Unsigned, Verification);
+        var endorsed = EvidenceEndorsements.Append(submitted, EvidenceEndorsements.Create(submitted,
+            new("service", "replayed") { Reproduction = replayed }, Service.Cose));
+        var answered = TwoClockRound(endorsed, Year(2027));
+        var officerSigned = EvidenceEndorsements.Create(answered, new("officer", "acknowledged") { Reference = "AZ 1" }, Officer.Cose);
+        var countersigned = EvidenceEndorsements.Append(answered, officerSigned);
+        var renewed = TwoClockRound(countersigned, Year(2028));
+        var options = LongTerm with {
+            ManifestKey = null, AllowUnsigned = true, History = new([]), TimeAuthorities = [Clock.Public, Second.Public],
+            Policy = Policy with { Keys = [.. Policy.Keys, Policy.Keys[0] with { KeyId = Second.Id }] },
+            TimeQuorum = new(2, 2000, [new(Clock.Id, "A"), new(Second.Id, "B")])
+        };
+        return new Answered(submitted, replayed, endorsed, answered, officerSigned, countersigned, renewed, options,
+                            [new("service", Service.Public), new("officer", Officer.Public)]);
+    });
+
+    [Test]
+    public async Task LetsAnOfficerSignAPackageAServiceAnsweredCoveredByEveryLaterTimeRound()
+    {
+        var s = await AfterARound.Value;
+        var endorsements = EvidenceEndorsements.Verify(s.Countersigned, s.Trusted).Endorsements;
+        Assert.That(endorsements, Has.Count.EqualTo(2));
+        var (byService, byOfficer) = (endorsements[0], endorsements[1]);
+        Assert.That((byService.Position, byService.Signature, byService.CoveringTimeRounds), Is.EqualTo((0, "verified", new[] { 0 })).Using(new SequencePairComparer()));
+        Assert.That((byOfficer.Position, byOfficer.Signature, byOfficer.CoveringTimestamps, byOfficer.CoveringTimeRounds),
+                    Is.EqualTo((2, "verified", Array.Empty<Int32>(), Array.Empty<Int32>())).Using(new SequencePairComparer()));
+        Assert.That(((String?)byOfficer.Claim["role"], (String?)byOfficer.Claim["reference"]), Is.EqualTo(("officer", "AZ 1")));
+        Assert.That(EvidenceEndorsements.Verify(s.Renewed, s.Trusted).Endorsements.Select(e => e.CoveringTimeRounds),
+                    Is.EqualTo(new[] { new[] { 0, 1 }, new[] { 1 } }));
+        var report = await LongTermVerification.Verify(s.Renewed, s.Options);
+        Assert.That((report.Preservation, report.FirstProvenAt), Is.EqualTo(("preserved", (Int64?)(Year(2027) + 15))));
+        Assert.That(report.ToJSON()["timeRounds"]!.Select(r => (String?)r["reason"]), Is.EqualTo(new[] { "QUORUM_MET", "QUORUM_MET" }));
+        Assert.That(TimeRounds.ExtractOriginalEvidencePackage(s.Renewed), Is.EqualTo(s.Submitted));
+        // The officer is no clock for the round over its own endorsement.
+        Assert.That(async () => await LongTermVerification.Verify(s.Renewed, s.Options with { TimeAuthorities = [Clock.Public, Second.Public, Officer.Public] }),
+                    Throws.Exception.Message.Contains("non-independent time authority"));
+        // Serial timestamps belong before the first round; after it only rounds and endorsements follow.
+        Assert.That(() => EvidenceTimestamps.CreateRequest(s.Countersigned), Throws.Exception.Message.Contains("Expected an evidence package"));
+    }
+
+    [Test]
+    public async Task AppliesTheChainsRulesToAnEndorsementAfterARound()
+    {
+        var s = await AfterARound.Value;
+        var refused = await VerificationEvidencePackage.Reproduce(s.Submitted, Unsigned, new EvidenceReplayOptions());
+        var otherService = Key(11);
+        var refusal = EvidenceEndorsements.Create(s.AnsweredArchive, new("service", "replayed") { Reproduction = refused }, otherService.Cose);
+        Assert.That(() => EvidenceEndorsements.Append(s.AnsweredArchive, refusal), Throws.Exception.Message.Contains("requires the replayed report"));
+        var withReport = EvidenceEndorsements.Append(s.AnsweredArchive, refusal, refused.ActualReport);
+        var second = EvidenceEndorsements.Verify(withReport, [new("service", otherService.Public)]).Endorsements[1];
+        Assert.That(second.Signature, Is.EqualTo("verified"));
+        Assert.That(second.Report!.Serialize(), Is.EqualTo(refused.ActualReport.Serialize()));
+        Assert.That((Boolean)second.Claim["replay"]!["findingsMatch"]!, Is.False);
+        Assert.That(EvidenceArchive.Read(withReport).Keys.Order(StringComparer.Ordinal),
+                    Is.EqualTo(new[] { "base.vepl", "endorsements/0002.cose", "endorsements/0002.report.json", "rounds/0001.json" }));
+        // The same endorsement twice, one of another package, or a report beside an acknowledgement are rejected.
+        var serviceBytes = EvidenceArchive.Read(s.Endorsed)["endorsements/0001.cose"];
+        Assert.That(() => EvidenceEndorsements.Append(s.AnsweredArchive, serviceBytes), Throws.Exception.Message.Contains("Repeated endorsement"));
+        Assert.That(() => EvidenceEndorsements.Append(s.Countersigned, s.OfficerSigned), Throws.Exception.Message.Contains("Repeated endorsement"));
+        Assert.That(() => EvidenceEndorsements.Append(s.AnsweredArchive, EvidenceEndorsements.Create(vep, new("officer", "acknowledged"), Officer.Cose)),
+                    Throws.InstanceOf<Exception>());
+        Assert.That(() => EvidenceEndorsements.Append(s.AnsweredArchive, s.OfficerSigned, refused.ActualReport),
+                    Throws.Exception.Message.Contains("belongs to the replayed endorsement"));
+        // The first entry after the base is a round, and nothing may be dropped or renumbered.
+        var without = EvidenceArchive.Read(s.Renewed);
+        without.Remove("rounds/0001.json");
+        Assert.That(() => EvidenceEndorsements.Verify(EvidenceArchive.Write(without), s.Trusted), Throws.InstanceOf<Exception>());
+        var leading = new Dictionary<String, Byte[]> { ["base.vepl"] = s.Endorsed, ["endorsements/0001.cose"] = s.OfficerSigned };
+        Assert.That(() => EvidenceEndorsements.Verify(EvidenceArchive.Write(leading), s.Trusted), Throws.Exception.Message.Contains("Invalid time round inventory"));
+        var stray = EvidenceArchive.Read(s.Countersigned);
+        stray["endorsements/0002.report.json"] = refused.ActualReport.Serialize();
+        Assert.That(() => EvidenceEndorsements.Verify(EvidenceArchive.Write(stray), s.Trusted), Throws.InstanceOf<Exception>());
+    }
+
+    [Test]
+    public async Task TellsWhetherAnAnswerKeptEverythingThatWasSent()
+    {
+        var s = await AfterARound.Value;
+        Byte[][] steps = [s.Submitted, s.Endorsed, s.AnsweredArchive, s.Countersigned, s.Renewed];
+        for (var i = 0; i < steps.Length; i++)
+            for (var j = 0; j < steps.Length; j++)
+                Assert.That(TimeRounds.ChainExtends(steps[i], steps[j]), Is.EqualTo(i <= j), i + " -> " + j);
+        // Another package, a dropped endorsement or a swapped one is no extension.
+        Assert.That(TimeRounds.ChainExtends(vep, s.Endorsed), Is.False);
+        Assert.That(TimeRounds.ChainExtends(s.Countersigned, TwoClockRound(s.AnsweredArchive, Year(2028))), Is.False);
+        Assert.That(TimeRounds.ChainExtends(s.Endorsed, TwoClockRound(s.Submitted, Year(2027))), Is.False);
+        var swapped = EvidenceEndorsements.Append(s.Submitted, EvidenceEndorsements.Create(s.Submitted,
+            new("service", "replayed") { Reproduction = s.Replayed, Authority = "Other operator" }, Service.Cose));
+        Assert.That(TimeRounds.ChainExtends(s.Endorsed, swapped), Is.False);
+        Assert.That(() => TimeRounds.ChainExtends(s.Endorsed, [1, 2, 3]), Throws.InstanceOf<Exception>());
     }
 
     private sealed class SequencePairComparer : System.Collections.IEqualityComparer

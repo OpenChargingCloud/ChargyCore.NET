@@ -235,7 +235,8 @@ public static class LongTermVerification
         var reportKey = options.ReportKey is null ? null : COSEKey.Parse(options.ReportKey);
         var timeline = new PolicyTimeline(options.Policy);
         var archive = options.TimeQuorum is null ? null : TimeRounds.Read(bytes);
-        var chain = EvidenceTimestamps.ReadEvidenceChain(archive?.Base ?? bytes);
+        var chain = archive?.Chain ?? EvidenceTimestamps.ReadEvidenceChain(bytes);
+        EvidenceTimestamps.Endorsement[] endorsements = [.. chain.Endorsements, .. archive?.Endorsements ?? []];
         COSEKey[] signers = [..new[] { manifestKey, reportKey }.OfType<COSEKey>()];
         var producers = signers.Select(EvidenceCose.KeyId).ToHashSet(StringComparer.Ordinal);
         // A time authority that signed an endorsement can never be the clock for it, neither serial nor in a
@@ -245,7 +246,7 @@ public static class LongTermVerification
         Boolean SignedEndorsement(COSEKey key)
         {
             var keyId = EvidenceCose.KeyId(key);
-            return chain.Endorsements.Any(e => {
+            return endorsements.Any(e => {
                 if (e.Envelope.KeyId != keyId) return false;
                 try
                 {
@@ -367,6 +368,7 @@ internal static class LongTermSchemas
         if (schema["anyOf"] is JArray any && !any.Any(choice => Matches(value, choice, root))) return false;
         if (schema["oneOf"] is JArray one && one.Count(choice => Matches(value, choice, root)) != 1) return false;
         if (schema["allOf"] is JArray all && !all.All(choice => Matches(value, choice, root))) return false;
+        if (schema["not"] is JObject not && Matches(value, not, root)) return false;
         if (schema["type"] is { } type)
         {
             var types = type is JArray list ? list.Select(t => (String)t!).ToArray() : [(String)type!];

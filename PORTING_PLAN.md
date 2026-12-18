@@ -1797,6 +1797,55 @@ work plan and documentation commits have no counterpart here.
 
 1119 tests pass.
 
+### `8186e88`…`898f2e5` — ChargyCore 0.25.0: a service signs what it replayed, fresh rounds settle, endorsements after a time round
+
+Baseline moves to `898f2e5`: upstream v0.25.0. `6232250` (the `ChargyCore.NET` name) was
+ported with 0.24.1 above; new here are `20f2b29` (decisions G22, G23, G26, G27) and the
+release commit. Ported:
+
+* **G22 — a service signs only `replayed`.** `EvidenceEndorsementFormat.Check` refuses the
+  role `service` with `acknowledged` (`a service signs only the statement replayed`), so
+  `Preview`, `Create` and `Append` do too; the schema `evidence-endorsement-v1` gains the
+  top-level `not` and the statement description, copied byte for byte. The schema checker
+  of the tests (`LongTermSchemas.Matches`) learns `not`.
+* **G26 — `NOT_YET_SETTLED`.** `TimeQuorum` checks a round in upstream's new order:
+  `EXCESSIVE_UNCERTAINTY`, `FUTURE_TIME` only for a considered vote issued after the
+  evaluation time, `TIME_CONFLICT`, `ROUND_ORDER`, then `upper > now` as
+  `unproven`/`NOT_YET_SETTLED`, then the quorum checks. Long-term schemas v3 and v4 list it.
+* **G27 — endorsements after a time round** (`TimeRounds`). After `base.vepl`, rounds
+  and endorsements share one numbering (`rounds/NNNN.json`, `endorsements/NNNN.cose`,
+  `endorsements/NNNN.report.json`); the first entry is a round, each round's
+  `previousDigests` cover every earlier entry, at most 64 rounds and 64 archive
+  endorsements, and the chain's rules hold (same package, no repetition across chain and
+  archive, a report only right after a replayed endorsement, a refusal only with it).
+  `EvidenceTimestamps.EndorsementEntry`, `AttachEndorsementReport` and
+  `RequireEndorsementReport` are shared by chain and archive. `EvidenceEndorsements.Append`
+  goes through `TimeRounds.AppendEndorsement`; `Verify` lists chain endorsements first,
+  then the archive's at the serial entry count plus their archive index, with no covering
+  timestamps and only the later rounds. `LongTermVerification` disqualifies a time
+  authority that signed an archive endorsement. Archives with rounds only stay
+  byte-identical.
+* **G23 — `TimeRounds.ChainExtends(before, after)`**, upstream's `chainExtends`.
+* **Fixtures** `tests/fixtures/VerificationReportFlow` from v0.25.0 (the reports name
+  0.25.0), byte for byte.
+
+✅ `EvidenceEndorsementsTests.LetsAServiceSignOnlyWhatItReplayed`, the three tests of
+upstream's describe "after a service's time round"
+(`LetsAnOfficerSignAPackageAServiceAnswered…`, `AppliesTheChainsRulesToAnEndorsementAfterARound`,
+`TellsWhetherAnAnswerKeptEverythingThatWasSent`), `NamesTheReleaseAnIdentityCheckFound…`
+now endorsing as a replaying service; `TimeQuorumTests.AFreshTimeRoundIsNotYetSettled…` and
+the `FUTURE_TIME` case at `Year(2029) + 1000`.
+
+**Cross-checked with ChargyCore.TS 0.25.0** (scratch scripts against its `dist`, no change
+there): over a TS time round on upstream's `step2-endorsed.vepl`, this port appended an
+officer endorsement, a refusal with its stored report and a further round; upstream did
+the same with its own officer. For all eight archives both implementations give identical
+endorsement assessments (position, signature, role, covering timestamps and rounds, stored
+report), the same next time-round request and the same original package, and the full 8×8
+`chainExtends` matrix agrees.
+
+No deviation from upstream in this sync. 1125 tests pass.
+
 ---
 
 ## 7c. Known limitations of this port

@@ -69,7 +69,7 @@ public class TimeQuorumTests
     [Test]
     public async Task InconsistentTimeExcessiveUncertaintyAndFutureEvidenceNeverProduceUsableProof()
     {
-        foreach (var (at, accuracy, reason) in new[] { (T + 21, 10L, "TIME_CONFLICT"), (T, 2001L, "EXCESSIVE_UNCERTAINTY"), (Year(2029), 1L, "FUTURE_TIME") })
+        foreach (var (at, accuracy, reason) in new[] { (T + 21, 10L, "TIME_CONFLICT"), (T, 2001L, "EXCESSIVE_UNCERTAINTY"), (Year(2029) + 1000, 1L, "FUTURE_TIME") })
         {
             var report = await Verify(Round(vep!, [(A, T, 10), (B, at, accuracy)]));
             Assert.That((String?)report["timeRounds"]![0]!["reason"], Is.EqualTo(reason));
@@ -77,6 +77,26 @@ public class TimeQuorumTests
         }
         await Assert.CatchAsync(() => Verify(first!, Options with { TimeQuorum = Options.TimeQuorum! with { Required = 0 } }));
         await Assert.CatchAsync(() => Verify(first!, Options with { TimeAuthorities = [Producer.Public] }));
+    }
+
+    [Test]
+    public async Task AFreshTimeRoundIsNotYetSettledNotBrokenUntilItsUncertaintyHasPassed()
+    {
+        var now = Options.EvaluatedAt;
+        var fresh = Round(vep!, [(A, now - 5, 10), (B, now - 3, 10)]);
+        var report = await Verify(fresh);
+        Assert.That(Valid(3, report), Is.True, report.ToString());
+        Assert.That(((String?)report["timeRounds"]![0]!["status"], (String?)report["timeRounds"]![0]!["reason"]), Is.EqualTo(("unproven", "NOT_YET_SETTLED")));
+        Assert.That(report["firstProvenAt"]!.Type, Is.EqualTo(JTokenType.Null));
+        var later = (await Verify(fresh, Options with { EvaluatedAt = now + 7 }))["timeRounds"]![0]!;
+        Assert.That(((String?)later["status"], (String?)later["reason"]), Is.EqualTo(("preserved", "QUORUM_MET")));
+        // A stamp after the evaluation time stays broken, and a conflict is not hidden by freshness.
+        foreach (var (at, reason) in new[] { (now + 1, "FUTURE_TIME"), (now - 100, "TIME_CONFLICT") })
+        {
+            var votes = reason == "FUTURE_TIME" ? new[] { (A, now - 5, 10L), (B, at, 10L) } : [(A, at, 10L), (B, now - 3, 10L)];
+            var round = (await Verify(Round(vep!, votes)))["timeRounds"]![0]!;
+            Assert.That(((String?)round["status"], (String?)round["reason"]), Is.EqualTo(("broken", reason)));
+        }
     }
 
     [Test]

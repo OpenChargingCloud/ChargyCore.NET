@@ -79,9 +79,11 @@ internal static class TimeQuorum
         RoundAssessment Result(String status, String reason)
             => new(request.Hash, Convert.ToHexStringLower(SHA512.HashData(round.Raw)), request.Targets, votes, holders, lower, upper, status, reason);
         if (considered.Any(v => v.Vote.UncertaintyMs > maxUncertainty)) return Result("unproven", "EXCESSIVE_UNCERTAINTY");
-        if (upper > now) return Result("broken", "FUTURE_TIME");
+        if (considered.Any(v => v.Vote.IssuedAt > now)) return Result("broken", "FUTURE_TIME");
         if (starts.Max() > ends.Min()) return Result("broken", "TIME_CONFLICT");
         if (next is not null && upper >= next.Lower) return Result("broken", "ROUND_ORDER");
+        // Stamped before now, but its uncertainty has not passed yet: too fresh to prove anything, not wrong.
+        if (upper > now) return Result("unproven", "NOT_YET_SETTLED");
         if (Count(votes).Length < required) return Result("unproven", "INSUFFICIENT_HOLDERS");
         if (Count(votes.Where(v => v.Status != "broken")).Length < required) return Result("broken", "PROTECTION_GAP");
         if (holders.Length < required) return Result("unproven", "INCOMPLETE_HISTORY");
