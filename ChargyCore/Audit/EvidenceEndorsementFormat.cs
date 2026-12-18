@@ -23,7 +23,7 @@ public static class EvidenceEndorsementFormat
     public const String ContentType = "application/vnd.openchargingcloud.evqi-evidence-endorsement+cbor";
     /// <summary>application, service, officer.</summary>
     public static readonly IReadOnlyList<String> Roles = ["application", "service", "officer"];
-    /// <summary>replayed, acknowledged.</summary>
+    /// <summary>replayed: the signer reproduced the package locally. acknowledged: no local replay took place. A service signs only replayed: a service that does not replay has nothing to sign.</summary>
     public static readonly IReadOnlyList<String> Statements = ["replayed", "acknowledged"];
     /// <summary>Hash algorithms a digest in an endorsement may name.</summary>
     public static readonly IReadOnlyList<String> DigestAlgorithms = ["SHA-256", "SHA-384", "SHA-512"];
@@ -202,13 +202,15 @@ public static class EvidenceEndorsementFormat
         var statement = OneOf(obj["statement"], Statements, "statement");
         if ((statement == "replayed") != (obj["replay"]!.Type != JTokenType.Null))
             throw Fail("replay must be present exactly for the statement replayed");
+        var role = OneOf(obj["role"], Roles, "role");
+        if (role == "service" && statement != "replayed")
+            throw Fail("a service signs only the statement replayed");
         var claimedAt = obj["claimedAt"]!;
         if (claimedAt.Type != JTokenType.Null &&
             (claimedAt.Type != JTokenType.Integer || !Int64.TryParse(claimedAt.ToString(Newtonsoft.Json.Formatting.None), out var at) ||
              at < 0 || at > 8640000000000000))
             throw Fail("claimedAt must be UTC Unix milliseconds or null");
         var packageDigest = DigestField(obj["packageDigest"], "packageDigest");
-        var role = OneOf(obj["role"], Roles, "role");
         return new JObject {
             ["@context"] = Context, ["packageDigest"] = packageDigest, ["role"] = role, ["statement"] = statement,
             ["replay"] = statement == "replayed" ? Replay(obj["replay"]) : JValue.CreateNull(),

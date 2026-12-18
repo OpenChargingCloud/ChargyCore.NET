@@ -18,7 +18,7 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
 ### Added
 
 - **The port of [ChargyCore.TS](https://github.com/OpenChargingCloud/ChargyCore.TS)**,
-  following upstream up to `6232250` (v0.24.1 and the `ChargyCore.NET` implementation name). Every one of the shared test fixtures is
+  following upstream up to `898f2e5` (v0.25.0). Every one of the shared test fixtures is
   byte-identical with upstream, and the verification reports are compared line by line
   against upstream's golden files.
 
@@ -75,6 +75,12 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
     byte as upstream does, through Styx. Energy is compared in exact joules
     (`EnergyQuantities`, `ExactDecimal`). A verified charging session publishes its
     `evVerificationResult` under upstream's JSON property names.
+
+- **Endorsements after a time round** (upstream v0.25.0): an officer or a second service
+  can sign a package a service already answered with a time round, and every later round
+  covers it; `TimeRounds.ChainExtends` tells whether an answer kept everything that was
+  sent. A service signs only what it replayed, and a time round whose uncertainty has not
+  passed yet is `NOT_YET_SETTLED` instead of broken.
 
 - **Replay by an independent implementation** (upstream v0.24.0 and v0.24.1): evidence
   packages record the application identity of the checking application (manifest v2,

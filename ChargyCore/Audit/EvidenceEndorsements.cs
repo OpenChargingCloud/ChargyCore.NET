@@ -39,7 +39,7 @@ public sealed record EndorserTrust(String Role, COSEKey Key);
 /// <param name="Claim">Claims of the signer. Authenticated only when the signature is verified.</param>
 /// <param name="Report">The replayed report stored with a replayed endorsement, or null.</param>
 /// <param name="CoveringTimestamps">Indices into the serial timestamps that come after this endorsement.</param>
-/// <param name="CoveringTimeRounds">Indices into the parallel time rounds. Each round covers the whole chain.</param>
+/// <param name="CoveringTimeRounds">Indices into the parallel time rounds that come after this endorsement.</param>
 public sealed record EndorsementAssessment(Int32 Position, String KeyId, String Signature, String? Algorithm, JObject Claim,
                                            VerificationReport? Report, IReadOnlyList<Int32> CoveringTimestamps, IReadOnlyList<Int32> CoveringTimeRounds);
 
@@ -52,7 +52,7 @@ public sealed record EndorsementsAssessment(String PackageSha512, IReadOnlyList<
 /// </summary>
 public static class EvidenceEndorsements
 {
-    private static Byte[] OriginalOf(Byte[] evidence) => EvidenceTimestamps.ReadEvidenceChain(TimeRounds.Read(evidence).Base).Original;
+    private static Byte[] OriginalOf(Byte[] evidence) => TimeRounds.Read(evidence).Chain.Original;
 
     private static JObject EndorsementOf(Byte[] evidence, EvidenceEndorsementInput input)
     {
@@ -119,13 +119,15 @@ public static class EvidenceEndorsements
     }
 
     /// <summary>
-    /// Append a signed endorsement to a VEP or to its serial timestamp chain. Every later timestamp covers it.
-    /// Parallel time rounds wrap the chain and must be added afterwards. <paramref name="replayedReport"/> stores the
+    /// Append a signed endorsement to a VEP, its serial timestamp chain or a time-round archive. Every later
+    /// timestamp or time round covers it: before the first time round it joins the serial chain, after it the
+    /// archive, so an officer or a second service can still sign a package a service answered.
+    /// <paramref name="replayedReport"/> stores the
     /// report of a replayed endorsement beside it; its digest must equal the signed actualReportDigest, and a
     /// refusal requires it. Structural checks only, see <see cref="Verify"/>.
     /// </summary>
     public static Byte[] Append(Byte[] bytes, Byte[] endorsement, VerificationReport? replayedReport = null)
-        => EvidenceTimestamps.AppendEndorsement(bytes, endorsement, replayedReport?.Serialize());
+        => TimeRounds.AppendEndorsement(bytes, endorsement, replayedReport?.Serialize());
 
     private static VerificationReport StoredReport(Byte[] bytes)
     {
@@ -151,9 +153,14 @@ public static class EvidenceEndorsements
             if (!entry.Roles.Add(role)) throw new ArgumentException("Repeated endorser trust entry");
         }
         var archive = TimeRounds.Read(bytes);
-        var chain = EvidenceTimestamps.ReadEvidenceChain(archive.Base);
-        var rounds = Enumerable.Range(0, archive.Rounds.Count).ToArray();
-        var endorsements = chain.Endorsements.Select(e => {
+        var chain = archive.Chain;
+        var serial = chain.Entries.Count;
+        // Positions of the serial chain come first; every round lies after all of them.
+        var all = chain.Endorsements.Select(e => (Entry: e, InArchive: false))
+                       .Concat(archive.Endorsements.Select(e => (Entry: e, InArchive: true)));
+        var endorsements = all.Select(item => {
+            var (e, inArchive) = item;
+            var position = inArchive ? serial + e.Position : e.Position;
             var (claim, keyId, envelope) = e.Envelope;
             var signature = "unknownSigner";
             String? algorithm = null;
@@ -168,8 +175,9 @@ public static class EvidenceEndorsements
                 }
             }
             var report = e.Report is null ? null : StoredReport(e.Report);
-            return new EndorsementAssessment(e.Position, keyId, signature, algorithm, (JObject)claim.DeepClone(), report,
-                chain.Tokens.Select((token, i) => (token, i)).Where(t => t.token.Position > e.Position).Select(t => t.i).ToArray(), rounds);
+            return new EndorsementAssessment(position, keyId, signature, algorithm, (JObject)claim.DeepClone(), report,
+                chain.Tokens.Select((token, i) => (token, i)).Where(t => !inArchive && t.token.Position > e.Position).Select(t => t.i).ToArray(),
+                archive.Rounds.Select((round, i) => (round, i)).Where(r => !inArchive || r.round.Position > e.Position).Select(r => r.i).ToArray());
         }).ToArray();
         return new(Convert.ToHexStringLower(SHA512.HashData(chain.Original)), endorsements);
     }

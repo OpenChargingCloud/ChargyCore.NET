@@ -36,6 +36,7 @@ public static class EvidenceTimestamps
         internal List<Token> Tokens { get; } = [];
         internal List<Endorsement> Endorsements { get; } = [];
     }
+    /// <summary>An endorsement entry with its position and, for a replayed endorsement, the stored report.</summary>
     internal sealed class Endorsement(EndorsementEnvelope envelope, Int32 position)
     {
         internal EndorsementEnvelope Envelope { get; } = envelope;
@@ -148,39 +149,58 @@ public static class EvidenceTimestamps
         chain.Entries.Add(bytes);
     }
 
-    // An endorsement binds the original package only, so it stays valid in any chain of
-    // that package. Its position decides which later timestamps cover it.
+    /// <summary>
+    /// An endorsement binds the original package only, so it stays valid in any chain of that package. Its
+    /// position decides which later timestamps and time rounds cover it. <paramref name="earlier"/> are all
+    /// endorsements before it, in the chain and after a time round.
+    /// </summary>
+    internal static Endorsement EndorsementEntry(Byte[] bytes, EvidenceEndorsementFormat.PackageBinding binding,
+                                                 IEnumerable<Endorsement> earlier, Int32 position)
+    {
+        var envelope = EvidenceEndorsementFormat.ParseEnvelope(bytes);
+        EvidenceEndorsementFormat.CheckBinding(envelope.Endorsement, binding);
+        if (earlier.Any(e => e.Envelope.Bytes.AsSpan().SequenceEqual(bytes))) throw new InvalidDataException("Repeated endorsement");
+        return new(envelope, position);
+    }
+
     private static void Endorse(Chain chain, Byte[] bytes, EvidenceEndorsementFormat.PackageBinding binding)
     {
         if (chain.Entries.Count >= MaxTokens) throw new InvalidDataException("Timestamp chain limit exceeded");
-        var envelope = EvidenceEndorsementFormat.ParseEnvelope(bytes);
-        EvidenceEndorsementFormat.CheckBinding(envelope.Endorsement, binding);
-        if (chain.Endorsements.Any(e => e.Envelope.Bytes.AsSpan().SequenceEqual(bytes))) throw new InvalidDataException("Repeated endorsement");
-        chain.Endorsements.Add(new(envelope, chain.Entries.Count));
+        chain.Endorsements.Add(EndorsementEntry(bytes, binding, chain.Endorsements, chain.Entries.Count));
         chain.Entries.Add(bytes);
     }
 
-    // Not a chain entry of its own: the signed digest in the endorsement binds it, and every
-    // later timestamp covers that endorsement. Structure only: EvidenceEndorsements.Verify
-    // parses it and requires the canonical form of a verification report.
-    private static void AttachReport(Chain chain, Byte[] report)
+    /// <summary>
+    /// Not an entry of its own: the signed digest in the endorsement binds it, and every later timestamp or
+    /// time round covers that endorsement. <paramref name="endorsement"/> is the entry just before the report,
+    /// or null if that is no endorsement. Structure only: EvidenceEndorsements.Verify parses it and requires
+    /// the canonical form of a verification report.
+    /// </summary>
+    internal static void AttachEndorsementReport(Endorsement? endorsement, Byte[] report)
     {
-        var endorsement = chain.Endorsements.Count > 0 ? chain.Endorsements[^1] : null;
         var digest = endorsement?.Envelope.Endorsement["replay"] is JObject replay ? (String?)replay["actualReportDigest"] : null;
-        if (endorsement is null || endorsement.Position != chain.Entries.Count - 1 || digest is null)
+        if (endorsement is null || digest is null)
             throw new InvalidDataException("A replayed report belongs to the replayed endorsement just before it");
         if (EvidenceEndorsementFormat.Digest(EvidenceEndorsementFormat.DigestAlgorithm(digest), report) != digest)
             throw new InvalidDataException("Replayed report does not match the endorsement's actualReportDigest");
         endorsement.Report = report;
     }
 
-    // A refusal without its reason says nothing anyone could check, so it is not accepted at all.
-    private static void RequireRefusalReport(Chain chain)
+    private static void AttachReport(Chain chain, Byte[] report)
     {
         var endorsement = chain.Endorsements.Count > 0 ? chain.Endorsements[^1] : null;
+        AttachEndorsementReport(endorsement?.Position == chain.Entries.Count - 1 ? endorsement : null, report);
+    }
+
+    /// <summary>A refusal without its reason says nothing anyone could check, so it is not accepted at all.</summary>
+    internal static void RequireEndorsementReport(Endorsement? endorsement)
+    {
         if (endorsement?.Envelope.Endorsement["replay"] is JObject replay && !(Boolean)replay["findingsMatch"]! && endorsement.Report is null)
             throw new InvalidDataException("A replayed endorsement whose findings differ requires the replayed report beside it");
     }
+
+    private static void RequireRefusalReport(Chain chain)
+        => RequireEndorsementReport(chain.Endorsements.Count > 0 ? chain.Endorsements[^1] : null);
 
     /// <summary>Structural checks only. Authentication is always performed by the long-term verification.</summary>
     internal static Chain ReadEvidenceChain(Byte[] bytes)
