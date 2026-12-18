@@ -107,6 +107,11 @@ public sealed class VerificationReport
             throw new InvalidDataException("Inconsistent energy budget");
     }
 
+    /// <summary>The software name every report records. The report schema fixes it to the chargy-core package name.</summary>
+    public const String SoftwareName = "@open-charging-cloud/chargy-core";
+    /// <summary>The upstream version this port follows, marked as the .NET implementation.</summary>
+    public const String SoftwareVersion = "0.24.1-dotnet";
+
     /// <summary>Report schema version.</summary>
     public Int32 Version { get; }
     /// <summary>True only for a report computed from original bytes in this process.</summary>
@@ -189,7 +194,7 @@ public sealed class VerificationReport
             record.Originals.SingleOrDefault(o => o.Sessions.Any(x => ReferenceEquals(s,x)))))).ToArray() ?? [];
         var json = new JObject {
             ["@context"] = Prefix + (balance is not null ? "4" : trust is null ? "1" : trust.Verifier is null ? "2" : "3"),
-            ["software"] = new JObject { ["name"] = "@open-charging-cloud/chargy-core", ["version"] = "0.22.2-dotnet" },
+            ["software"] = new JObject { ["name"] = SoftwareName, ["version"] = SoftwareVersion },
             ["createdAt"] = createdAt?.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
             ["inputs"] = inventory, ["policy"] = policy, ["policySha256"] = Digest(Json(policy)),
             ["recordId"] = record?.Id, ["importStatus"] = record is not null ? "record" :

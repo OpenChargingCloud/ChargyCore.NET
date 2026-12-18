@@ -1694,6 +1694,106 @@ station is added as an object, and a record written out and read in again loses 
 1086 tests pass; the conformance suite reports no difference between this port and
 upstream v0.23.0 (252 vectors agree, 56 known, golden 38/38).
 
+### `644cd34`…`8186e88` — ChargyCore 0.24.0 and 0.24.1: application identity, endorsements, replay by another implementation
+
+Baseline moves to `8186e88`: upstream v0.24.1 (`2034b67` only releases it). The goal of
+this sync is the one upstream's work plan (`documentation/2026-12-16-verification-report-work-plan.md`,
+package 7) gives this port: to be the *independent* replay implementation behind a
+verification service. Ported:
+
+* **`2af6318`, `2664e15`, `8186e88` — the application identity and manifest v2**
+  (`Audit/ApplicationIdentity`). `Normalize`/`NormalizeFor`, `NormalizeRelease`,
+  `MatchesRelease`, `Parse` (strict UTF-8, required fields, exactly the canonical form),
+  `ArtifactOf` and, from 0.24.1, `BuildDigest` (`ALG:hex` over the canonical JSON of
+  the path-sorted artifacts). Lengths are UTF-16 code units, whitespace is JavaScript's
+  `trim` set, control characters and lone surrogates are refused, sorting is ordinal —
+  all as upstream. `VerificationEvidencePackage.Create(inputs, EvidencePackageOptions)`
+  writes `software/application.json` and the v2 context when `Application` is given, and
+  may now leave the manifest unsigned; `Open(bytes, EvidencePackageTrust)` mirrors
+  upstream's decoder, error messages included (`VEP input differs from report: …`,
+  `No trusted signer`, the `inconsistent` version/artifact check).
+* **Replay results** (`Reproduce`, `EvidenceReproduction`): `findingsMatch` (equal apart
+  from `software`), `differences` (JSON pointers, at most 100, `truncated`), and
+  `ApprovedPolicySha256`, which restores the options from the archived policy.
+  `VerificationEvidencePackage.Differences` is upstream's `verificationReportDifferences`.
+  The order of `differences` follows the key order of the packaged report as upstream
+  decodes it, so `Open` reads the report from its canonical JSON once both encodings agree.
+* **`dcfab40`, `7ffef76`, `7bb98fe`, `744c4b1`, `5d66bf7`, `bf39fdd`, `8bd3c56`, `f3664f7` —
+  endorsements v1** (`Audit/EvidenceEndorsementFormat`, `Audit/EvidenceEndorsements`):
+  `Preview`, `Create`, `Append`, `Verify`; `ALG:hex` digests, `applicationCheck` with a
+  release and an https reference pinned by SHA-512, `endorsements/NNNN.report.json`
+  beside a replayed endorsement, a refusal only together with its report, the
+  `verified`/`unknownSigner`/`invalidSignature`/`roleMismatch` statuses. An endorsement
+  can only be created from the `EvidenceReproduction` object a local replay of exactly
+  this package returned (a `ConditionalWeakTable` of replay records, as upstream's
+  `WeakMap`). `EvidenceTimestamps` reads endorsements and their reports as chain entries.
+* **Long-term report v4**: `AllowUnsigned`, `manifest: null`, upstream's messages for
+  an unsigned package (`requires a time quorum`, `requires a trusted manifest signer, or
+  allowUnsigned`), and the independence check: a time authority — a COSE key or the key of
+  a pinned RFC 3161 TSA certificate (`RFC3161.TSACoseKey`) — that validly signed an
+  endorsement is refused (`Ambiguous or non-independent time authority`).
+* **Schemas** `application-identity-v1`, `evidence-endorsement-v1`,
+  `verification-evidence-package-v2`, `long-term-verification-v4`, embedded byte for byte.
+* **`MeterTrustPolicy`** gains `historicalStatementDigest` and `attestationValidUntil`
+  (`MeterKeyBindingEvidence`) and `MeterTrustPolicy.FromJSON`, which reads upstream's
+  `IMeterKeyTrustPolicy` with direct bindings and archives it exactly as received. Before,
+  the two fields were always `null` in the report, which upstream's fixtures now show.
+* `VerificationReport.SoftwareVersion` is `0.24.1-dotnet` (it still said `0.22.2-dotnet`).
+
+✅ `LongTerm/ApplicationIdentityTests` (upstream's `ApplicationIdentity.tests.ts`, the
+0.24.1 build digest known answer included), `LongTerm/EvidenceEndorsementsTests`
+(`EvidenceEndorsements.tests.ts`, test for test), `LongTerm/VerificationReportFlowTests`:
+every file of `tests/fixtures/VerificationReportFlow` (copied byte for byte, with
+`time/endorsing-tsa.der`) gives the outcome in `expected.json` — opens or not, the error
+messages, findings, endorsement status, release check, `differences`, the v4 time evidence
+and `buildDigest`. The reports in the fixtures name upstream's software, so the flow test
+compares `differences` without `/software`, and maps upstream's `reproduced` to the
+policy matching and `findingsMatch`, because another implementation never reproduces a
+report byte for byte.
+
+**Cross-checked with ChargyCore.TS 0.24.1** (a scratch script against its `dist`, no
+change there): upstream's `verifyEvidenceEndorsements` accepts the endorsements this port
+signs — a confirmation with `knownRelease` and a refusal with its stored report — and
+recomputes the same `differences` from the stored report; upstream's decoder opens a v2
+package this port creates, its replay gives `findingsMatch: true` with the only
+difference `/software/version`, and its `applicationBuildDigest` is the fixture's.
+
+Where it differs:
+
+* **The identity component.** A report of this port names
+  `@open-charging-cloud/chargy-core` `0.24.1-dotnet` (the report schema fixes the name), so
+  a v2 package of this port lists exactly that component, and an endorsement names it as
+  `implementation`. Upstream accepts this unchanged. Open question, see below.
+* **`ApprovedPolicySha256`** restores rules, energy balance and direct meter-key
+  bindings. An archived policy with EV pins, a meter-key proof verifier or revocations
+  cannot be rebuilt by this port and is refused with `NotSupportedException`.
+* **The https reference of an application check** is checked against a conservative
+  subset of the WHATWG URL serialisation (lowercase ASCII host, no IDNA, canonical IPv4,
+  no default port, no dot segments, a restricted character set). Every URL upstream's
+  tests accept or refuse is decided alike; an exotic URL upstream accepts may be refused here.
+* **Signatures are randomized.** .NET ECDSA does not use RFC 6979, so packages and
+  endorsements of this port are not byte-identical across runs; upstream's are.
+  `ApplicationIdentityTests` compares the unsigned packages instead.
+* Manifest and report keys of a signed package remain ES384 keys (§7b, 0.23.0).
+
+Not done: **conformance vectors** for the endorsement format. `ChargyConformanceTests` has
+uncommitted work by someone else in exactly the files new vectors need (`corpus/manifest.json`,
+the .NET runner), so the vectors wait until that work is committed.
+
+Open questions, reported to the ChargyCore.TS session:
+
+1. Which component does a .NET-produced v2 package name? Proposal: keep
+   `@open-charging-cloud/chargy-core` with a `-dotnet` version, since the report schema
+   fixes the software name and upstream accepts it unchanged; the alternative,
+   `ChargyCore.NET` as its own component, needs the report schema to allow another name.
+2. Should upstream's report schema or the work plan say how an implementation that is
+   not chargy-core names itself in `software`?
+
+`ed388ca` (`.vepl` binary) is covered by `ChargyCoreTests/TestData/** -text`; the
+work plan and documentation commits have no counterpart here.
+
+1119 tests pass.
+
 ---
 
 ## 7c. Known limitations of this port
@@ -1768,6 +1868,9 @@ short and reviewable, because every entry weakens the golden-file parity contrac
 | CTR-EV quantities beyond 28 significant digits | Read only without an uncertainty | Styx's `MetrologicalValue` holds a `System.Decimal`, decision 5. A plain magnitude that does not fit is read exactly from its text (only its unit goes through Styx), so a 30-digit energy register still balances, as upstream's EVExtensionsM1 energy register test requires (`EVExtensionsM1Tests.ChecksTheEnergyRegister`). |
 | CTR-EV records merged from several files | The merged record lists no `electricVehicles` | The vehicles of a CTR-EV record are read from the JSON as it arrived (`ChargeTransparencyRecord.ElectricVehicles`), not modelled as entities, so the merge of several records, which works on entities, cannot carry them. Every session keeps its EV evidence and the verification that was done on its own record before the merge; upstream additionally lists the vehicles. `EVDualCTRMerge.ReconcileDualCTRs` is the way to join a station's and a vehicle's record of one session. |
 | `Authorization.IdentificationStatusText` | New field, alongside the boolean | OCMF 1.x writes a boolean in `IS`; the 0.1 reference data of the SAFE transparency software wrote `"VERIFIED"`. ChargyCore.TS keeps whichever arrived in one loosely typed field. Reducing the word to `true` would claim the meter said something simpler than it did, and dropping it lost the only thing it said at all. |
+| Replay with `ApprovedPolicySha256` | Rules, energy balance and direct meter-key bindings are restored; EV pins, a meter-key proof verifier or revocations are refused | Upstream rebuilds every option from the archived policy. This port has no reader for the archived form of EV pins and proof verifiers, and no revocation list; refusing is safer than replaying with options that differ from the approved ones. §7b, 0.24 |
+| https reference of an application check | A conservative subset of the WHATWG URL serialisation | .NET has no WHATWG URL parser. Every URL of upstream's tests is decided alike; an exotic URL that upstream would accept may be refused here, never the other way round. §7b, 0.24 |
+| Software identity of reports, packages and endorsements | `@open-charging-cloud/chargy-core` with the version `0.24.1-dotnet` | The report schema fixes the software name; the `-dotnet` suffix tells the implementations apart. Open question upstream, §7b, 0.24 |
 
 No golden file is affected. `SAFE-Testdata-04`, signed with `ECDSA-secp192k1-SHA256`,
 used to be the one exception, while this port verified that curve; since the follow-up
