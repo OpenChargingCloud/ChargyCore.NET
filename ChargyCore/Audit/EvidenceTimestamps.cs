@@ -9,6 +9,8 @@ namespace cloud.charging.open.chargy.Audit;
 
 /// <summary>Only digests travel to a time authority.</summary>
 /// <param name="Hash">SHA-384 or SHA-512.</param>
+/// <param name="PackageDigest">The digest of the original evidence package.</param>
+/// <param name="PreviousDigests">The digests of every earlier chain entry, in order.</param>
 public sealed record EvidenceTimeRequest(String Hash, String PackageDigest, IReadOnlyList<String> PreviousDigests);
 
 /// <summary>Digests of one append-only chain: the original once and each entry once per algorithm.</summary>

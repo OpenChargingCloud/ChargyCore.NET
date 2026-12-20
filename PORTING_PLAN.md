@@ -1846,6 +1846,21 @@ report), the same next time-round request and the same original package, and the
 
 No deviation from upstream in this sync. 1125 tests pass.
 
+### `898f2e5`…`b1fb799` — ChargyCore 0.25.1: a reproducible release
+
+Baseline moves to `b1fb799`: upstream v0.25.1. The release changes no code and no schema:
+it rebuilds the package from a clean checkout (the source maps of 0.24.0 to 0.25.0 had
+embedded two `src/` files with CRLF), lets `verify:reproducible` refuse a working tree
+whose line endings differ from the repository, updates dependencies (file-type 22.4.0)
+and regenerates the `VerificationReportFlow` fixtures. Ported:
+
+* **Fixtures** `tests/fixtures/VerificationReportFlow` from v0.25.1 (the reports name
+  0.25.1), byte for byte, compared against the repository blobs. `a62a210`, `00c0bdf`
+  and `b1fb799` touch only upstream's README and work plan, which this port does not
+  carry.
+
+No deviation from upstream in this sync. 1125 tests pass.
+
 ---
 
 ## 7c. Known limitations of this port

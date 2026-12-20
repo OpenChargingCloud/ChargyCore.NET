@@ -15,7 +15,10 @@ internal static class ReplayFacts
 {
     internal sealed record SignatureMaterial(String Profile, String Algorithm, String KeyId, String PayloadSha256);
 
+    /// <param name="Profile">The signature profile of the receipt.</param>
     /// <param name="Role">chargingStation, electricVehicle, stationCountersignature or unknown.</param>
+    /// <param name="Subject">The subject the receipt names, if any.</param>
+    /// <param name="Timestamp">The timestamp the receipt carries, if any.</param>
     internal sealed record ReceiptScope(String Profile, String Role, String? Subject, JToken? Timestamp);
 
     internal sealed record SignedScope(String Subject, Int64? At = null);

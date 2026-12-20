@@ -10,6 +10,9 @@ namespace cloud.charging.open.chargy.Audit;
 
 /// <summary>A claim on a reading, an event or a signature. It stays a claim until the path and digest match an independently replayed report.</summary>
 /// <param name="Kind">reading, event or signature.</param>
+/// <param name="Session">The charging session the target belongs to.</param>
+/// <param name="Path">The target's path within the replayed report.</param>
+/// <param name="Sha256">The SHA-256 digest of the target.</param>
 public sealed record TimeTarget(String Kind, Int64 Session, String Path, String Sha256)
 {
     internal String Key => new JArray(Kind, Session, Path, Sha256).ToString(Newtonsoft.Json.Formatting.None);
@@ -27,6 +30,8 @@ public sealed record TimeRoundRequest(String Hash, String BaseDigest, IReadOnlyL
 
 /// <summary>One vote of a time authority.</summary>
 /// <param name="Format">cose or rfc3161.</param>
+/// <param name="KeyId">The identifier of the time authority's key.</param>
+/// <param name="Bytes">The encoded token.</param>
 public sealed record TimeToken(String Format, String KeyId, Byte[] Bytes);
 
 /// <summary>Independent time rounds around a timestamped evidence package.</summary>

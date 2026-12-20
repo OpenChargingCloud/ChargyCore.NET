@@ -14,10 +14,12 @@ using org.GraphDefined.Vanaheimr.COSE;
 namespace cloud.charging.open.chargy.Audit;
 
 /// <summary>A verified RFC 3161 time-stamp token.</summary>
+/// <param name="IssuedAt">The token's genTime, in UTC Unix milliseconds.</param>
 /// <param name="UncertaintyMs">Signed accuracy, rounded outward to whole milliseconds.</param>
 /// <param name="Hash">The messageImprint digest: SHA-384 or SHA-512.</param>
 /// <param name="Algorithm">The CMS signature: RSASSA-PKCS1-v1_5-SHA256 or ECDSA-secp256r1-SHA256.</param>
 /// <param name="Serial">Hexadecimal serial number of the token.</param>
+/// <param name="PolicyOid">The TSA policy OID the token names, as the caller required it.</param>
 public sealed record RFC3161Timestamp(Int64 IssuedAt, Int64 UncertaintyMs, String Hash, String Algorithm, String Serial, String PolicyOid);
 
 /// <summary>
