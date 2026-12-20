@@ -134,12 +134,10 @@ namespace cloud.charging.open.chargy.Formats.EDL40
         #region (private) VerifyAgainstSignedData(MeasurementValue)
 
         /// <summary>
-        /// Verify a reading of a record read as JSON from the signed data it was
-        /// read from, the same way the import does, and check that the reading
-        /// shown is one the document signs (ChargyCore.TS 0.22.2). The document's
-        /// former status, hash and signature fields are replaced by those found now.
+        /// Keep the key and the signed bytes of a valid reading for a later long-term replay.
         /// </summary>
-        /// <param name="MeasurementValue">A reading read from JSON.</param>
+        /// <param name="Result">The result of verifying the document.</param>
+        /// <param name="Document">The verified EDL40 document.</param>
         private static CryptoResult Remember(CryptoResult Result, EDL40Document Document)
         {
 
@@ -154,6 +152,13 @@ namespace cloud.charging.open.chargy.Formats.EDL40
 
         }
 
+        /// <summary>
+        /// Verify a reading of a record read as JSON from the signed data it was
+        /// read from, the same way the import does, and check that the reading
+        /// shown is one the document signs (ChargyCore.TS 0.22.2). The document's
+        /// former status, hash and signature fields are replaced by those found now.
+        /// </summary>
+        /// <param name="MeasurementValue">A reading read from JSON.</param>
         private static CryptoResult VerifyAgainstSignedData(MeasurementValue MeasurementValue)
         {
 

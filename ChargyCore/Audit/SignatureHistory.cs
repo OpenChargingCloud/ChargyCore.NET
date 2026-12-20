@@ -8,7 +8,12 @@ using cloud.charging.open.chargy.EV;
 namespace cloud.charging.open.chargy.Audit;
 
 /// <summary>External, role-specific assignment of a key to a subject, with an exclusive upper bound.</summary>
+/// <param name="Profile">The signature profile the binding applies to.</param>
 /// <param name="Role">meter, stationSession, chargingStation, electricVehicle or stationCountersignature.</param>
+/// <param name="Subject">The subject the key is assigned to.</param>
+/// <param name="KeyId">The key's identifier.</param>
+/// <param name="ValidFrom">First instant of the assignment.</param>
+/// <param name="ValidUntil">Instant from which the assignment no longer holds (exclusive upper bound).</param>
 public sealed record HistoricalBinding(String Profile, String Role, String Subject, String KeyId, Int64 ValidFrom, Int64 ValidUntil)
 {
     internal JObject ToJSON() => new() {
@@ -54,7 +59,7 @@ internal sealed class SignatureHistory
     internal Int32 AssessedReadings { get; private set; }
 
     private static String BindingKey(String profile, String role, String? subject, String? keyId)
-        => new JArray(profile, role, subject, keyId).ToString(Newtonsoft.Json.Formatting.None);
+        => new JArray(profile, role, (Object?) subject ?? JValue.CreateNull(), (Object?) keyId ?? JValue.CreateNull()).ToString(Newtonsoft.Json.Formatting.None);
 
     internal SignatureHistory(SignatureHistoryOptions options, PolicyTimeline policy, Int64 now, Int64? proof)
     {

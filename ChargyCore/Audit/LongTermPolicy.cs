@@ -7,6 +7,10 @@ namespace cloud.charging.open.chargy.Audit;
 public sealed record AlgorithmHistory(String Algorithm, Int64 ValidFrom, Int64? DeprecatedFrom, Int64? ForbiddenFrom);
 
 /// <summary>Key history. KeyId is a hexadecimal COSE public-key thumbprint or a SPKI SHA-256.</summary>
+/// <param name="KeyId">The key's identifier.</param>
+/// <param name="ValidFrom">First instant at which the key is valid.</param>
+/// <param name="ValidUntil">Instant from which the key is no longer valid (exclusive upper bound).</param>
+/// <param name="RevokedFrom">Instant from which the key is revoked, if it is.</param>
 /// <param name="CheckedThrough">Last instant covered by the locally authenticated revocation information.</param>
 public sealed record KeyHistory(String KeyId, Int64 ValidFrom, Int64 ValidUntil, Int64? RevokedFrom, Int64 CheckedThrough);
 
@@ -27,6 +31,7 @@ public sealed record LongTermPolicy(String Id, Int64 Version, IReadOnlyList<Algo
 }
 
 /// <summary>The state of an algorithm and a key at one instant.</summary>
+/// <param name="At">The instant assessed, in UTC Unix milliseconds.</param>
 /// <param name="Algorithm">acceptable, deprecated, forbidden or unknown.</param>
 /// <param name="Key">valid, notYetValid, expired, revoked, unknown or stale.</param>
 public sealed record CryptoAssessment(Int64 At, String Algorithm, String Key)
