@@ -86,7 +86,11 @@ public class ReportParityTests
         var changed = files[1].Data.ToArray();
         changed[0] ^= 1;
         files[1] = new FileInfo(files[1].Name,changed);
-        await Assert.ThrowsAsync<InvalidDataException>(async () => await Report.CreateCalibrated(files,options));
+        // No longer a DCC at all, so the other certificate is the only one left and does not match.
+        var tampered = (await Report.CreateCalibrated(files,options)).ToJSON()["sessions"]![0]!["dccVerification"]!;
+        Assert.That((string?)tampered["meters"]![0]!["status"], Is.EqualTo("hash-mismatch"));
+        Assert.That((bool)tampered["meters"]![0]!["trusted"]!, Is.False);
+        Assert.That((string?)tampered["balances"]!["charge"]!["budget"]!["decision"], Is.EqualTo("notEvaluated"));
     }
 
     [Test]

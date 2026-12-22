@@ -30,6 +30,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\DCC.NET\DCC\DCC.csproj" />
+    <ProjectReference Include="..\..\DCC.NET\DCC.Portable\DCC.Portable.csproj" />
     <ProjectReference Include="..\..\Styx\Styx\Styx.csproj" />
     <ProjectReference Include="..\..\COSE.NET\COSE\COSE.csproj" />
     <ProjectReference Include="..\..\Hermod\Hermod\Hermod.csproj" />

@@ -90,7 +90,11 @@ public sealed record SessionDimensions(
         var plausibility = status != S.ValidSignature ? skipped : imports.Any(e => e.Decision.Result == "implausible") ? "implausible" :
                            imports.Length > 0 && imports.All(e => e.Decision.Result == "plausible") ? "plausible" : skipped;
         var ev = session.EVVerificationResult;
+        // A certificate nobody could evaluate says nothing about the EV.
+        var onlyUnevaluatedDCC = ev is { DCCVerification.Status: skipped, ClockComparisonResults.Count: 0, EVMeasurementResults.Count: 0,
+                                         ControlPilotResult: null, ReconciliationResult: null } &&
+                                 ev.EVConfirmationResults is not { Count: > 0 } && ev.ScheduledReadingResults is not { Count: > 0 };
         return new(status, format, completeness, order, scope, signature, readings, key, skipped, plausibility, energy,
-                   ev?.Status, ev?.ReconciliationResult?.Charge?.Verdict ?? skipped, ev?.ReconciliationResult?.Discharge?.Verdict ?? skipped);
+                   onlyUnevaluatedDCC ? null : ev?.Status, ev?.ReconciliationResult?.Charge?.Verdict ?? skipped, ev?.ReconciliationResult?.Discharge?.Verdict ?? skipped);
     }
 }

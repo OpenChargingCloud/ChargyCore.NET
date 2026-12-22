@@ -50,6 +50,9 @@ namespace cloud.charging.open.chargy.IO
         /// </summary>
         private static readonly (String Extension, String Type, String Info)[] attachmentTypes = [
             (".chargy",  ContentTypes.Chargy,  "A CHARGY file extracted from a PDF/A-3 or newer attachment"),
+            (".mcbor",   ContentTypes.McborDCC, "An mCBOR file extracted from a PDF/A-3 or newer attachment"),
+            (".cbor",    ContentTypes.CBOR,    "A CBOR file extracted from a PDF/A-3 or newer attachment"),
+            (".dcc",     ContentTypes.XML,     "A DCC file extracted from a PDF/A-3 or newer attachment"),
             (".xml",     ContentTypes.XML,     "A XML file extracted from a PDF/A-3 or newer attachment"),
             (".json",    ContentTypes.JSON,    "A JSON file extracted from a PDF/A-3 or newer attachment"),
             (".csv",     ContentTypes.CSV,     "A CSV file extracted from a PDF/A-3 or newer attachment")

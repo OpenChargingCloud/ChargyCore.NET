@@ -123,6 +123,11 @@ namespace cloud.charging.open.chargy.EV
         public String?               UncertaintyBound     { get; internal set; }
 
         /// <summary>
+        /// The energy balance with the uncertainties of calibration certificates.
+        /// </summary>
+        public DCCEnergyBalance?     DCCBalance           { get; internal set; }
+
+        /// <summary>
         /// What was found.
         /// </summary>
         public List<EVFinding>       Findings             { get; } = [];
@@ -162,6 +167,7 @@ namespace cloud.charging.open.chargy.EV
             if (EVAuxiliaryEnergy is not null) json.Add("evAuxiliaryEnergy", EVAuxiliaryEnergy);
             if (Residual          is not null) json.Add("residual",          Residual);
             if (UncertaintyBound  is not null) json.Add("uncertaintyBound",  UncertaintyBound);
+            if (DCCBalance        is not null) json.Add("dccBalance",        DCCBalance.ToJSON());
 
             return json;
 

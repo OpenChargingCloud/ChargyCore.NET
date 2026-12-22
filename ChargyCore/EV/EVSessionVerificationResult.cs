@@ -39,6 +39,7 @@ namespace cloud.charging.open.chargy.EV
     /// <param name="ScheduledReadingResults">The verification of every scheduled reading request.</param>
     /// <param name="ControlPilotResult">The verification of the Control Pilot events.</param>
     /// <param name="ReconciliationResult">The energy balance.</param>
+    /// <param name="DCCVerification">The verification of the calibration certificates of the energy meters.</param>
     public sealed class EVSessionVerificationResult(EVVerificationStatus                                  Status,
                                                     IEnumerable<ClockComparisonSeriesVerificationResult>  ClockComparisonResults,
                                                     IEnumerable<EVMeasurementSeriesVerificationResult>    EVMeasurementResults,
@@ -49,7 +50,8 @@ namespace cloud.charging.open.chargy.EV
                                                     IEnumerable<EVConfirmationVerificationResult>?        EVConfirmationResults     = null,
                                                     IEnumerable<ScheduledReadingVerificationResult>?      ScheduledReadingResults   = null,
                                                     CPSessionEventsVerificationResult?                    ControlPilotResult        = null,
-                                                    EVReconciliationVerificationResult?                   ReconciliationResult      = null)
+                                                    EVReconciliationVerificationResult?                   ReconciliationResult      = null,
+                                                    SessionDCCVerification?                               DCCVerification           = null)
     {
 
         #region Properties
@@ -105,6 +107,11 @@ namespace cloud.charging.open.chargy.EV
         public EVReconciliationVerificationResult?                    ReconciliationResult       { get; } = ReconciliationResult;
 
         /// <summary>
+        /// The verification of the calibration certificates of the energy meters.
+        /// </summary>
+        public SessionDCCVerification?                                DCCVerification            { get; } = DCCVerification;
+
+        /// <summary>
         /// What was found about the session as a whole.
         /// </summary>
         public IReadOnlyList<EVFinding>                               Findings                   { get; } = [ .. Findings ];
@@ -137,6 +144,7 @@ namespace cloud.charging.open.chargy.EV
             if (ScheduledReadingResults is not null) json.Add("scheduledReadingResults", new JArray(ScheduledReadingResults.Select(result => result.ToJSON())));
             if (ControlPilotResult      is not null) json.Add("controlPilotResult",      ControlPilotResult.  ToJSON());
             if (ReconciliationResult    is not null) json.Add("reconciliationResult",    ReconciliationResult.ToJSON());
+            if (DCCVerification         is not null) json.Add("dccVerification",         DCCVerification.ToJSON());
 
             json.Add("findings", new JArray(Findings.Select(finding => finding.ToJSON())));
 

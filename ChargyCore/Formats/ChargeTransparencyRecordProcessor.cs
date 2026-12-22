@@ -59,9 +59,15 @@ namespace cloud.charging.open.chargy.Formats
     /// Caller-pinned trusted keys for the CTR-EV evidence; null to fall back to
     /// the keys the record lists, which can never prove an issuer.
     /// </param>
+    /// <param name="DCCTrust">
+    /// What to trust about the calibration certificates of the energy meters. Null
+    /// verifies them without trusting any laboratory; <see cref="DCCTrustPolicy.Disabled"/>
+    /// ignores them.
+    /// </param>
     public class ChargeTransparencyRecordProcessor(I18NDictionary                     I18N,
                                                    ValidationRules?                   ValidationRules   = null,
-                                                   IReadOnlyList<DocumentPublicKey>?  EVPublicKeys      = null)
+                                                   IReadOnlyList<DocumentPublicKey>?  EVPublicKeys      = null,
+                                                   DCCTrustPolicy?                    DCCTrust          = null)
     {
 
         #region Properties
@@ -81,6 +87,11 @@ namespace cloud.charging.open.chargy.Formats
         /// to the keys the record lists.
         /// </summary>
         public IReadOnlyList<DocumentPublicKey>? EVPublicKeys { get; } = EVPublicKeys;
+
+        /// <summary>
+        /// What to trust about the calibration certificates of the energy meters.
+        /// </summary>
+        public DCCTrustPolicy   DCCTrust           { get; } = DCCTrust ?? DCCTrustPolicy.Empty;
 
         #endregion
 
@@ -171,16 +182,24 @@ namespace cloud.charging.open.chargy.Formats
 
                 chargingSession.VerificationResult = verificationResult;
 
-                #region The CTR-EV evidence of the session, if any
+                #region The calibration certificates and the CTR-EV evidence of the session, if any
 
                 // Verified on the session and the record exactly as they were
                 // read, so the EV signatures see the original EV fields. A
-                // session that was not read from JSON carries no CTR-EV evidence.
-                chargingSession.EVVerificationResult = chargingSession.SourceJSON is JObject sessionJSON
+                // session that was not read from JSON carries no CTR-EV evidence, but
+                // its energy meter may still have a certificate that was supplied with it.
+                var evidenceJSON = chargingSession.SourceJSON as JObject ??
+                                   (DCCTrust.Certificates is { Count: > 0 } ? chargingSession.ToJSON() : null);
+                var documentJSON = evidenceJSON is null ? null : Record.SourceJSON ?? Record.ToJSON();
+
+                chargingSession.EVVerificationResult = evidenceJSON is not null
                                                            ? EVMeasurementVerification.VerifySessionEVData(
-                                                                 sessionJSON,
-                                                                 Record.SourceJSON ?? Record.ToJSON(),
-                                                                 EVPublicKeys
+                                                                 evidenceJSON,
+                                                                 documentJSON!,
+                                                                 EVPublicKeys,
+                                                                 DCC: DCCTrust.IsDisabled
+                                                                          ? null
+                                                                          : DCCVerification.VerifySession(evidenceJSON, documentJSON!, DCCTrust, ValidationRules.EnergyBalance)
                                                              )
                                                            : null;
 

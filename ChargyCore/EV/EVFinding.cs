@@ -79,6 +79,20 @@ namespace cloud.charging.open.chargy.EV
 
         #endregion
 
+        #region (internal, static) AddNew(Findings, More)
+
+        /// <summary>
+        /// Add findings unless the same code with the same details is known.
+        /// </summary>
+        internal static void AddNew(List<EVFinding> Findings, IEnumerable<EVFinding> More)
+        {
+            foreach (var finding in More)
+                if (!Findings.Any(known => known.Code == finding.Code && known.Details == finding.Details))
+                    Findings.Add(finding);
+        }
+
+        #endregion
+
         #region ToJSON()
 
         /// <summary>

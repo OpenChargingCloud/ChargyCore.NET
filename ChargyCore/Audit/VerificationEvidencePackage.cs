@@ -33,6 +33,8 @@ public sealed record EvidencePackageOptions
     public MeterTrustPolicy? MeterTrust { get; init; }
     /// <summary>Caller-selected EV and station pins.</summary>
     public IReadOnlyList<DocumentPublicKey>? EVPublicKeys { get; init; }
+    /// <summary>What to trust about Digital Calibration Certificates. Archived only when given.</summary>
+    public DCCTrustPolicy? DCCTrust { get; init; }
     /// <summary>Self-description of the checking application (an identity input). Selects manifest v2.</summary>
     public JObject? Application { get; init; }
 }
@@ -53,6 +55,8 @@ public sealed record EvidenceReplayOptions
     public MeterTrustPolicy? MeterTrust { get; init; }
     /// <summary>Caller-selected EV and station pins.</summary>
     public IReadOnlyList<DocumentPublicKey>? EVPublicKeys { get; init; }
+    /// <summary>What to trust about Digital Calibration Certificates.</summary>
+    public DCCTrustPolicy? DCCTrust { get; init; }
     /// <summary>Restore the options from the archived policy whose SHA-256 this is. Excludes every other option.</summary>
     public String? ApprovedPolicySha256 { get; init; }
 }
@@ -122,28 +126,22 @@ public static class VerificationEvidencePackage
     /// </summary>
     public static Task<Byte[]> Create(IEnumerable<FileInfo> inputs, EvidencePackageOptions options)
         => CreateCore(inputs, options.Rules ?? ValidationRules.Default, options.CreatedAt, options.ManifestKey, options.ReportKey,
-                      options.Balance, options.MeterTrust, options.EVPublicKeys, options.Application);
+                      options.Balance, options.MeterTrust, options.EVPublicKeys, options.Application, options.DCCTrust);
 
     /// <summary>Without a report key the package carries the manifest signature only, as ChargyCore.TS permits.</summary>
     internal static async Task<Byte[]> CreateCore(IEnumerable<FileInfo> inputs, ValidationRules rules, DateTimeOffset? createdAt,
                                                   ECDsa? manifestKey, ECDsa? reportKey, BalancePolicy? balance = null, MeterTrustPolicy? meterTrust = null,
-                                                  IReadOnlyList<DocumentPublicKey>? evPublicKeys = null, JObject? application = null)
+                                                  IReadOnlyList<DocumentPublicKey>? evPublicKeys = null, JObject? application = null,
+                                                  DCCTrustPolicy? dccTrust = null)
     {
         var identity = application is null ? null : ApplicationIdentity.Normalize(application, VerificationReport.SoftwareVersion);
         meterTrust = meterTrust?.Snapshot();
         var files = inputs.Select(f => new FileInfo(f.Name,f.Data.ToArray(),f.Type)).ToArray();
-        var report = await VerificationReport.CreateCore(files, rules, createdAt,balance,meterTrust,null,evPublicKeys).ConfigureAwait(false);
+        var report = await VerificationReport.CreateCore(files, rules, createdAt,balance,meterTrust,null,evPublicKeys,dccTrust).ConfigureAwait(false);
         var doc = report.ToJSON();
         var entries = new Dictionary<String,Byte[]>();
         for (var i = 0; i < files.Length; i++) entries.Add($"inputs/{i+1:D4}.bin", files[i].Data.ToArray());
-        var validation = rules.ToJSON();
-        if (balance is not null)
-        {
-            validation["chargingSession"] ??= new JObject();
-            validation["chargingSession"]!["energyBalance"] = doc["policy"]!["energyBalance"];
-        }
-        entries.Add(Policy,Json(new JObject { ["validationRules"] = validation,
-            ["evPublicKeys"] = evPublicKeys is null ? null : VerificationReport.EVPinsJSON(evPublicKeys), ["meterKeyTrust"] = meterTrust?.Policy() }));
+        entries.Add(Policy,PolicyBytes(rules,balance,meterTrust,evPublicKeys,dccTrust));
         entries.Add(Payload,report.ToMcbor());
         entries.Add(Report,report.Serialize());
         entries.Add(Log,VerificationDecisionLog.Create(report));
@@ -220,7 +218,9 @@ public static class VerificationEvidencePackage
             stage = "decision-log";
             if (!VerificationDecisionLog.Verify(report,entries[Log])) return new(false,stage,null);
             stage = "reproduction";
-            if (!await report.Reproduce(inputs,rules,balance?.ToObject<BalancePolicy>(),meterTrust).ConfigureAwait(false)) return new(false,stage,null);
+            // The caller approved the digest of this policy, so the laboratories it names are the caller's.
+            var dccTrust = policy["dccTrust"] is JObject calibration ? DCCTrustPolicy.Parse(calibration) : null;
+            if (!await report.Reproduce(inputs,rules,balance?.ToObject<BalancePolicy>(),meterTrust,dccTrust).ConfigureAwait(false)) return new(false,stage,null);
             return new(true,null,report);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -231,16 +231,19 @@ public static class VerificationEvidencePackage
 
     /// <summary>The archived policy entry the given local verification options would produce.</summary>
     internal static Byte[] PolicyBytes(ValidationRules rules, BalancePolicy? balance, MeterTrustPolicy? meterTrust,
-                                       IReadOnlyList<DocumentPublicKey>? evPublicKeys)
+                                       IReadOnlyList<DocumentPublicKey>? evPublicKeys, DCCTrustPolicy? dccTrust = null)
     {
+        balance ??= rules.EnergyBalance;
         var validation = rules.ToJSON();
         if (balance is not null)
         {
             validation["chargingSession"] ??= new JObject();
             validation["chargingSession"]!["energyBalance"] = balance.ToJSON().ToObject<BalancePolicy>()!.ToJSON();
         }
-        return Json(new JObject { ["validationRules"] = validation,
-            ["evPublicKeys"] = evPublicKeys is null ? null : VerificationReport.EVPinsJSON(evPublicKeys), ["meterKeyTrust"] = meterTrust?.Policy() });
+        var json = new JObject { ["validationRules"] = validation,
+            ["evPublicKeys"] = evPublicKeys is null ? null : VerificationReport.EVPinsJSON(evPublicKeys), ["meterKeyTrust"] = meterTrust?.Policy() };
+        if (dccTrust is { IsDisabled: false }) json["dccTrust"] = dccTrust.ToJSON();
+        return Json(json);
     }
 
     private static Byte[] Required(IReadOnlyDictionary<String, Byte[]> entries, String path)
@@ -357,9 +360,10 @@ public static class VerificationEvidencePackage
         var balance = validation["chargingSession"]?["energyBalance"]?.ToObject<BalancePolicy>();
         var options = new EvidenceReplayOptions {
             Rules = ValidationRules.Parse(validation), Balance = balance,
-            MeterTrust = archived["meterKeyTrust"] is JObject trust ? MeterTrustPolicy.FromJSON(trust) : null
+            MeterTrust = archived["meterKeyTrust"] is JObject trust ? MeterTrustPolicy.FromJSON(trust) : null,
+            DCCTrust = archived["dccTrust"] is JObject calibration ? DCCTrustPolicy.Parse(calibration) : null
         };
-        if (Encoding.UTF8.GetString(PolicyBytes(options.Rules, balance, options.MeterTrust, null)) != json)
+        if (Encoding.UTF8.GetString(PolicyBytes(options.Rules, balance, options.MeterTrust, null, options.DCCTrust)) != json)
             throw new InvalidDataException("Invalid archived VEP policy");
         return options;
     }
@@ -379,18 +383,19 @@ public static class VerificationEvidencePackage
         bytes = bytes.ToArray();
         var opened = Open(bytes, trust);
         if (options.ApprovedPolicySha256 is not null &&
-            (options.Rules is not null || options.Balance is not null || options.MeterTrust is not null || options.EVPublicKeys is not null))
+            (options.Rules is not null || options.Balance is not null || options.MeterTrust is not null || options.EVPublicKeys is not null ||
+             options.DCCTrust is not null))
             throw new ArgumentException("Choose either local verification or an approved archived policy");
         var verification = options.ApprovedPolicySha256 is null ? options : RestoreApprovedPolicy(opened.PolicyJSON, options.ApprovedPolicySha256);
         var rules = verification.Rules ?? ValidationRules.Default;
         var meterTrust = verification.MeterTrust?.Snapshot();
-        var replayPolicy = PolicyBytes(rules, verification.Balance, meterTrust, verification.EVPublicKeys);
+        var replayPolicy = PolicyBytes(rules, verification.Balance, meterTrust, verification.EVPublicKeys, verification.DCCTrust);
         var policyMatches = Encoding.UTF8.GetString(replayPolicy) == opened.PolicyJSON;
         var original = opened.Report;
         var doc = original.ToJSON();
         var createdAt = (String?)doc["createdAt"] is { } t ? DateTimeOffset.Parse(t, System.Globalization.CultureInfo.InvariantCulture) : (DateTimeOffset?)null;
         var actual = await VerificationReport.CreateCore(opened.Files, rules, createdAt, verification.Balance, meterTrust, observe,
-                                                         verification.EVPublicKeys).ConfigureAwait(false);
+                                                         verification.EVPublicKeys, verification.DCCTrust, original.Version).ConfigureAwait(false);
         var originalBytes = original.Serialize();
         var actualBytes = actual.Serialize();
         var reportMatches = originalBytes.AsSpan().SequenceEqual(actualBytes);

@@ -76,7 +76,7 @@ public static class VerificationDecisionLog
                 Add("Billing.Evidence",(string)claim["verification"]!,[s+"/costEvidence/"+cost++,"/inputs"],
                     (string?)claim["meterSignature"] == "not-covered" ? "OUTSIDE_METER_SIGNATURE" : "BILLING_NOT_EVALUATED");
             var certificate = 0;
-            foreach (var meter in session["dccVerification"]?["meters"] ?? new JArray())
+            foreach (var meter in (report.Version >= 6 ? session["dccVerification"]?["meters"] : null) ?? new JArray())
             {
                 var path = s+"/dccVerification/meters/"+certificate++;
                 Add("DCC.Certificate",(string)meter["status"]!,
