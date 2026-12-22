@@ -17,6 +17,14 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
 
 ### Added
 
+- Read verification reports v6/v7 and reconstruct decision logs v2/v3.
+  Recompute detached XML DCC charge balances and v7 findings independently.
+  Builds now need sibling DCC.NET and MetrologicalCBOR.NET checkouts.
+- Check historical WWCP statements and validity windows with the external
+  portable verifier policy. Reverify object-form OCMF public keys and
+  serialized clock labels. An invalid signature precludes a positive
+  total-energy plausibility decision.
+
 - **The port of [ChargyCore.TS](https://github.com/OpenChargingCloud/ChargyCore.TS)**,
   following upstream up to `b1fb799` (v0.25.1). Every one of the shared test fixtures is
   byte-identical with upstream, and the verification reports are compared line by line

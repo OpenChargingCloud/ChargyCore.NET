@@ -22,6 +22,12 @@ public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeO
         if (!Enum.IsDefined(Association) || Ms(EvaluatedAt) < 0 || MinimumOperators < 1 ||
             (Verifier is null) == (Bindings is null) || (Verifier is not null && Kind != Historical))
             throw new ArgumentException("Choose direct bindings or a historical proof verifier");
+        if (PortableVerifier is not null)
+        {
+            var canonical = HistoricalWWCP(ChargyLib.ParseJSONWithoutDuplicateKeys(PortableVerifier), EvaluatedAt).Verifier!;
+            if (Verifier is null || !JToken.DeepEquals(EV.MeasurementUncertainty.Json(Verifier), EV.MeasurementUncertainty.Json(canonical)))
+                throw new ArgumentException("Modified WWCP verifier");
+        }
         foreach (var b in Bindings ?? [])
         {
             var e = b.Evidence;
@@ -62,10 +68,47 @@ public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeO
         };
     }
 
+    private string? PortableVerifier { get; init; }
+
+    /// <summary>Local WWCP historical verifier. Verify an operator-signed checkpoint and optional witness quorum.
+    /// No authorizations are obtained from the supplied charging record.</summary>
+    public static MeterTrustPolicy HistoricalWWCP(JObject configuration, DateTimeOffset evaluatedAt)
+    {
+        var policy = ChargyLib.ParseJSONWithoutDuplicateKeys(Encoding.UTF8.GetString(Json(configuration)));
+        if (policy.Properties().Any(p => p.Name is not ("trustAnchor" or "trustedIdentityKeyIds" or "historical" or "keyAlgorithm")) ||
+            policy["trustAnchor"]?.Type != JTokenType.String || policy["trustedIdentityKeyIds"] is not JArray { Count: > 0 } ids ||
+            ids.Any(i => i.Type != JTokenType.String || string.IsNullOrWhiteSpace((string?)i)) ||
+            policy["keyAlgorithm"] is { Type: not JTokenType.String })
+            throw new ArgumentException("Unsupported or incomplete WWCP policy");
+        var history = policy["historical"] as JObject;
+        if (policy.ContainsKey("historical") && (history is null ||
+            history.Properties().Any(p => p.Name is not ("requirePublication" or "requiredWitnesses" or "trustedWitnessesJSON")) ||
+            history["requirePublication"]?.Type != JTokenType.Boolean || !(bool)history["requirePublication"]! ||
+            history["requiredWitnesses"]?.Type != JTokenType.Integer))
+            throw new ArgumentException("Unsupported WWCP publication rules");
+        var count = (int?)history?["requiredWitnesses"] ?? 0;
+        var list = ChargyLib.ParseJSONWithoutDuplicateKeys("{\"items\":" + ((string?)history?["trustedWitnessesJSON"] ?? "[]") + "}");
+        if (list.Count != 1 || list["items"] is not JArray entries || count < 0 || count > entries.Count)
+            throw new ArgumentException("Invalid WWCP witness quorum");
+        var witnesses = entries.Select(w => {
+            var key = w["key"]!;
+            return new CheckpointWitness((string)w["witness"]!, (string)key["@id"]!, (string)key["key"]!,
+                key["notBefore"]!.ToObject<DateTimeOffset>(), key["notAfter"]!.ToObject<DateTimeOffset>());
+        }).ToArray();
+        var publication = new PublicationPolicy((string)policy["trustAnchor"]!, ids.ToObject<string[]>()!,
+            "", "", count, witnesses);
+        return new MeterTrustPolicy(MeterKeyAssociation.HistoricalAttestation, evaluatedAt, Verifier: publication) {
+            PortableVerifier = Encoding.UTF8.GetString(Json(policy))
+        };
+    }
+
     private String VerifierHash
     {
         get
         {
+            if (PortableVerifier is not null)
+                return Digest(Json(new JObject { ["verifier"] = "wwcp-poi/v1",
+                    ["policy"] = ChargyLib.ParseJSONWithoutDuplicateKeys(PortableVerifier) }));
             // Convert witness dates to their wire strings before canonicalization.
             var pins = EV.MeasurementUncertainty.Json(Verifier!).ToString(Newtonsoft.Json.Formatting.None);
             return Digest(Json(ChargyLib.ParseJSON(pins)));
@@ -130,6 +173,15 @@ public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeO
     {
         if (Archived is not null) return (JObject)Archived.DeepClone();
         var policy = new JObject { ["association"] = Kind, ["evaluatedAt"] = Ms(EvaluatedAt), ["minimumOperators"] = MinimumOperators };
+        if (PortableVerifier is not null)
+        {
+            if (MinimumOperators == 1) policy.Remove("minimumOperators");
+            policy["verifiers"] = new JArray(new JObject {
+                ["supportedContexts"] = new JArray("https://open.charging.cloud/contexts/wwcp/roamingNetwork/proof/v1",ProofContext),
+                ["policySha256"] = VerifierHash
+            });
+            return policy;
+        }
         if (Bindings is not null) policy["bindings"] = new JArray(Bindings.Select(Binding));
         else policy["verifiers"] = new JArray(new JObject {
             ["supportedContexts"] = new JArray(ProofContext), ["policySha256"] = VerifierHash
@@ -184,7 +236,8 @@ public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeO
         if (Bindings is not null) return Bindings.ToArray();
         if (original is null) return [];
         var bytes = original.GetBytes();
-        var result = PublishedMeterEvidence.Evaluate(bytes,Verifier!,EvaluatedAt);
+        var portable = PortableVerifier is null ? null : ChargyLib.ParseJSONWithoutDuplicateKeys(PortableVerifier);
+        var result = PublishedMeterEvidence.VerifyPublication(bytes,Verifier!,EvaluatedAt,portable is not null,(string?)portable?["keyAlgorithm"]);
         var binding = result.Binding;
         var check = new JObject {
             ["location"] = "record", ["context"] = null, ["evidenceSha256"] = null, ["verifierPolicySha256"] = null,
@@ -218,7 +271,7 @@ public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeO
         check["reason"] = null;
         check["commitIds"] = new JArray(binding.Evidence.CommitId);
         check["publications"] = new JArray(new JObject {
-            ["commitId"] = binding.Evidence.CommitId, ["checkpointId"] = Verifier!.CheckpointId,
+            ["commitId"] = binding.Evidence.CommitId, ["checkpointId"] = result.Hashes["checkpoint"],
             ["publication"] = result.Witnesses.Count > 0 ? "witnessed-checkpoint" : "rno-checkpoint",
             ["witnessedBy"] = new JArray(result.Witnesses)
         });

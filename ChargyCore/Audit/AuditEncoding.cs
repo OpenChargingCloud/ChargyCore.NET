@@ -35,6 +35,7 @@ internal static class AuditEncoding
     private static Boolean Matches(JToken value, JToken schema)
     {
         if (schema["const"] is { } constant) return JToken.DeepEquals(value, constant);
+        if (schema["oneOf"] is JArray alternatives) return alternatives.Count(choice => Matches(value, choice)) == 1;
         if (schema["anyOf"] is JArray choices) return choices.Any(choice => Matches(value, choice));
         if (schema["enum"] is JArray options && !options.Any(v => JToken.DeepEquals(v, value))) return false;
         if (schema["type"] is null) return schema["enum"] is JArray;

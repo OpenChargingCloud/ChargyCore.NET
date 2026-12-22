@@ -151,6 +151,12 @@ public static class PublishedMeterEvidence
 
     /// <summary>Reparse original PTB bytes, recompute paths and check the external pins at the supplied time.</summary>
     public static PublicationResult Evaluate(ReadOnlyMemory<Byte> original, PublicationPolicy policy, DateTimeOffset evaluatedAt)
+        => VerifyPublication(original, policy, evaluatedAt, false, null);
+
+    // In the portable WWCP profile the authenticated checkpoint commits to the tree.
+    // The existing native API additionally requires the caller's exact checkpoint and tree.
+    internal static PublicationResult VerifyPublication(ReadOnlyMemory<Byte> original, PublicationPolicy policy,
+        DateTimeOffset evaluatedAt, bool signedCheckpoint, string? keyAlgorithm)
     {
         var hashes = new Dictionary<String,String>();
         var witnesses = new HashSet<String>();
@@ -203,7 +209,7 @@ public static class PublishedMeterEvidence
             hashes["tariff"] = Leaf(One(stationOperator["chargingTariffs"]));
             hashes["operator"] = Leaf(With(With(stationOperator, "chargingPools", Head(hashes["pool"])), "chargingTariffs", Head(hashes["tariff"])));
             hashes["effectiveTree"] = Leaf(With(network, "chargingStationOperators", Head(hashes["operator"])));
-            Require(hashes["effectiveTree"] == policy.EffectiveTree, "effective-tree");
+            Require(signedCheckpoint || hashes["effectiveTree"] == policy.EffectiveTree, "effective-tree");
 
             var commit = Obj(version["commitProof"]);
             var leaf = Obj(commit["leaf"]);
@@ -216,8 +222,8 @@ public static class PublishedMeterEvidence
             hashes["checkpoint"] = Hash(CanonicalJSON.ToUTF8Bytes(With(checkpoint, "@id")));
             var publicationTime = Time(checkpoint["createdAt"]);
             Require(Text(checkpoint["@context"]) == Prefix + "checkpoint/v1" && Text(commit["@context"]) == Prefix + "checkpointProof/v1" &&
-                    hashes["checkpoint"] == policy.CheckpointId && Text(checkpoint["@id"]) == policy.CheckpointId &&
-                    Text(commit["checkpointId"]) == policy.CheckpointId && publicationTime <= evaluatedAt &&
+                    (signedCheckpoint || hashes["checkpoint"] == policy.CheckpointId) && Text(checkpoint["@id"]) == hashes["checkpoint"] &&
+                    Text(commit["checkpointId"]) == hashes["checkpoint"] && publicationTime <= evaluatedAt &&
                     Text(checkpoint["commitId"]) == Text(leaf["commitId"]) && Text(proof["commitId"]) == Text(leaf["commitId"]) &&
                     JToken.DeepEquals(proof["revision"], leaf["revision"]) && JToken.DeepEquals(checkpoint["revision"], leaf["revision"]) &&
                     JToken.DeepEquals(checkpoint["commits"], Head(hashes["commitRoot"], (Int32)commit["@size"]!)) &&
@@ -232,6 +238,7 @@ public static class PublishedMeterEvidence
             var later = Obj(published["operator"]);
             Require(Text(op["@id"]) == Text(later["@id"]), "operator");
             var holders = new HashSet<String>();
+            var attestationUntil = Time(op["keyStatement"]!["validUntil"]);
             foreach (var sig in Items(proof["attestations"]).Select(Obj))
             {
                 var time = Time(sig["signedAt"]);
@@ -243,9 +250,10 @@ public static class PublishedMeterEvidence
                         Text(sig["roamingNetworkId"]) == anchor.Network && Text(sig["commitId"]) == Text(leaf["commitId"]) &&
                         JToken.DeepEquals(sig["revision"], leaf["revision"]) && JToken.DeepEquals(sig["eTag"], tag) &&
                         Verify(Message(sig, "attestation/v1"), sig, Text(signing["key"]), kid), "attestation");
+                attestationUntil = new[] { attestationUntil, Time(sig["validUntil"]), Time(signing["notAfter"]) }.Min();
                 holders.Add(Text(signing["holder"]));
             }
-            Require(holders.Count >= anchor.Minimum, "attestation-quorum");
+            Require(holders.Count >= anchor.Minimum && times[^1] <= attestationUntil, "attestation-quorum");
             holders.Clear();
             var witnessKeys = new HashSet<String>();
             foreach (var sig in Items(signed["signatures"]).Select(Obj))
@@ -274,18 +282,23 @@ public static class PublishedMeterEvidence
             var algorithm = OCMFKeyProfiles.Names.Concat(["ECDSA-secp256r1","ECDSA-secp384r1","ECDSA-secp521r1",
                 "EdDSA-Ed25519","EdDSA-Ed448","ML-DSA-44","ML-DSA-65","ML-DSA-87"])
                 .Single(name => OCMFKeyProfiles.Resolve(name,keyText,encodings) is not null);
+            Require(keyAlgorithm is null || keyAlgorithm == algorithm, "meter-key-algorithm");
+            static string StatementDigest(JObject descriptor)
+                => Hash(CanonicalJSON.ToUTF8Bytes(With(With(Obj(descriptor["keyStatement"]), "signatures"),
+                    "@context", Prefix + "keyStatement/v3")));
+            if (signedCheckpoint) _ = OperatorKeys(later, anchor.Network, anchor.Keys, anchor.Minimum, evaluatedAt);
             var binding = new MeterKeyBinding(id,Text(station["@id"]),Text(meter["@id"]),Text(meter["serialNumber"]),
                 new AuthorizedMeterKey(hashes["spki"],"sha256-spki",hashes["spki"],keyText,encodings,algorithm),
-                new MeterKeyBindingEvidence(evaluatedAt,evaluatedAt,MeterKeyAssociation.HistoricalAttestation,
+                new MeterKeyBindingEvidence(evaluatedAt,Time(later["keyStatement"]!["validUntil"]),MeterKeyAssociation.HistoricalAttestation,
                     anchor.Network,Text(op["@id"]),Text(leaf["commitId"]),(UInt64)leaf["revision"]!,
-                    hashes["effectiveTree"],Hash(CanonicalJSON.ToUTF8Bytes(op["keyStatement"]!)),times));
+                    "effectiveTree:sha256:hex:"+hashes["effectiveTree"],StatementDigest(later),times,StatementDigest(op),attestationUntil));
             var outcome = signatures.All(s => s == VerificationResult.ValidSignature)
                 ? Result("verified", "published") : Result("invalid-signature", "meter-signature");
             var accepted = outcome with { Binding = binding };
             // Only this verifier can supply the replay capability. Never infer
             // successful signatures from the checkpoint's untrusted list.
             var candidates = Items(signed["signatures"]).Select(Obj).ToArray();
-            Audit.ReplayFacts.CheckpointReaders.AddOrUpdate(accepted, index => index != 0 || String.IsNullOrEmpty(policy.CheckpointId) ? null :
+            Audit.ReplayFacts.CheckpointReaders.AddOrUpdate(accepted, index => index != 0 ? null :
                 new Audit.ReplayFacts.CheckpointReplay(
                     candidates.Select(sig => new Audit.ReplayFacts.CheckpointCandidate(
                         (String?)sig["role"] ?? "", (String?)sig["signer"], Time(sig["signedAt"]).ToUnixTimeMilliseconds(),

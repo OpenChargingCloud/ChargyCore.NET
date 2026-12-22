@@ -38,7 +38,7 @@ public sealed record SessionDimensions(
             var values = session.Measurements[i].Values;
             if (ocmf && completeness != "incomplete")
             {
-                var tx = values.Select(v => (v as OCMFMeasurementValue)?.Transaction).ToArray();
+                var tx = values.Select(v => (v as OCMFMeasurementValue ?? v.ReverifiedOCMF)?.Transaction).ToArray();
                 static Boolean Stop(String? t) => t is "E" or "L" or "R" or "A" or "P";
                 if (tx.Length < 2)
                     completeness = "incomplete";
@@ -87,7 +87,7 @@ public sealed record SessionDimensions(
                   status == S.PublicKeyNotFound || readings.Any(r => r.Status == R.PublicKeyNotFound) ? "missing" :
                   valid || status == S.ValidSignature ? "used" : skipped;
         var imports = energy.Where(e => e.Direction == "charge").ToArray();
-        var plausibility = imports.Any(e => e.Decision.Result == "implausible") ? "implausible" :
+        var plausibility = status != S.ValidSignature ? skipped : imports.Any(e => e.Decision.Result == "implausible") ? "implausible" :
                            imports.Length > 0 && imports.All(e => e.Decision.Result == "plausible") ? "plausible" : skipped;
         var ev = session.EVVerificationResult;
         return new(status, format, completeness, order, scope, signature, readings, key, skipped, plausibility, energy,

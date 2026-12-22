@@ -28,6 +28,9 @@ public static class VerificationDecisionLog
                 if (node is null) throw new InvalidDataException("Unresolved report pointer " + path);
             }
             var implementation = rule switch {
+                "Billing.Evidence" => "CTRSource",
+                "Software.Components" or "Trust.Configuration" => "VerificationProvenance",
+                "DCC.Certificate" => "DCCVerification",
                 "Session.Format" or "Session.Signature" or "Session.PublicKey" or "Session.Completeness" or
                 "Session.TimestampOrder" or "EV.Verification" => "SessionVerification",
                 "Session.Finding" or "Reading.Finding" or "EV.Finding" or "Reading.Verification" => "VerificationReport",
@@ -55,6 +58,11 @@ public static class VerificationDecisionLog
         var rejected = (Int32)root["invalidDataSetCount"]!;
         Add("Record.RejectedInputs", rejected.ToString(), ["/invalidDataSetCount","/inputs"],
             rejected == 0 ? "NO_REJECTIONS_REPORTED" : "REJECTED_INPUTS");
+        if (report.Version == 7)
+        {
+            Add("Software.Components","reported",["/software/components"],"BUILD_INPUTS_RECORDED");
+            Add("Trust.Configuration","reported",["/policy/trust","/policySha256"],"LOCAL_POLICY_RECORDED");
+        }
         var index = 0;
         foreach (var session in root["sessions"]!)
         {
@@ -63,18 +71,35 @@ public static class VerificationDecisionLog
             var dim = session["dimensions"]!;
             String Field(String name) => (String)dim[name]!;
             var verifier = d + "/verifierStatus";
+            var cost = 0;
+            foreach (var claim in session["costEvidence"] ?? new JArray())
+                Add("Billing.Evidence",(string)claim["verification"]!,[s+"/costEvidence/"+cost++,"/inputs"],
+                    (string?)claim["meterSignature"] == "not-covered" ? "OUTSIDE_METER_SIGNATURE" : "BILLING_NOT_EVALUATED");
+            var certificate = 0;
+            foreach (var meter in session["dccVerification"]?["meters"] ?? new JArray())
+            {
+                var path = s+"/dccVerification/meters/"+certificate++;
+                Add("DCC.Certificate",(string)meter["status"]!,
+                    [path+"/binding",path+"/schema",path+"/signature",path+"/signer","/policy/dccTrustSha256"]);
+            }
             foreach (var direction in new[] { "charge", "discharge" })
-                if (session["energyBalances"]?[direction] is JObject balance && balance["budget"] is JObject budget)
+            {
+                var calibrated = session["dccVerification"]?["balances"]?[direction] as JObject;
+                if ((calibrated ?? session["energyBalances"]?[direction] as JObject)?["budget"] is JObject budget &&
+                    root["policy"]!["energyBalance"] is JObject policy)
                 {
-                    var policy = root["policy"]!["energyBalance"]!;
+
                     Add("Metrology.EnergyBalance", (String)budget["decision"]!,
-                        [s+"/energyBalances/"+direction, "/policy/energyBalance", d+"/evReconciliation/"+direction],
+                        calibrated is null
+                            ? [s+"/energyBalances/"+direction, "/policy/energyBalance", d+"/evReconciliation/"+direction]
+                            : [s+"/dccVerification/balances/"+direction,"/policy/energyBalance","/policy/dccTrustSha256",d+"/evReconciliation/"+direction],
                         (String)budget["reason"]!, guard: new JObject {
                             ["direction"] = direction, ["tolerance"] = policy["tolerance"], ["coverageFactor"] = policy["coverageFactor"],
                             ["residual"] = budget["residual"], ["varianceJoulesSquared"] = budget["varianceJoulesSquared"],
                             ["expandedUncertainty"] = budget["expandedUncertainty"]
                         });
                 }
+            }
             Findings("Session.Finding", session["errorCodes"]!, s+"/errorCodes", s+"/status");
             Add("Session.Format",Field("format"),[d+"/format",s+"/context",verifier]);
             Add("Session.Signature",Field("signature"),[d+"/signature",d+"/signatureScope",d+"/readings",verifier]);
@@ -148,7 +173,7 @@ public static class VerificationDecisionLog
                 total == "implausible" && status == "InplausibleMeasurement" ? "PLAUSIBILITY_OVERRIDE" : "STATUS_DIFFERS");
         }
         return Json(new JObject {
-            ["@context"] = "https://open.charging.cloud/contexts/evqi/verificationDecisionLog/v1",
+            ["@context"] = "https://open.charging.cloud/contexts/evqi/verificationDecisionLog/v" + (report.Version == 7 ? "3" : report.Version == 6 ? "2" : "1"),
             ["reportSha256"] = report.Sha256, ["policySha256"] = root["policySha256"], ["decisions"] = decisions
         });
     }

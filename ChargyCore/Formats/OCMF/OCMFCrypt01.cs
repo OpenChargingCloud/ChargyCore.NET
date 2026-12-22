@@ -167,7 +167,7 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
             if (MeasurementValue.FormatProperties?["ocmfDocument"] is not JObject stored    ||
                 Text(stored, "raw")       is not String raw       || raw.Length == 0        ||
-                Text(stored, "publicKey") is not String publicKey)
+                (Text(stored, "publicKey") ?? (stored["publicKey"] is JObject key ? Text(key, "value") : null)) is not String publicKey)
             {
                 return new CryptoResult(VerificationResult.Unvalidated);
             }
@@ -202,6 +202,7 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                     if (SameSignedReading(shown, signed.ToJSON()))
                     {
                         // Show the document as it was read and verified now.
+                        MeasurementValue.ReverifiedOCMF = signed;
                         MeasurementValue.SetFormatProperty("ocmfDocument", signed.Document.ToJSON());
                         return new CryptoResult(signed.Result?.Status ?? VerificationResult.Unvalidated);
                     }
@@ -226,6 +227,12 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
         #region (private, static) SameSignedReading(Shown, Signed)
 
+        // CTR JSON uses the historical TypeScript labels, including "syncronized".
+        private static bool SameClock(JObject shown, JObject signed)
+            => Same(shown,signed,"timeSync") ||
+               (Text(signed,"timeSync"),Text(shown,"timeSync")) is
+                   ("S","syncronized") or ("I","informative") or ("U","unknown") or ("R","relative");
+
         /// <summary>
         /// Whether a reading shown is the reading an OCMF document signs: every
         /// field taken from the signed payload must be the same.
@@ -235,7 +242,7 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         private static Boolean SameSignedReading(JObject Shown, JObject Signed)
 
             => Same       (Shown, Signed, "timestamp")       &&
-               Same       (Shown, Signed, "timeSync")        &&
+               SameClock  (Shown, Signed)        &&
                Same       (Shown, Signed, "transaction")     &&
                Same       (Shown, Signed, "transactionType") &&
                SameNumber (Shown, Signed, "pagination")      &&

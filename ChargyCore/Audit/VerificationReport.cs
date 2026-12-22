@@ -11,7 +11,7 @@ using static cloud.charging.open.chargy.Audit.AuditEncoding;
 namespace cloud.charging.open.chargy.Audit;
 
 /// <summary>Immutable canonical verification report. Reading a report never marks it as freshly verified.</summary>
-public sealed class VerificationReport
+public sealed partial class VerificationReport
 {
     private const String Prefix = "https://open.charging.cloud/contexts/ChargyVerificationReport/v";
     private readonly JObject value;
@@ -23,7 +23,7 @@ public sealed class VerificationReport
         IsFresh = fresh;
         var context = (String?)json["@context"];
         if (context is null || !context.StartsWith(Prefix, StringComparison.Ordinal) ||
-            context.Length != Prefix.Length + 1 || context[^1] is < '1' or > '4')
+            context.Length != Prefix.Length + 1 || context[^1] is not ('1' or '2' or '3' or '4' or '6' or '7'))
             throw new InvalidDataException("Unknown report context");
         Version = context[^1] - '0';
         Validate("verification-report-v" + Version, json);
@@ -35,7 +35,7 @@ public sealed class VerificationReport
         foreach (var session in json["sessions"]!)
         {
             MeterTrustPolicy.ValidateSession(session);
-            if (Version == 4)
+            if (Version == 4 || (Version >= 6 && session["energyBalances"] is JObject))
             {
                 var policy = json["policy"]!["energyBalance"]!.ToObject<BalancePolicy>()!;
                 foreach (var direction in new[] { "charge","discharge" })
@@ -63,6 +63,7 @@ public sealed class VerificationReport
             if (actual.Any(item => (Int32)counts[item.Key]! != item.Value))
                 throw new InvalidDataException("Reading count mismatch");
         }
+        if (Version >= 6) CheckPortable(json);
         if (Digest(Json(json["policy"]!)) != (String?)json["policySha256"])
             throw new InvalidDataException("Policy digest mismatch");
     }
@@ -242,7 +243,7 @@ public sealed class VerificationReport
                 var errors = new JArray(reading.Result?.Errors.Select(e => e.Code).OfType<String>() ?? []);
                 if (energy?.Issue is { } issue) errors.Add(issue);
                 JObject? ocmf = null;
-                if (reading is OCMFMeasurementValue v && reading.Result?.Status == VerificationResult.ValidSignature)
+                if ((reading as OCMFMeasurementValue ?? reading.ReverifiedOCMF) is { } v && reading.Result?.Status == VerificationResult.ValidSignature)
                 {
                     var doc = v.Document;
                     ocmf = new JObject {
@@ -281,6 +282,12 @@ public sealed class VerificationReport
             ["evFindingCodes"] = new JArray(session.EVVerificationResult is { } ev ? EVMeasurementVerification.BuildEVSessionDetailSummary(ev).FindingCodes : []),
             ["measurements"] = measurements
         };
+        if (dim.VerifierStatus == SessionVerificationResult.ValidSignature)
+        {
+            var issues = dim.Registers.Where(r => r.Direction == "charge" && r.Decision.Result == "not-evaluated")
+                .Select(r => r.Decision.Reason).Distinct();
+            foreach (var issue in issues) ((JArray)output["errorCodes"]!).Add(issue);
+        }
         if (balance is not null)
         {
             var reconciliation = session.EVVerificationResult?.ReconciliationResult;

@@ -135,6 +135,9 @@ namespace cloud.charging.open.chargy
         /// </summary>
         public MeasurementValue?         PreviousValue            { get; internal set; }
 
+        // Populated only by matching this reading against freshly parsed OCMF bytes.
+        internal Formats.OCMF.OCMFMeasurementValue? ReverifiedOCMF { get; set; }
+
         /// <summary>
         /// The result of verifying this measurement value.
         /// </summary>

@@ -60,18 +60,34 @@ jobs:
         with:
           repository: Vanaheimr/Styx
           path: Styx
-          submodules: true
 
       - uses: actions/checkout@v7
         with:
           repository: Vanaheimr/COSE.NET
           path: COSE.NET
-          submodules: true
 
       - uses: actions/checkout@v7
         with:
           repository: Vanaheimr/Hermod
           path: Hermod
+
+      - uses: actions/checkout@v7
+        with:
+          repository: Vanaheimr/DCC.NET
+          ref: d74c8c6dfb3afbff75646edc4d79862fc8113d1e
+          path: DCC.NET
+          persist-credentials: false
+
+      - uses: actions/checkout@v7
+        with:
+          repository: Vanaheimr/MetrologicalCBOR.NET
+          ref: b04572d8aa475f2652374073fe26f56a6c785351
+          path: MetrologicalCBOR.NET
+          persist-credentials: false
+
+      - name: Share the metrological CBOR implementation
+        shell: bash
+        run: echo "MetrologicalCBORProject=$GITHUB_WORKSPACE/MetrologicalCBOR.NET/MetrologicalCBOR/MetrologicalCBOR.csproj" >> "$GITHUB_ENV"
 
       - uses: actions/setup-dotnet@v6
         with:

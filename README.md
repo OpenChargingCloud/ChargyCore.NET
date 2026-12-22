@@ -338,37 +338,47 @@ heaviest dependency in this project. It therefore lives in its own assembly behi
 not have to carry an image stack. This mirrors ChargyCore.TS, where the image modules are
 optional dependencies and QR code reading simply degrades when they are absent.
 
-ChargyCore.NET references [Vanaheimr Styx](https://github.com/Vanaheimr/Styx),
-[Vanaheimr COSE.NET](https://github.com/Vanaheimr/COSE.NET) and
-[Vanaheimr Hermod](https://github.com/Vanaheimr/Hermod) as sibling directories, exactly
-how Hermod itself references Styx. Clone all four next to each other. Styx and COSE.NET
-bring [Metrological CBOR](https://github.com/Vanaheimr/MetrologicalCBOR.NET) as a
-submodule, so clone those two with `--recurse-submodules`:
-
-```
-<your source directory>/
-├── ChargyCore.NET/
-├── COSE.NET/
-├── Hermod/
-└── Styx/
-```
+Use sibling checkouts for the .NET projects. Styx, COSE and DCC must
+use one MetrologicalCBOR project. The CI workflows pin the tested DCC
+and MetrologicalCBOR revisions.
 
 ```bash
-git clone --recurse-submodules https://github.com/Vanaheimr/Styx.git
-```
-
-```bash
-git clone --recurse-submodules https://github.com/Vanaheimr/COSE.NET.git
-```
-
-```bash
+git clone https://github.com/Vanaheimr/Styx.git
+git clone https://github.com/Vanaheimr/COSE.NET.git
 git clone https://github.com/Vanaheimr/Hermod.git
-```
-
-```bash
+git clone https://github.com/Vanaheimr/MetrologicalCBOR.NET.git
+git clone https://github.com/Vanaheimr/DCC.NET.git
 git clone https://github.com/OpenChargingCloud/ChargyCore.NET.git
+export MetrologicalCBORProject="$PWD/MetrologicalCBOR.NET/MetrologicalCBOR/MetrologicalCBOR.csproj"
 ```
 
+In PowerShell set `$env:MetrologicalCBORProject` to the absolute path
+of the same project before building.
+
+### Cross-implementation verification
+
+Run `dotnet test ChargyCoreTests --filter FullyQualifiedName~ReportParityTests`.
+The portable cases derive from ChargyCore.TS revision `6df9d69`, corpus
+SHA-256 `c34c0b3c7e426637421971c7ab23050659aed9036d197659cd7e901e4bf0ce04`.
+VerificationReport.Read and FromMcbor support v6 and v7. Decision logs
+v2 and v3 bind each original producer's bytes. Reports read from storage
+remain non-fresh. The v7 schema requires TypeScript source paths and npm
+package identities. EvaluateV7Findings recomputes the non-software fields
+for comparison, without constructing a fictitious .NET software inventory.
+
+CreateCalibrated evaluates a single charging record followed by hash-bound
+DCC 3.4.0-rc.4 XML companions. The supported profile uses one station and
+one vehicle meter, charge-only relative uncertainty, one enveloped P-256
+or ML-DSA-44 / ECDSA P-256 composite signature, and external SPKI pins.
+Use caller-approved options only. An intact embedded signature alone does
+not authorize a laboratory. Unsupported inputs can throw. The profile does
+not implement arbitrary calibration models, binary DCC, operating sample
+range checks or general-purpose VEP creation for the new versions.
+
+MeterTrustPolicy.HistoricalWWCP accepts the external WWCP anchor, identity
+key IDs and optional witness policy. The signed publication binds the tree.
+The native PublicationPolicy API continues to require exact caller pins for
+both tree and checkpoint.
 
 ## Development
 
