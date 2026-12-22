@@ -440,6 +440,15 @@ public partial class DCCVerificationTests : AChargyTests
 
         using var first  = DCCSigningCredential.FromEdDsa(ed);
         using var second = DCCSigningCredential.FromHashMLDsa(hashML);
+
+        // XML names prehash algorithms by their object identifier only.
+        foreach (var (xml, pin) in new[] { (unsigned.SignToXmlString(hashML), ml), (unsigned.SignToXmlString(hashSLH), slh) })
+        {
+            var result = DCCVerification.Verify(DCCDocument.FromText(xml), new([ pin ], SignaturePolicy: DCCSignaturePolicy.RequirePostQuantum), context);
+            Assert.That(result.Status,              Is.EqualTo("verified"));
+            Assert.That(result.SignatureAlgorithms, Is.EqualTo(new[] { pin.Algorithm }));
+        }
+
         var dual   = new DCCDocument(unsigned.SignHybridDualToMcborBytes(first, second));
         Assert.That(DCCVerification.IsDigitalCalibrationCertificate(dual.Data));
         var hybrid = DCCVerification.Verify(dual, new([ Pin("ed25519", ed.ExportSubjectPublicKeyInfo()), ml ], SignaturePolicy: DCCSignaturePolicy.RequireHybrid),

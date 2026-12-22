@@ -224,6 +224,9 @@ internal static class DCCAlgorithms
     /// <summary>The name of an XMLDSig signature method.</summary>
     internal static String OfXml(String uri)
     {
+        // Prehash algorithms have no signature method of their own in XMLDSig.
+        if (uri.StartsWith("urn:oid:", StringComparison.Ordinal))
+            return oids.FirstOrDefault(item => item.Value == uri[8..]).Key ?? uri;
         var name = uri[(uri.LastIndexOf('#')+1)..];
         return name switch {
             "ecdsa-sha256" => "p256", "ecdsa-sha384" => "p384", "ecdsa-sha512" => "p521",

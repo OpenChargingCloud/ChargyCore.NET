@@ -118,7 +118,7 @@ namespace cloud.charging.open.chargy
                 chargingSession.Add("totalEnergy",   TotalEnergy.ToJSON());
 
             if (EnergyBalance is not null)
-                chargingSession.Add("energyBalance", EnergyBalance.ToJSON());
+                chargingSession.Add("energyBalance", EnergyBalance.ToArchiveJSON());
 
             if (chargingSession.HasValues)
                 json.Add("chargingSession", chargingSession);

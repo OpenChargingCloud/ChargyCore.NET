@@ -202,7 +202,7 @@ public static class VerificationEvidencePackage
                 policy["validationRules"] is not JObject validation)
                 return new(false,stage,null,"Unsupported policy");
             var balance = validation["chargingSession"]?["energyBalance"];
-            if (!JToken.DeepEquals(balance,doc["policy"]!["energyBalance"])) return new(false,stage,null);
+            if (!JToken.DeepEquals(balance?.ToObject<BalancePolicy>()?.ToJSON(),doc["policy"]!["energyBalance"])) return new(false,stage,null);
             var rules = ValidationRules.Parse(validation);
             stage = "input-binding";
             var inputs = new List<FileInfo>();
@@ -238,12 +238,33 @@ public static class VerificationEvidencePackage
         if (balance is not null)
         {
             validation["chargingSession"] ??= new JObject();
-            validation["chargingSession"]!["energyBalance"] = balance.ToJSON().ToObject<BalancePolicy>()!.ToJSON();
+            validation["chargingSession"]!["energyBalance"] = balance.ToArchiveJSON();
         }
         var json = new JObject { ["validationRules"] = validation,
             ["evPublicKeys"] = evPublicKeys is null ? null : VerificationReport.EVPinsJSON(evPublicKeys), ["meterKeyTrust"] = meterTrust?.Policy() };
         if (dccTrust is { IsDisabled: false }) json["dccTrust"] = dccTrust.ToJSON();
         return Json(json);
+    }
+
+    // The same options in one form: a stated default, such as an empty list of correlations, equals an omitted one.
+    private static Boolean SamePolicy(JObject a, JObject b)
+    {
+        static Byte[] Normalized(JObject policy)
+        {
+            policy = (JObject) policy.DeepClone();
+            if (policy["validationRules"]?["chargingSession"] is JObject limits)
+            {
+                if (limits["energyBalance"] is JObject balance)
+                {
+                    balance["correlations"] ??= new JArray();
+                    balance["quantization"] ??= new JArray();
+                    if (balance["alignmentUncertainty"]?.Type == JTokenType.Null) balance.Remove("alignmentUncertainty");
+                }
+                if (!limits.HasValues) limits.Parent!.Remove();
+            }
+            return Json(policy);
+        }
+        return Normalized(a).AsSpan().SequenceEqual(Normalized(b));
     }
 
     private static Byte[] Required(IReadOnlyDictionary<String, Byte[]> entries, String path)
@@ -363,7 +384,7 @@ public static class VerificationEvidencePackage
             MeterTrust = archived["meterKeyTrust"] is JObject trust ? MeterTrustPolicy.FromJSON(trust) : null,
             DCCTrust = archived["dccTrust"] is JObject calibration ? DCCTrustPolicy.Parse(calibration) : null
         };
-        if (Encoding.UTF8.GetString(PolicyBytes(options.Rules, balance, options.MeterTrust, null, options.DCCTrust)) != json)
+        if (!SamePolicy(Parse(PolicyBytes(options.Rules, balance, options.MeterTrust, null, options.DCCTrust)), archived))
             throw new InvalidDataException("Invalid archived VEP policy");
         return options;
     }
@@ -390,7 +411,8 @@ public static class VerificationEvidencePackage
         var rules = verification.Rules ?? ValidationRules.Default;
         var meterTrust = verification.MeterTrust?.Snapshot();
         var replayPolicy = PolicyBytes(rules, verification.Balance, meterTrust, verification.EVPublicKeys, verification.DCCTrust);
-        var policyMatches = Encoding.UTF8.GetString(replayPolicy) == opened.PolicyJSON;
+        var policyMatches = SamePolicy(Parse(replayPolicy), ChargyLib.ParseJSONWithoutDuplicateKeys(opened.PolicyJSON));
+        if (policyMatches) replayPolicy = Encoding.UTF8.GetBytes(opened.PolicyJSON);
         var original = opened.Report;
         var doc = original.ToJSON();
         var createdAt = (String?)doc["createdAt"] is { } t ? DateTimeOffset.Parse(t, System.Globalization.CultureInfo.InvariantCulture) : (DateTimeOffset?)null;
