@@ -92,14 +92,12 @@ public sealed partial class VerificationReport
             policy["trust"] = new JObject { ["profile"] = "evqi-trust/v1", ["association"] = null,
                 ["evaluatedAt"] = null, ["configurationSha256"] = Digest(Json(archive)), ["anchors"] = anchors };
             var costs = new JArray();
-            var alfen = (string?)session["context"] == "https://open.charging.cloud/contexts/SessionSignatureFormats/AlfenCrypt01+json"
-                        && raw["signedMeterValues"] is JArray { Count: > 0 } values && values.All(v => (string?)v["@context"] == "ALFEN");
-            var source = alfen ? raw : (raw["chargingSessions"] as JArray)?.Single() as JObject;
-            foreach (var field in new[] {"chargingTariffs","chargingPeriods","totalCosts"})
-                if (source?[field] is { Type: not JTokenType.Null } value)
-                    costs.Add(new JObject { ["field"] = field, ["source"] = alfen ? "alfen-container" : "session",
-                        ["meterSignature"] = alfen ? "not-covered" : "not-evaluated", ["verification"] = "not-evaluated",
-                        ["sourceSha256"] = root["inputs"]![0]!["sha256"], ["valueSha256"] = Digest(Json(value)) });
+            var imported = native.Sessions.Single();
+            foreach (var (evidence, value) in imported.CostValues())
+                costs.Add(new JObject { ["field"] = evidence.Field, ["source"] = evidence.Source,
+                    ["meterSignature"] = evidence.MeterSignature, ["verification"] = evidence.Verification,
+                    ["sourceSha256"] = Digest(imported.SourceFile?.Data.ToArray() ?? throw new InvalidDataException("Missing billing source")),
+                    ["valueSha256"] = Digest(Json(value)) });
             session["costEvidence"] = costs;
         }
         root["policySha256"] = Digest(Json(policy));

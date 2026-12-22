@@ -177,6 +177,8 @@ namespace cloud.charging.open.chargy.IO
                 {
                     foreach (var key in detachedKeys)
                         original.AddPublicKey(key);
+                    foreach (var session in original.ChargingSessions)
+                        session.SourceFile ??= file.FileInfo;
                     Processed(original);
                     original.Originals = [new RecordOriginal(file.FileInfo, original, EVPublicKeys)];
                 }

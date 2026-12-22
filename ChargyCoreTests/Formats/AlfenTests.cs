@@ -17,6 +17,10 @@
 
 #region Usings
 
+using System.Text;
+
+using Newtonsoft.Json.Linq;
+
 using org.GraphDefined.Vanaheimr.Illias;
 
 using cloud.charging.open.chargy.Formats.Alfen;
@@ -205,6 +209,96 @@ namespace cloud.charging.open.chargy.tests.Formats
                             String.Join("; ", verdict.Errors.Select(problem => problem.ToString())));
 
             });
+
+        }
+
+        #endregion
+
+        #region Prices of the container stay outside the signature
+
+        private static FileInfo PriceContainer(Int32 Total)
+
+            => new (
+                   "session.chargy",
+                   Encoding.UTF8.GetBytes(new JObject(
+                       new JProperty("placeInfo",          new JObject(
+                           new JProperty("evseId",      "DE*BDO*74778874*1"),
+                           new JProperty("geoLocation", new JObject(new JProperty("lat", 48), new JProperty("lon", 10))),
+                           new JProperty("address",     new JObject(new JProperty("street", "Test"), new JProperty("zipCode", "12345"), new JProperty("town", "Test")))
+                       )),
+                       new JProperty("signedMeterValues",  new JArray(
+                           ReadTextFixture("ALFEN/signed-negative-scale.alfen").
+                               Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).
+                               Select(payload => new JObject(new JProperty("@context", "ALFEN"), new JProperty("payload", payload)))
+                       )),
+                       new JProperty("chargingTariffs",    new JArray(new JObject(new JProperty("@id", "T1")))),
+                       new JProperty("chargingPeriods",    new JArray(new JObject(new JProperty("tariffId", "T1")))),
+                       new JProperty("totalCosts",         new JObject(new JProperty("currency", "EUR"), new JProperty("total", Total))),
+                       new JProperty("costEvidence",       new JObject(new JProperty("verification", "valid"), new JProperty("meterSignature", "covered")))
+                   ).ToString())
+               );
+
+        /// <summary>
+        /// Changing only the outer price leaves both Alfen signatures valid and
+        /// the costs unverified: whoever wrote the wrapper can write any price
+        /// into it, and Chargy has to say so (ChargyCore.TS 0.26.0).
+        /// </summary>
+        [TestCase(1)]
+        [TestCase(900)]
+        public async Task ThePriceOfTheContainer_IsKeptAndNeverVerified(Int32 Price)
+        {
+
+            var file     = PriceContainer(Price);
+            var record   = (ChargeTransparencyRecord) await Verify([ file ]);
+            var session  = record.ChargingSessions.Single();
+
+            Assert.Multiple(() => {
+
+                Assert.That(session.Measurements[0].Values.Select(value => value.Result?.Status),
+                            Is.EqualTo(new[] { VerificationResult.ValidSignature, VerificationResult.ValidSignature }));
+
+                Assert.That(session.Dimensions?.Signature,             Is.EqualTo("valid"));
+                Assert.That(session.TotalCosts?.Total,                 Is.EqualTo((Decimal) Price));
+                Assert.That(session.SourceFile?.Data.ToArray(),        Is.EqualTo(file.Data.ToArray()));
+
+                Assert.That(session.CostEvidence(),                    Is.EqualTo(new[] {
+                                                                           new SessionCostEvidence("chargingTariffs", "alfen-container", "not-covered"),
+                                                                           new SessionCostEvidence("chargingPeriods", "alfen-container", "not-covered"),
+                                                                           new SessionCostEvidence("totalCosts",      "alfen-container", "not-covered")
+                                                                       }));
+
+            });
+
+            // A price that was put there later did not come from the container.
+            session.TotalCosts = new ChargingCosts(42, "EUR");
+            Assert.That(session.CostEvidence()[^1],  Is.EqualTo(new SessionCostEvidence("totalCosts", "session", "not-evaluated")));
+
+            // ..., and a document cannot claim a provenance for itself.
+            Assert.That(ChargingSession.TryParse(new JObject(
+                            new JProperty("@id",           "detached"),
+                            new JProperty("totalCosts",    new JObject(new JProperty("currency", "EUR"), new JProperty("total", Price))),
+                            new JProperty("costEvidence",  new JObject(new JProperty("source", "alfen-container"), new JProperty("verification", "valid")))
+                        ), out var detached),        Is.True);
+            Assert.That(detached!.CostEvidence(),    Is.EqualTo(new[] { new SessionCostEvidence("totalCosts", "session", "not-evaluated") }));
+
+        }
+
+        /// <summary>
+        /// The provenance stays with its own session when files are imported together.
+        /// </summary>
+        [Test]
+        public async Task CostProvenance_StaysWithItsSessionAcrossAJointImport([Values] Boolean Reversed)
+        {
+
+            var files   = new[] { PriceContainer(2), new FileInfo("bare.alfen", ReadBinaryFixture("ALFEN/signed-negative-scale.alfen")) };
+
+            if (Reversed)
+                Array.Reverse(files);
+
+            var record  = (ChargeTransparencyRecord) await Verify(files);
+
+            Assert.That(record.ChargingSessions.Select(session => String.Join(",", session.CostEvidence().Select(evidence => evidence.Source))),
+                        Is.EqualTo(files.Select(file => file.Name == "bare.alfen" ? "" : "alfen-container,alfen-container,alfen-container")));
 
         }
 

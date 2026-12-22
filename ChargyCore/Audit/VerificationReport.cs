@@ -15,6 +15,8 @@ public sealed partial class VerificationReport
 {
     private const String Prefix = "https://open.charging.cloud/contexts/ChargyVerificationReport/v";
     private readonly JObject value;
+    /// <summary>The sessions a fresh report was computed from.</summary>
+    internal IReadOnlyList<ChargingSession> Sessions { get; private init; } = [];
     private VerificationReport(JObject json, Boolean fresh)
     {
         // A null string in a JValue may retain type String until wire encoding.
@@ -214,7 +216,7 @@ public sealed partial class VerificationReport
             ["invalidDataSetCount"] = record?.InvalidDataSets.Count ?? 0,
             ["sessions"] = new JArray(sessions.Select(s => s.JSON))
         };
-        var report = new VerificationReport(json, true);
+        var report = new VerificationReport(json, true) { Sessions = sessions.Select(s => s.Session).ToArray() };
         observe?.Invoke(sessions.Select(s => new SignatureHistory.Source(s.Session, s.JSON["dimensions"]?["proofChecks"] as JArray)).ToArray());
         return report;
     }

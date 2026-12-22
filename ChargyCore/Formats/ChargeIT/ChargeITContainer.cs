@@ -209,6 +209,7 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
                            geoLocation,
                            ControllerSoftwareVersion:  null,
                            ChargingTariffs:            null,
+                           Billing:                    JSON,
                            Checks:                     checks
                        );
 
@@ -337,6 +338,7 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
                            GeoLocationOf(placeInfoJSON?["geoLocation"] as JObject),
                            ControllerSoftwareVersion:  Text(chargingStationInfo, "controllerSoftwareVersion"),
                            ChargingTariffs:            JSON["chargingTariffs"] as JArray,
+                           Billing:                    JSON,
                            Checks:                     checks
                        );
 
@@ -420,6 +422,7 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
         /// <param name="GeoLocation">Where the charging station stands, exactly.</param>
         /// <param name="ControllerSoftwareVersion">The charging station software version the container claims, if any.</param>
         /// <param name="ChargingTariffs">The charging tariffs the container declared, if any.</param>
+        /// <param name="Billing">The container itself, whose billing data stays outside the signed Alfen data set.</param>
         /// <param name="Checks">How many of the format checks have passed so far.</param>
         private Object Dispatch(String?                MeterValueContext,
                                 JArray                 SignedMeterValues,
@@ -428,6 +431,7 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
                                 GeoCoordinate?         GeoLocation,
                                 String?                ControllerSoftwareVersion,
                                 JArray?                ChargingTariffs,
+                                JObject                Billing,
                                 ChargeITFormatChecks   Checks)
         {
 
@@ -459,7 +463,11 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
                 if (alfen is null)
                     return Unsupported();
 
-                var containerInfos = new ContainerInfos();
+                var containerInfos = new ContainerInfos {
+                                         ChargingTariffs  = Billing["chargingTariffs"] as JArray,
+                                         ChargingPeriods  = Billing["chargingPeriods"] as JArray,
+                                         TotalCosts       = Billing["totalCosts"]      as JObject
+                                     };
 
                 containerInfos.AddChargingStation(
                     ChargeITOperator.BuildChargingStation(EVSEId, Address, GeoLocation)

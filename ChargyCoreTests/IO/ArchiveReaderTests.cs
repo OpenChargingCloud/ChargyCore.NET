@@ -273,6 +273,39 @@ namespace cloud.charging.open.chargy.tests.IO
 
         #endregion
 
+        #region ACompressedDocumentLongerThanATarHeader_IsNotReadAsTar(Padding)
+
+        /// <summary>
+        /// A compressed stream can hold an ordinary document that is longer than
+        /// one TAR header, and it must reach the format detection unchanged
+        /// (ChargyCore.TS 0.26.0). Only a valid header checksum makes it a TAR.
+        /// </summary>
+        [Test]
+        public void ACompressedDocumentLongerThanATarHeader_IsNotReadAsTar([Values(0, 1, 512, 5000)] Int32 Padding)
+        {
+
+            var document = Encoding.UTF8.GetBytes("{ \"@id\": \"" + new String('7', 512 + Padding) + "\" }");
+
+            using var compressed = new MemoryStream();
+            using (var gzip = new System.IO.Compression.GZipStream(compressed, System.IO.Compression.CompressionLevel.Fastest, true))
+                gzip.Write(document);
+
+            var entries  = ArchiveReader.Extract("session.json.gz", compressed.ToArray(), ContentTypes.GZip);
+
+            Assert.That(entries,                          Has.Count.EqualTo(1));
+            Assert.That(entries[0].Data.ToArray(),        Is.EqualTo(document));
+
+            var expanded = new ContentFormatDetector(I18NDictionary.Default()).
+                               DecompressFiles([ new FileInfo("session.json.gz", compressed.ToArray()) ]);
+
+            Assert.That(expanded,                         Has.Count.EqualTo(1));
+            Assert.That(expanded[0].Name,                 Is.EqualTo("session.json"));
+            Assert.That(expanded[0].Data.ToArray(),       Is.EqualTo(document));
+
+        }
+
+        #endregion
+
 
     }
 
