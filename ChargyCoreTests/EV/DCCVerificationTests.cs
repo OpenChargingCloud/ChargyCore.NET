@@ -418,6 +418,62 @@ public partial class DCCVerificationTests : AChargyTests
         });
     }
 
+    /// <summary>
+    /// CHARGY-INV-013: the decision equals one made in whole numbers. One unit is 20 kJ, so that a relative uncertainty of
+    /// n basis points (k=2) is a standard uncertainty of units·n joules.
+    /// </summary>
+    [Test]
+    public void Balance_DecidesAsWholeNumbersDo()
+    {
+
+        static DCCMeterVerification Certificate(String id, Int32 basisPoints, Boolean trusted)
+        {
+            var calibration = new DCCDirectionalCalibration("2", (basisPoints/100m).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)+" %", null, null);
+            return new() { Status = trusted ? "verified" : "untrusted-signer", Binding = "undeclared", Schema = "valid", Signature = "intact",
+                           Signer = trusted ? "trusted" : "unknown", Trusted = trusted, CertificateId = id, ChargeCalibration = calibration,
+                           DischargeCalibration = calibration, Findings = [] };
+        }
+
+        static String Decide(Int64 residual, Int64 tolerance, Int64 variance)
+        {
+            Int128 margin = tolerance - Math.Abs(residual), bound = (Int128) 4*variance;
+            return margin >= 0 && margin*margin >= bound ? "conforming" : margin < 0 && margin*margin > bound ? "nonConforming" : "indeterminate";
+        }
+
+        var random    = new Random(20261222);
+        var decisions = new Dictionary<String, Int32>();
+        for (var run = 0; run < 2000; run++)
+        {
+            var (direction, st, ev) = (run % 2 == 0 ? "charge" : "discharge", random.Next(1, 501), random.Next(1, 501));
+            if (run % 3 == 0) ev = Math.Clamp(st + random.Next(-40, 41), 1, 500);
+            var (p, q, more)        = (random.Next(1, 151), random.Next(1, 151), random.Next(0, 151));
+            var tolerance           = random.Next(1, 2000001);
+            var policy              = new BalancePolicy(tolerance+" J", "2", "independent");
+            var residual            = (direction == "charge" ? st - ev : ev - st)*20000L;
+            DCCEnergyBalance Balance(Int32 a, Int32 b, Boolean stationTrusted = true, Boolean vehicleTrusted = true, String? begin = null, String? end = null)
+                => DCCVerification.EnergyBalance(direction, st*20000L, ev*20000L, policy, Certificate("ST-1", a, stationTrusted), Certificate("EV-1", b, vehicleTrusted), begin, end);
+            Int64 Variance(Int64 a, Int64 b) => st*a*st*a + ev*b*ev*b;
+
+            var fine   = Balance(p, q).Budget;
+            var coarse = Balance(p + more, q + more).Budget;
+            Assert.That((fine.Residual, fine.VarianceJoulesSquared, fine.Decision),
+                        Is.EqualTo((residual+" J", Variance(p, q).ToString(), Decide(residual, tolerance, Variance(p, q)))));
+            Assert.That(coarse.Decision, Is.EqualTo(Decide(residual, tolerance, Variance(p + more, q + more))));
+
+            // A better calibration never reverses what a worse one already decided.
+            if (coarse.Decision != "indeterminate") Assert.That(fine.Decision, Is.EqualTo(coarse.Decision));
+
+            // Without trust in both certificates nothing is decided, whatever the vehicle says about itself.
+            var unproven = Balance(p, q, run % 5 == 0, run % 5 != 0, "(0 ±1) J, k=2", $"({ev*20000L} ±1) J, k=2").Budget;
+            Assert.That((unproven.Decision, unproven.VarianceJoulesSquared), Is.EqualTo(("notEvaluated", (String?) null)));
+
+            decisions[fine.Decision] = decisions.GetValueOrDefault(fine.Decision) + 1;
+        }
+        Assert.That(decisions.Values.Min(), Is.GreaterThan(20), "Every decision has to occur.");
+        Assert.That(decisions.Count,        Is.EqualTo(3));
+
+    }
+
     #endregion
 
     #region mCBOR-DCC

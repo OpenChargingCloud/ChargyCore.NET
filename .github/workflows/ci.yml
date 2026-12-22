@@ -95,7 +95,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: Vanaheimr/DCC.NET
-          ref: d74c8c6dfb3afbff75646edc4d79862fc8113d1e
+          ref: ea7deabdffa69a75c88fbfc2bc6a5cbc402762fa
           path: DCC.NET
           persist-credentials: false
 
