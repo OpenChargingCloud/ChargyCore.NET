@@ -15,6 +15,8 @@ public sealed partial class VerificationReport
 {
     private const String Prefix = "https://open.charging.cloud/contexts/ChargyVerificationReport/v";
     private readonly JObject value;
+    /// <summary>The sessions a fresh report was computed from.</summary>
+    internal IReadOnlyList<ChargingSession> Sessions { get; private init; } = [];
     private VerificationReport(JObject json, Boolean fresh)
     {
         // A null string in a JValue may retain type String until wire encoding.
@@ -23,7 +25,7 @@ public sealed partial class VerificationReport
         IsFresh = fresh;
         var context = (String?)json["@context"];
         if (context is null || !context.StartsWith(Prefix, StringComparison.Ordinal) ||
-            context.Length != Prefix.Length + 1 || context[^1] is not ('1' or '2' or '3' or '4' or '6' or '7'))
+            context.Length != Prefix.Length + 1 || context[^1] is not (>= '1' and <= '7'))
             throw new InvalidDataException("Unknown report context");
         Version = context[^1] - '0';
         Validate("verification-report-v" + Version, json);
@@ -35,7 +37,7 @@ public sealed partial class VerificationReport
         foreach (var session in json["sessions"]!)
         {
             MeterTrustPolicy.ValidateSession(session);
-            if (Version == 4 || (Version >= 6 && session["energyBalances"] is JObject))
+            if (Version == 4 || (Version >= 5 && session["energyBalances"] is JObject))
             {
                 var policy = json["policy"]!["energyBalance"]!.ToObject<BalancePolicy>()!;
                 foreach (var direction in new[] { "charge","discharge" })
@@ -63,7 +65,7 @@ public sealed partial class VerificationReport
             if (actual.Any(item => (Int32)counts[item.Key]! != item.Value))
                 throw new InvalidDataException("Reading count mismatch");
         }
-        if (Version >= 6) CheckPortable(json);
+        if (Version >= 5) CheckPortable(json, Version);
         if (Digest(Json(json["policy"]!)) != (String?)json["policySha256"])
             throw new InvalidDataException("Policy digest mismatch");
     }
@@ -157,8 +159,9 @@ public sealed partial class VerificationReport
 
     /// <summary>Perform an offline verification with caller-selected rules and no trust inferred from stored results.</summary>
     public static Task<VerificationReport> Create(IEnumerable<FileInfo> inputs, ValidationRules rules,
-                                                   DateTimeOffset? createdAt = null, BalancePolicy? balance = null, MeterTrustPolicy? trust = null)
-        => CreateCore(inputs, rules, createdAt, balance, trust, null, null);
+                                                   DateTimeOffset? createdAt = null, BalancePolicy? balance = null, MeterTrustPolicy? trust = null,
+                                                   DCCTrustPolicy? dccTrust = null)
+        => CreateCore(inputs, rules, createdAt, balance, trust, null, null, dccTrust);
 
     /// <summary>The canonical JSON form of caller-selected EV pins, as ChargyCore.TS archives them.</summary>
     internal static JArray EVPinsJSON(IEnumerable<DocumentPublicKey> keys) => new(keys.Select(k => {
@@ -175,21 +178,29 @@ public sealed partial class VerificationReport
         return json;
     }));
 
-    /// <summary>The observer receives the same live sessions, and their proof checks, that the fresh report describes.</summary>
+    /// <summary>
+    /// The observer receives the same live sessions, and their proof checks, that the fresh report describes.
+    /// The report version follows from what the caller asks for and what the record contains, as in ChargyCore.TS.
+    /// A replay names the archived version, so that a report from before v5 does not suddenly mention certificates.
+    /// </summary>
     internal static async Task<VerificationReport> CreateCore(IEnumerable<FileInfo> inputs, ValidationRules rules, DateTimeOffset? createdAt,
                                                               BalancePolicy? balance, MeterTrustPolicy? trust,
                                                               Action<IReadOnlyList<SignatureHistory.Source>>? observe,
-                                                              IReadOnlyList<DocumentPublicKey>? evPublicKeys)
+                                                              IReadOnlyList<DocumentPublicKey>? evPublicKeys, DCCTrustPolicy? dccTrust = null,
+                                                              Int32? target = null, Boolean calibrated = false)
     {
         trust = trust?.Snapshot();
-        balance = balance?.ToJSON().ToObject<BalancePolicy>();
+        balance = (balance ?? rules.EnergyBalance)?.ToJSON().ToObject<BalancePolicy>();
+        rules = new ValidationRules(rules.TotalEnergy, balance);
+        if (dccTrust is { IsDisabled: false }) dccTrust = DCCTrustPolicy.Parse(dccTrust.ToJSON());
+        else if (dccTrust is not null || (target is < 5 && !calibrated)) dccTrust = DCCTrustPolicy.Disabled;
         var files = inputs.Select(f => new FileInfo(f.Name.Replace('\\','/').Split('/')[^1], f.Data.ToArray(), f.Type)).ToArray();
         var inventory = new JArray(files.Select(f => new JObject {
             ["name"] = f.Name, ["mediaType"] = f.Type, ["bytes"] = f.Data.Length, ["sha256"] = Digest(f.Data.ToArray())
         }));
         var i18n = I18NDictionary.Default();
         evPublicKeys = evPublicKeys?.ToArray();
-        var verifier = new ContentFormatDetector(i18n, ChargeTransparencyFormats.All(i18n), ValidationRules: rules, EVPublicKeys: evPublicKeys);
+        var verifier = new ContentFormatDetector(i18n, ChargeTransparencyFormats.All(i18n), ValidationRules: rules, EVPublicKeys: evPublicKeys, DCCTrust: dccTrust);
         var result = await verifier.DetectAndConvertContentFormat(files).ConfigureAwait(false);
         var record = result as ChargeTransparencyRecord;
         var policy = new JObject {
@@ -201,10 +212,14 @@ public sealed partial class VerificationReport
         };
         if (trust is not null) policy["meterKeyTrustSha256"] = Digest(Json(trust.Policy()));
         if (balance is not null) policy["energyBalance"] = balance.ToJSON();
-        var sessions = record?.ChargingSessions.Select(s => (Session: s, JSON: Session(s,balance,trust,trust?.Verifier is null ? null :
+        var dccVersion = dccTrust?.IsDisabled == true ? 0 : target == 5 && dccTrust is not null ? 5 :
+                         calibrated || dccTrust is not null ||
+                         record?.ChargingSessions.Any(s => s.EVVerificationResult?.DCCVerification is not null) == true ? 6 : 0;
+        if (dccVersion > 0) policy["dccTrustSha256"] = Digest(Json((dccTrust ?? DCCTrustPolicy.Empty).ToJSON()));
+        var sessions = record?.ChargingSessions.Select(s => (Session: s, JSON: Session(s,balance,dccVersion,trust,trust?.Verifier is null ? null :
             record.Originals.SingleOrDefault(o => o.Sessions.Any(x => ReferenceEquals(s,x)))))).ToArray() ?? [];
         var json = new JObject {
-            ["@context"] = Prefix + (balance is not null ? "4" : trust is null ? "1" : trust.Verifier is null ? "2" : "3"),
+            ["@context"] = Prefix + (dccVersion > 0 ? dccVersion.ToString(CultureInfo.InvariantCulture) : balance is not null ? "4" : trust is null ? "1" : trust.Verifier is null ? "2" : "3"),
             ["software"] = new JObject { ["name"] = SoftwareName, ["version"] = SoftwareVersion },
             ["createdAt"] = createdAt?.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
             ["inputs"] = inventory, ["policy"] = policy, ["policySha256"] = Digest(Json(policy)),
@@ -214,26 +229,26 @@ public sealed partial class VerificationReport
             ["invalidDataSetCount"] = record?.InvalidDataSets.Count ?? 0,
             ["sessions"] = new JArray(sessions.Select(s => s.JSON))
         };
-        var report = new VerificationReport(json, true);
+        var report = new VerificationReport(json, true) { Sessions = sessions.Select(s => s.Session).ToArray() };
         observe?.Invoke(sessions.Select(s => new SignatureHistory.Source(s.Session, s.JSON["dimensions"]?["proofChecks"] as JArray)).ToArray());
         return report;
     }
 
     /// <summary>Recompute from independent original inputs with the original creation time.</summary>
-    public async Task<Boolean> Reproduce(IEnumerable<FileInfo> inputs, ValidationRules rules, BalancePolicy? balance = null, MeterTrustPolicy? trust = null)
-        => EquivalentTo(await Create(inputs, rules, (String?)value["createdAt"] is { } t
-            ? DateTimeOffset.Parse(t, CultureInfo.InvariantCulture) : null,balance,trust).ConfigureAwait(false));
+    public async Task<Boolean> Reproduce(IEnumerable<FileInfo> inputs, ValidationRules rules, BalancePolicy? balance = null, MeterTrustPolicy? trust = null,
+                                         DCCTrustPolicy? dccTrust = null)
+        => EquivalentTo(await CreateCore(inputs, rules, (String?)value["createdAt"] is { } t
+            ? DateTimeOffset.Parse(t, CultureInfo.InvariantCulture) : null,balance,trust,null,null,dccTrust,Version).ConfigureAwait(false));
 
-    private static JObject Session(ChargingSession session, BalancePolicy? balance, MeterTrustPolicy? trust, RecordOriginal? original)
+    private static JObject Session(ChargingSession session, BalancePolicy? balance, Int32 dccVersion, MeterTrustPolicy? trust, RecordOriginal? original)
     {
         var dim = session.Dimensions ?? throw new InvalidOperationException("Missing verification");
         var context = session.JSONLDContext.Count == 1 ? session.JSONLDContext[0] : null;
         var measurements = new JArray();
-        var i = 0;
-        foreach (var m in session.Measurements)
+        foreach (var (i, m) in session.Measurements.Index())
         {
             var json = (session.SourceJSON?["measurements"] as JArray)?.ElementAtOrDefault(i) as JObject ?? m.ToJSON();
-            var register = dim.Registers.SingleOrDefault(r => r.Index == i++);
+            var register = dim.Registers.SingleOrDefault(r => r.Index == i);
             var readings = new JArray();
             for (var j = 0; j < m.Values.Count; j++)
             {
@@ -296,6 +311,68 @@ public sealed partial class VerificationReport
                 ["discharge"] = reconciliation?.Discharge?.Metrology(balance)
             };
         }
+        if (dccVersion > 0) output["dccVerification"] = Certificates(session, balance, dccVersion);
         return output;
+    }
+
+    // The certificate section of v5 and v6 reports.
+    private static JObject Certificates(ChargingSession session, BalancePolicy? balance, Int32 version)
+    {
+        static JArray Codes(IEnumerable<EVFinding> findings) => new(findings.Select(f => f.Code).Distinct(StringComparer.Ordinal));
+        static JObject? Direction(DCCDirectionalCalibration? calibration) => calibration is null ? null : new JObject {
+            ["relativePercent"] = calibration.RelativePercent, ["absoluteEnergyJoules"] = calibration.AbsoluteEnergyJoules,
+            ["coverageFactor"] = calibration.CoverageFactor, ["systematicBiasPercent"] = calibration.SystematicBiasPercent
+        };
+        JObject Meter(String role, String id, DCCMeterVerification meter)
+        {
+            var json = meter.ToJSON();
+            json.Remove("findings");
+            json.Remove("calibratedRanges");
+            json.Remove("connectorCheck");
+            if (version < 6)
+                foreach (var name in new[] { "binding", "schema", "signature", "signer", "contentBasis" }) json.Remove(name);
+            json["meterId"] = id;
+            json["role"] = role;
+            json["chargeCalibration"] = Direction(meter.ChargeCalibration);
+            json["dischargeCalibration"] = Direction(meter.DischargeCalibration);
+            json["v2gRoundTripBiasPercent"] = meter.V2GRoundTripBiasPercent;
+            json["cableResistance"] = meter.CableResistance?.ToJSON();
+            json["findingCodes"] = Codes(meter.Findings);
+            return json;
+        }
+        var dcc = session.EVVerificationResult?.DCCVerification;
+        var stations = dcc?.StationMeters.OrderBy(m => m.Key, StringComparer.InvariantCulture).ToArray() ?? [];
+        var vehicles = dcc?.EVMeters.OrderBy(m => m.Key, StringComparer.InvariantCulture).ToArray() ?? [];
+        var declared = session.SourceJSON?["evReconciliation"] as JObject;
+        JObject? Balance(DCCEnergyBalance? item, EVDirectionReconciliationVerification? reconciliation)
+        {
+            if (item is null) return null;
+            var metrology = balance is null ? null : reconciliation?.Metrology(balance);
+            return new JObject {
+                ["direction"] = item.Direction,
+                ["stationMeterId"] = (String?)metrology?["stationMeterId"] ?? (String?)declared?["stationEnergyMeterId"] ?? stations.FirstOrDefault().Key,
+                ["vehicleMeterId"] = (String?)metrology?["vehicleMeterId"] ?? (String?)declared?["evPrimaryEnergyMeterId"] ?? vehicles.FirstOrDefault().Key,
+                ["stationDCCTrusted"] = item.StationDCC?.Trusted == true, ["vehicleDCCTrusted"] = item.VehicleDCC?.Trusted == true,
+                ["budget"] = EV.MeasurementUncertainty.Json(item.Budget),
+                ["estimatedStationSystematicBiasKWh"] = item.EstimatedStationSystematicBiasKWh,
+                ["biasCorrectedResidualKWh"] = item.BiasCorrectedResidualKWh, ["findingCodes"] = Codes(item.Findings)
+            };
+        }
+        var reconciled = session.EVVerificationResult?.ReconciliationResult;
+        var json = new JObject {
+            ["status"] = dcc?.Status ?? "not-evaluated",
+            ["meters"] = new JArray(stations.Select(m => Meter("station", m.Key, m.Value)).Concat(vehicles.Select(m => Meter("vehicle", m.Key, m.Value)))),
+            ["balances"] = new JObject {
+                ["charge"] = Balance(dcc?.ChargeBalance, reconciled?.Charge), ["discharge"] = Balance(dcc?.DischargeBalance, reconciled?.Discharge)
+            },
+            ["connectorCheck"] = dcc?.ConnectorCheck is not { } check ? null : new JObject {
+                ["status"] = check.Status, ["calibratedResistance"] = check.CalibratedResistance, ["observedResistance"] = check.ObservedResistance,
+                ["excessResistanceOhm"] = check.ExcessResistanceOhm, ["peakExcessHeatPowerWatts"] = check.PeakExcessHeatPowerWatts,
+                ["estimatedUncompensatedLossKWh"] = check.EstimatedUncompensatedLossKWh
+            },
+            ["findingCodes"] = Codes(dcc?.Findings ?? [])
+        };
+        if (version >= 6) json["declaredMeters"] = new JArray(dcc?.DeclaredMeters.Select(m => m.ToJSON()) ?? []);
+        return json;
     }
 }

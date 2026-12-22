@@ -15,6 +15,12 @@
  * limitations under the License.
  */
 
+#region Usings
+
+using Newtonsoft.Json.Linq;
+
+#endregion
+
 namespace cloud.charging.open.chargy
 {
 
@@ -77,9 +83,19 @@ namespace cloud.charging.open.chargy
         public String?                         ChargingSessionId    { get; set; }
 
         /// <summary>
-        /// The charging tariffs the container described.
+        /// The charging tariffs the container described, as written.
         /// </summary>
-        public IReadOnlyList<ChargingTariff>?  ChargingTariffs      { get; set; }
+        public JArray?                         ChargingTariffs      { get; set; }
+
+        /// <summary>
+        /// The charging periods the container described, as written.
+        /// </summary>
+        public JArray?                         ChargingPeriods      { get; set; }
+
+        /// <summary>
+        /// The total costs the container described, as written.
+        /// </summary>
+        public JObject?                        TotalCosts           { get; set; }
 
         /// <summary>
         /// The energy meter the container described.

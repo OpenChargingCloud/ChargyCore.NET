@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Newtonsoft.Json.Linq;
 using cloud.charging.open.chargy.EV;
 using cloud.charging.open.chargy.Formats.OCMF;
 using S = cloud.charging.open.chargy.SessionVerificationResult;
@@ -38,7 +39,10 @@ public sealed record SessionDimensions(
             var values = session.Measurements[i].Values;
             if (ocmf && completeness != "incomplete")
             {
-                var tx = values.Select(v => (v as OCMFMeasurementValue ?? v.ReverifiedOCMF)?.Transaction).ToArray();
+                // The series as the record shows it. Whether that is what was signed, is the verdict on the signature.
+                var shown = (session.SourceJSON?["measurements"] as JArray)?.ElementAtOrDefault(i)?["values"] as JArray;
+                var tx = values.Select((v, j) => (v as OCMFMeasurementValue ?? v.ReverifiedOCMF)?.Transaction
+                                                     ?? (shown?.ElementAtOrDefault(j) as JObject)?["transaction"]?.Value<String>()).ToArray();
                 static Boolean Stop(String? t) => t is "E" or "L" or "R" or "A" or "P";
                 if (tx.Length < 2)
                     completeness = "incomplete";
@@ -90,7 +94,11 @@ public sealed record SessionDimensions(
         var plausibility = status != S.ValidSignature ? skipped : imports.Any(e => e.Decision.Result == "implausible") ? "implausible" :
                            imports.Length > 0 && imports.All(e => e.Decision.Result == "plausible") ? "plausible" : skipped;
         var ev = session.EVVerificationResult;
+        // A certificate nobody could evaluate says nothing about the EV.
+        var onlyUnevaluatedDCC = ev is { DCCVerification.Status: skipped, ClockComparisonResults.Count: 0, EVMeasurementResults.Count: 0,
+                                         ControlPilotResult: null, ReconciliationResult: null } &&
+                                 ev.EVConfirmationResults is not { Count: > 0 } && ev.ScheduledReadingResults is not { Count: > 0 };
         return new(status, format, completeness, order, scope, signature, readings, key, skipped, plausibility, energy,
-                   ev?.Status, ev?.ReconciliationResult?.Charge?.Verdict ?? skipped, ev?.ReconciliationResult?.Discharge?.Verdict ?? skipped);
+                   onlyUnevaluatedDCC ? null : ev?.Status, ev?.ReconciliationResult?.Charge?.Verdict ?? skipped, ev?.ReconciliationResult?.Discharge?.Verdict ?? skipped);
     }
 }

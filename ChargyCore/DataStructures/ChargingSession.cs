@@ -204,6 +204,17 @@ namespace cloud.charging.open.chargy
         /// <summary>Separate evidence dimensions before legacy plausibility grading.</summary>
         public SessionDimensions? Dimensions { get; internal set; }
 
+        /// <summary>
+        /// The file this charging session was read from, after unpacking and
+        /// before parsing. Null for a session that was not imported.
+        /// </summary>
+        public FileInfo?                   SourceFile                    { get; internal set; }
+
+        /// <summary>
+        /// The provenance of billing data taken from an unsigned container.
+        /// </summary>
+        internal SessionCosts?             ContainerCosts                { get; set; }
+
         #endregion
 
         #region CTR-EV
@@ -488,6 +499,34 @@ namespace cloud.charging.open.chargy
         {
             legallyRelevantLogMessages.Add(LogMessage);
             return this;
+        }
+
+        #endregion
+
+
+        #region CostEvidence()
+
+        /// <summary>
+        /// Which billing data this charging session carries, and where it came
+        /// from. This reports provenance only: no tariff, period or monetary
+        /// amount is independently verified.
+        /// </summary>
+        public IReadOnlyList<SessionCostEvidence> CostEvidence()
+
+            => [ .. CostValues().Select(cost => cost.Evidence) ];
+
+        internal IEnumerable<(SessionCostEvidence Evidence, JToken JSON)> CostValues()
+        {
+            foreach (var field in SessionCosts.Fields)
+            {
+
+                if (ContainerCosts?.FromContainer(this, field) is JToken container)
+                    yield return (new SessionCostEvidence(field, "alfen-container", "not-covered"),   container);
+
+                else if (SessionCosts.FromSession(this, field) is JToken session)
+                    yield return (new SessionCostEvidence(field, "session",         "not-evaluated"), session);
+
+            }
         }
 
         #endregion

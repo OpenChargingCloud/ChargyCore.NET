@@ -39,7 +39,7 @@ public class ReportParityTests
         var files = wire["inputs"] is { } inputs
             ? inputs.Select(f => new FileInfo((string)f["name"]!,Convert.FromHexString((string)f["hex"]!))).ToArray()
             : new[] {"session.json","station-meter-dcc.xml","ev-inlet-meter-dcc.xml"}.Select(file =>
-                new FileInfo(file,AChargyTests.ReadBinaryFixture("DCC/"+file))).ToArray();
+                new FileInfo(file,AChargyTests.ReadBinaryFixture("DCC/dc-overbilling-60kwh/"+file))).ToArray();
         var actual = name.StartsWith("v7",StringComparison.Ordinal)
             ? await Report.EvaluateV7Findings(files,options)
             : (await Report.CreateCalibrated(files, options)).ToJSON();
@@ -78,7 +78,7 @@ public class ReportParityTests
         var options = (Newtonsoft.Json.Linq.JObject)wire["options"]!;
         options["dccTrust"]!["trustedKeys"]![0]!["laboratoryCode"] = "other";
         var files = new[] {"session.json","station-meter-dcc.xml","ev-inlet-meter-dcc.xml"}.Select(file =>
-            new FileInfo(file,AChargyTests.ReadBinaryFixture("DCC/"+file))).ToArray();
+            new FileInfo(file,AChargyTests.ReadBinaryFixture("DCC/dc-overbilling-60kwh/"+file))).ToArray();
         var report = await Report.CreateCalibrated(files,options);
         var dcc = report.ToJSON()["sessions"]![0]!["dccVerification"]!;
         Assert.That((string?)dcc["meters"]![0]!["signer"], Is.EqualTo("unknown"));
@@ -86,13 +86,17 @@ public class ReportParityTests
         var changed = files[1].Data.ToArray();
         changed[0] ^= 1;
         files[1] = new FileInfo(files[1].Name,changed);
-        await Assert.ThrowsAsync<InvalidDataException>(async () => await Report.CreateCalibrated(files,options));
+        // No longer a DCC at all, so the other certificate is the only one left and does not match.
+        var tampered = (await Report.CreateCalibrated(files,options)).ToJSON()["sessions"]![0]!["dccVerification"]!;
+        Assert.That((string?)tampered["meters"]![0]!["status"], Is.EqualTo("hash-mismatch"));
+        Assert.That((bool)tampered["meters"]![0]!["trusted"]!, Is.False);
+        Assert.That((string?)tampered["balances"]!["charge"]!["budget"]!["decision"], Is.EqualTo("notEvaluated"));
     }
 
     [Test]
     public async Task SuppliedOcmfStatusCannotAuthorizeModifiedReading()
     {
-        var record = ChargyLib.ParseJSONWithoutDuplicateKeys(AChargyTests.ReadTextFixture("DCC/session.json"));
+        var record = ChargyLib.ParseJSONWithoutDuplicateKeys(AChargyTests.ReadTextFixture("DCC/dc-overbilling-60kwh/session.json"));
         var shown = record["chargingSessions"]![0]!["measurements"]![0]!["values"]![0]!;
         shown["value"] = "12501";
         var file = new FileInfo("changed.json",Encoding.UTF8.GetBytes(record.ToString(Newtonsoft.Json.Formatting.None)));
@@ -104,7 +108,7 @@ public class ReportParityTests
     [TestCase("ev-inlet-meter-dcc.xml")]
     public void EmbeddedDccIntegrity(string file)
     {
-        var result = org.GraphDefined.Vanaheimr.DCC.DCCXmlSignature.Verify(AChargyTests.ReadTextFixture("DCC/" + file));
+        var result = org.GraphDefined.Vanaheimr.DCC.DCCXmlSignature.Verify(AChargyTests.ReadTextFixture("DCC/dc-overbilling-60kwh/" + file));
         Assert.That(result.AllValid, Is.True, string.Join("; ", result.Errors));
     }
 

@@ -1861,6 +1861,49 @@ and regenerates the `VerificationReportFlow` fixtures. Ported:
 
 No deviation from upstream in this sync. 1125 tests pass.
 
+### `b1fb799`…`e806c68` — ChargyCore 0.26.0 and 0.27.0: calibration certificates, reports v5 to v7
+
+Baseline moves to `e806c68`: upstream v0.27.0. A first part arrived with `88bcd6d`
+(P2.5b, without an entry here): reading reports v6 and v7, decision logs v2 and v3, the
+WWCP verifier policy, and a narrow recomputation of the charge balance from two detached
+XML certificates. This sync replaces that recomputation with the full verification. Ported:
+
+* **Certificates** (`a955567`, `c0319f4`, `22055aa`; `src/DCCVerification.ts` and
+  `src/DCCMetrologicalProfile.ts`) in `EV/DCC*.cs`, on DCC.NET `ea7deab`. Detection of XML
+  and mCBOR-DCC in the import; hash, schema, signature, signer, device, validity, ranges,
+  connector and bias; `declaredMeters`; the balance of both directions; the summary for
+  user interfaces; the 22 finding codes with their texts. Certificates are separated from
+  the records before these are processed.
+* **Reports** (`7e2509b`, `6df9d69`): v5 is read and replayed (never created anew), v6 is
+  created when a DCC policy is given or a session carries DCC evidence, and a stored v1 to
+  v4 stays what it is even if its session declares certificates.
+* **Evidence packages** archive `dccTrust`, mCBOR certificates as `mcbor-hex:`.
+* **Alfen billing data** (`6df9d69`): `chargingTariffs`, `chargingPeriods` and
+  `totalCosts` of the container with `costEvidence` in v7, "not-covered" by the meter.
+* **Fixtures, schema v5, i18n** byte for byte, compared against the repository blobs.
+* **Tests**: `DCCVerification`, the report, import isolation and archive depth tests, and
+  CHARGY-INV-013 and -014 with whole-number oracles. Upstream's tests of its browser
+  bundle, of its package audit and of the import state its `Chargy` class keeps have no
+  counterpart here.
+
+**Both implementations compared directly.** 436 reports were computed by the build of
+`e806c68` and by this port: the three DCC scenarios under varied policies, tampered,
+transplanted and expired certificates, and each of the 59 signature algorithms in XML and
+mCBOR, trusted, untrusted and under `RequirePostQuantum`. Apart from `software` they are
+equal. Eight evidence packages in each direction are replayed by the other side. Upstream's
+own differential corpus matches in all eleven cases. Mistakes of this port found on the way:
+
+* A report on a session with **two registers** failed with an exception, because the index
+  moved on with every comparison (since `2b67c45`).
+* **Balance policies** were archived with their defaults filled in and compared byte for
+  byte, so no package of ChargyCore.TS with such a policy could be replayed. They are now
+  archived as stated and compared by meaning; older archives stay readable. The digest of
+  such a policy therefore changes, to the one `evidencePolicySha256` gives.
+* XMLDSig names **prehash algorithms** by object identifier only; they were not recognised.
+* An OCMF display changed in a CTR JSON lost the transaction markers of its series.
+
+Deviations: `laboratoryCode` and native v7 reports, see §8. 1202 tests pass.
+
 ---
 
 ## 7c. Known limitations of this port
@@ -1937,6 +1980,8 @@ short and reviewable, because every entry weakens the golden-file parity contrac
 | CTR-EV records merged from several files | The merged record lists no `electricVehicles` | The vehicles of a CTR-EV record are read from the JSON as it arrived (`ChargeTransparencyRecord.ElectricVehicles`), not modelled as entities, so the merge of several records, which works on entities, cannot carry them. Every session keeps its EV evidence and the verification that was done on its own record before the merge; upstream additionally lists the vehicles. `EVDualCTRMerge.ReconcileDualCTRs` is the way to join a station's and a vehicle's record of one session. |
 | `Authorization.IdentificationStatusText` | New field, alongside the boolean | OCMF 1.x writes a boolean in `IS`; the 0.1 reference data of the SAFE transparency software wrote `"VERIFIED"`. ChargyCore.TS keeps whichever arrived in one loosely typed field. Reducing the word to `true` would claim the meter said something simpler than it did, and dropping it lost the only thing it said at all. |
 | Replay with `ApprovedPolicySha256` | Rules, energy balance and direct meter-key bindings are restored; EV pins, a meter-key proof verifier or revocations are refused | Upstream rebuilds every option from the archived policy. This port has no reader for the archived form of EV pins and proof verifiers, and no revocation list; refusing is safer than replaying with options that differ from the approved ones. §7b, 0.24 |
+| `laboratoryCode` of a pinned DCC key | The key counts only for certificates of that laboratory | Upstream 0.27.0 records the code but does not compare it. A caller who names a laboratory means it; without the code both decide alike. `SignaturesPoliciesAndHashesFailClosed`. §7b, 0.27 |
+| Reports v7 | Read and recomputed (`EvaluateV7Findings`), not created | The schema admits only `src/*.ts` paths and npm package URLs as the software inventory. Naming those for a .NET build would be untrue, so this waits for a change of the schema upstream. §7b, 0.27 |
 | https reference of an application check | A conservative subset of the WHATWG URL serialisation | .NET has no WHATWG URL parser. Every URL of upstream's tests is decided alike; an exotic URL that upstream would accept may be refused here, never the other way round. §7b, 0.24 |
 
 No golden file is affected. `SAFE-Testdata-04`, signed with `ECDSA-secp192k1-SHA256`,

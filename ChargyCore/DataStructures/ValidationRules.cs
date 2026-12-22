@@ -19,6 +19,8 @@
 
 using Newtonsoft.Json.Linq;
 
+using cloud.charging.open.chargy.EV;
+
 #endregion
 
 namespace cloud.charging.open.chargy
@@ -33,7 +35,8 @@ namespace cloud.charging.open.chargy
     /// is exactly the case an EV driver needs to be told about.
     /// </summary>
     /// <param name="TotalEnergy">An optional plausibility rule for the total energy of a charging session.</param>
-    public class ValidationRules(EnergyValidationRule? TotalEnergy = null)
+    /// <param name="EnergyBalance">An optional policy for deciding energy balances with calibration certificates.</param>
+    public class ValidationRules(EnergyValidationRule? TotalEnergy = null, BalancePolicy? EnergyBalance = null)
     {
 
         #region Properties
@@ -42,6 +45,12 @@ namespace cloud.charging.open.chargy
         /// An optional plausibility rule for the total energy of a charging session.
         /// </summary>
         public EnergyValidationRule?  TotalEnergy    { get; } = TotalEnergy;
+
+        /// <summary>
+        /// An optional policy for deciding the energy balance between station and
+        /// electric vehicle with the uncertainties of calibration certificates.
+        /// </summary>
+        public BalancePolicy?         EnergyBalance  { get; } = EnergyBalance;
 
         #endregion
 
@@ -62,7 +71,9 @@ namespace cloud.charging.open.chargy
             if (JSON["chargingSession"]?["totalEnergy"] is JObject totalEnergyJSON)
                 EnergyValidationRule.TryParse(totalEnergyJSON, out totalEnergy);
 
-            return new ValidationRules(totalEnergy);
+            // An unreadable balance policy is an error: ignoring it would silently
+            // leave out a decision the caller asked for.
+            return new ValidationRules(totalEnergy, (JSON["chargingSession"]?["energyBalance"] as JObject)?.ToObject<BalancePolicy>());
 
         }
 
@@ -101,11 +112,16 @@ namespace cloud.charging.open.chargy
 
             var json = new JObject();
 
-            if (TotalEnergy is not null)
-                json.Add(new JProperty("chargingSession",
-                             new JObject(
-                                 new JProperty("totalEnergy", TotalEnergy.ToJSON())
-                             )));
+            var chargingSession = new JObject();
+
+            if (TotalEnergy   is not null)
+                chargingSession.Add("totalEnergy",   TotalEnergy.ToJSON());
+
+            if (EnergyBalance is not null)
+                chargingSession.Add("energyBalance", EnergyBalance.ToArchiveJSON());
+
+            if (chargingSession.HasValues)
+                json.Add("chargingSession", chargingSession);
 
             return json;
 

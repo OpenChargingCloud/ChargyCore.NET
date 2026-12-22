@@ -28,6 +28,8 @@ public sealed record LongTermVerificationOptions(Byte[]? ManifestKey, Int64 Eval
     public IReadOnlyList<DocumentPublicKey>? EVPublicKeys { get; init; }
     /// <summary>Local meter key trust for the replay.</summary>
     public MeterTrustPolicy? MeterTrust { get; init; }
+    /// <summary>What to trust about Digital Calibration Certificates for the replay.</summary>
+    public DCCTrustPolicy? DCCTrust { get; init; }
     /// <summary>Pin a previously recorded head to detect a rollback to a valid shorter chain.</summary>
     public String? ExpectedArchiveSha512 { get; init; }
     /// <summary>Historical signer roles. Selects a v2 report.</summary>
@@ -286,7 +288,8 @@ public static class LongTermVerification
         var history = options.History is null ? null : new SignatureHistory(options.History, timeline, evaluatedAt, firstProvenAt);
         var replay = await VerificationEvidencePackage.ReplayWithSessions(chain.Original,
             new EvidencePackageTrust(options.ManifestKey, options.ReportKey, options.AllowUnsigned),
-            new EvidenceReplayOptions { Rules = options.Rules, Balance = options.Balance, MeterTrust = options.MeterTrust, EVPublicKeys = options.EVPublicKeys },
+            new EvidenceReplayOptions { Rules = options.Rules, Balance = options.Balance, MeterTrust = options.MeterTrust, EVPublicKeys = options.EVPublicKeys,
+                                        DCCTrust = options.DCCTrust },
             history is null ? null : history.Collect).ConfigureAwait(false);
         var actual = replay.ActualReport.ToJSON();
         var (measurements, unassessed) = MeasurementsOf(actual, timeline, evaluatedAt, firstProvenAt, history);

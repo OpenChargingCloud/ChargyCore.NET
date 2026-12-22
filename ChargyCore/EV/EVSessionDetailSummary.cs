@@ -39,6 +39,7 @@ namespace cloud.charging.open.chargy.EV
     /// <param name="FindingCodes">Every distinct finding code, in the order first found.</param>
     /// <param name="ElectricVehicleId">The EV of the session, as written.</param>
     /// <param name="StationToMeterOffset">The offset between station controller and energy meter clock.</param>
+    /// <param name="DCC">The summary of the calibration certificates.</param>
     public sealed class EVSessionDetailSummary(EVVerificationStatus  Status,
                                                Int32                 ClockSeriesCount,
                                                Int32                 EVSeriesCount,
@@ -50,7 +51,8 @@ namespace cloud.charging.open.chargy.EV
                                                Int32                 ControlPilotEventsCount,
                                                IEnumerable<String>   FindingCodes,
                                                JToken?               ElectricVehicleId      = null,
-                                               String?               StationToMeterOffset   = null)
+                                               String?               StationToMeterOffset   = null,
+                                               JObject?              DCC                    = null)
     {
 
         #region Properties
@@ -111,6 +113,11 @@ namespace cloud.charging.open.chargy.EV
         public Int32                  ControlPilotEventsCount      { get; } = ControlPilotEventsCount;
 
         /// <summary>
+        /// The summary of the calibration certificates.
+        /// </summary>
+        public JObject?               DCC                          { get; } = DCC;
+
+        /// <summary>
         /// Every distinct finding code, in the order first found.
         /// </summary>
         public IReadOnlyList<String>  FindingCodes                 { get; } = [ .. FindingCodes ];
@@ -140,6 +147,9 @@ namespace cloud.charging.open.chargy.EV
             json.Add("acknowledgedConfirmations",  AcknowledgedConfirmations);
             json.Add("scheduledReadingsCount",     ScheduledReadingsCount);
             json.Add("controlPilotEventsCount",    ControlPilotEventsCount);
+            if (DCC is not null)
+                json.Add("dcc", DCC);
+
             json.Add("findingCodes",               new JArray(FindingCodes));
 
             return json;

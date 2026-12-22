@@ -74,6 +74,16 @@ namespace cloud.charging.open.chargy.IO
         public const String JSON          = "application/json";
 
         /// <summary>
+        /// A binary Digital Calibration Certificate (mCBOR-DCC).
+        /// </summary>
+        public const String McborDCC      = "application/vnd.ptb.dcc+cbor";
+
+        /// <summary>
+        /// A CBOR document.
+        /// </summary>
+        public const String CBOR          = "application/cbor";
+
+        /// <summary>
         /// A Chargy charge transparency record.
         /// </summary>
         public const String Chargy        = "application/chargy";

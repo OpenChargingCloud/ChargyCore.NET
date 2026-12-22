@@ -6,7 +6,7 @@ namespace cloud.charging.open.chargy.Audit;
 
 public sealed partial class VerificationReport
 {
-    private static void CheckPortable(JObject root)
+    private static void CheckPortable(JObject root, Int32 version)
     {
         if (root["software"]!["components"] is JObject inventory)
         {
@@ -46,18 +46,20 @@ public sealed partial class VerificationReport
             foreach (var collection in new[] {"declaredMeters","meters"})
             {
                 var seen = new HashSet<(string?,string?)>();
-                foreach (var m in dcc[collection]!)
+                foreach (var m in dcc[collection] ?? new JArray())
                 {
                     var id = ((string?)m["role"],(string?)m["meterId"]);
                     if (!seen.Add(id)) throw new InvalidDataException("Duplicate calibration");
                     if (collection == "declaredMeters") continue;
-                    var auth = (string?)m["contentBasis"] == "authenticated";
+                    // A v5 report has a single status and no separate answers for binding, schema, signature and signer.
+                    var v5 = version < 6;
+                    var auth = v5 || (string?)m["contentBasis"] == "authenticated";
                     var valid = (bool)m["trusted"]!;
                     var missing = (string?)m["status"] == "missing-certificate";
-                    if (auth && ((string?)m["binding"] == "mismatch" || (string?)m["schema"] != "valid" ||
+                    if (!v5 && auth && ((string?)m["binding"] == "mismatch" || (string?)m["schema"] != "valid" ||
                         (string?)m["signature"] != "intact" || (string?)m["signer"] != "trusted") ||
                         valid != (auth && (string?)m["status"] == "verified") || missing != (m["sha256"]!.Type == JTokenType.Null) ||
-                        missing && (auth || (string?)m["schema"] != "invalid") ||
+                        !v5 && missing && (auth || (string?)m["schema"] != "invalid") ||
                         valid && (!(bool)m["uncertaintyConsistent"]! || m["rangeViolations"]!.Any() || !m["signatureAlgorithms"]!.Any()))
                         throw new InvalidDataException("Inconsistent calibration trust");
                     if (valid) trusted.Add(id);

@@ -22,6 +22,7 @@ using System.Xml.Linq;
 using Newtonsoft.Json.Linq;
 
 using cloud.charging.open.chargy.Crypto;
+using cloud.charging.open.chargy.EV;
 using cloud.charging.open.chargy.Formats;
 
 #endregion
@@ -62,13 +63,19 @@ namespace cloud.charging.open.chargy.IO
     /// Caller-pinned trusted keys for the CTR-EV evidence; null to fall back to
     /// the keys a document lists, which can never prove an issuer.
     /// </param>
+    /// <param name="DCCTrust">
+    /// What to trust about Digital Calibration Certificates. Null verifies those a
+    /// record declares or that come with it without trusting any laboratory;
+    /// <see cref="DCCTrustPolicy.Disabled"/> ignores them.
+    /// </param>
     public class ContentFormatDetector(I18NDictionary                     I18N,
                                        ChargeTransparencyFormats?         Formats                 = null,
                                        IPDFAttachmentExtractor?           PDFAttachmentExtractor  = null,
                                        IQRCodeDecoder?                    QRCodeDecoder           = null,
                                        IURLResolver?                      URLResolver             = null,
                                        ValidationRules?                   ValidationRules         = null,
-                                       IReadOnlyList<DocumentPublicKey>?  EVPublicKeys            = null)
+                                       IReadOnlyList<DocumentPublicKey>?  EVPublicKeys            = null,
+                                       DCCTrustPolicy?                    DCCTrust                = null)
     {
 
         #region Properties
@@ -109,6 +116,11 @@ namespace cloud.charging.open.chargy.IO
         /// </summary>
         public IReadOnlyList<DocumentPublicKey>? EVPublicKeys        { get; } = EVPublicKeys;
 
+        /// <summary>
+        /// What to trust about Digital Calibration Certificates.
+        /// </summary>
+        public DCCTrustPolicy              DCCTrust                  { get; } = DCCTrust ?? DCCTrustPolicy.Empty;
+
         #endregion
 
 
@@ -146,6 +158,27 @@ namespace cloud.charging.open.chargy.IO
                 expandedFiles  = DecompressFiles     (expandedFiles);
                 expandedFiles  = ExpandQRCodeImages  (expandedFiles);
 
+            #region Calibration certificates accompany a record, they are none
+
+            var certificates   = expandedFiles.Where(file => DCCVerification.IsDigitalCalibrationCertificate(file.Data.ToArray())).ToArray();
+
+            if (certificates.Length > 0)
+            {
+
+                expandedFiles  = [ .. expandedFiles.Except(certificates) ];
+
+                if (expandedFiles.Count == 0)
+                    return new SessionCryptoResult(
+                               SessionVerificationResult.NoChargeTransparencyRecordsFound,
+                               I18N.GetMultilanguageText("No charge transparency records found!")
+                           );
+
+            }
+
+            var dccTrust       = DCCTrust.With([ .. certificates.Select(file => new DCCDocument(file.Data.ToArray(), file.Name)) ]);
+
+            #endregion
+
             var publicKeys     = CollectPublicKeys   (expandedFiles);
             var processedFiles = new List<ExtendedFileInfo>();
 
@@ -177,7 +210,9 @@ namespace cloud.charging.open.chargy.IO
                 {
                     foreach (var key in detachedKeys)
                         original.AddPublicKey(key);
-                    Processed(original);
+                    foreach (var session in original.ChargingSessions)
+                        session.SourceFile ??= file.FileInfo;
+                    Processed(original, dccTrust);
                     original.Originals = [new RecordOriginal(file.FileInfo, original, EVPublicKeys)];
                 }
 
@@ -283,7 +318,7 @@ namespace cloud.charging.open.chargy.IO
 
             ReportUnusableKeys(record, [ .. publicKeys.Where(publicKey => !publicKey.IsUsable) ]);
 
-            return new ChargeTransparencyRecordProcessor(I18N, ValidationRules, EVPublicKeys).Process(record);
+            return new ChargeTransparencyRecordProcessor(I18N, ValidationRules, EVPublicKeys, DCCTrust).Process(record);
 
         }
 
@@ -498,21 +533,20 @@ namespace cloud.charging.open.chargy.IO
 
         #endregion
 
-        #region (private) Processed(Result)
+        #region (private) Processed(Record, DCCTrust)
 
         /// <summary>
-        /// Verify a charge transparency record, and pass anything else through.
+        /// Verify a charge transparency record.
         ///
         /// A parsed record is only a claim until this has run: the parser
         /// establishes what the record says, and this establishes whether the
         /// signatures back it up.
         /// </summary>
-        /// <param name="Result">What a data format made of a file.</param>
-        private Object? Processed(Object? Result)
+        /// <param name="Record">What a data format made of a file.</param>
+        /// <param name="DCCTrust">What to trust about calibration certificates, with those supplied beside the record.</param>
+        private void Processed(ChargeTransparencyRecord Record, DCCTrustPolicy DCCTrust)
 
-            => Result is ChargeTransparencyRecord record
-                   ? new ChargeTransparencyRecordProcessor(I18N, ValidationRules, EVPublicKeys).Process(record)
-                   : Result;
+            => new ChargeTransparencyRecordProcessor(I18N, ValidationRules, EVPublicKeys, DCCTrust).Process(Record);
 
         #endregion
 
@@ -651,6 +685,12 @@ namespace cloud.charging.open.chargy.IO
                     if (detectedType == ContentTypes.JSON)
                     {
                         expandedFiles.Add(new FileInfo(file.Name, file.Data, file.Type, file.Path, "JSON file"));
+                        continue;
+                    }
+
+                    if (DCCVerification.IsMcborDCC(file.Data.ToArray()))
+                    {
+                        expandedFiles.Add(new FileInfo(file.Name, file.Data, file.Type, file.Path, "mCBOR file"));
                         continue;
                     }
 

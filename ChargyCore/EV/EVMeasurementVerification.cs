@@ -391,7 +391,7 @@ namespace cloud.charging.open.chargy.EV
 
         #endregion
 
-        #region VerifySessionEVData(Session, Document, PublicKeys = null, ArithmeticTolerance = null, ClockStepThreshold = null)
+        #region VerifySessionEVData(Session, Document, PublicKeys = null, ArithmeticTolerance = null, ClockStepThreshold = null, DCC = null)
 
         /// <summary>
         /// Verify all CTR-EV evidence of a charging session: clock comparison
@@ -405,11 +405,13 @@ namespace cloud.charging.open.chargy.EV
         /// <param name="PublicKeys">Caller-supplied trusted keys; null to fall back to the keys the document lists.</param>
         /// <param name="ArithmeticTolerance">The allowed clock arithmetic discrepancy (default "2 ms").</param>
         /// <param name="ClockStepThreshold">The smallest unexplained offset jump that counts as a clock step (default "500 ms").</param>
+        /// <param name="DCC">The verification of the calibration certificates of the energy meters.</param>
         public static EVSessionVerificationResult? VerifySessionEVData(JObject                            Session,
                                                                        JObject                            Document,
                                                                        IReadOnlyList<DocumentPublicKey>?  PublicKeys            = null,
                                                                        String?                            ArithmeticTolerance   = null,
-                                                                       String?                            ClockStepThreshold    = null)
+                                                                       String?                            ClockStepThreshold    = null,
+                                                                       SessionDCCVerification?            DCC                   = null)
         {
 
             var clockSeries    = EVJSON.Objects(Session["clockComparisons"]).        ToArray();
@@ -424,7 +426,9 @@ namespace cloud.charging.open.chargy.EV
             var hasCP          = EVJSON.Objects(Session["legallyRelevantLogMessages"]).Any(message => EVJSON.Str(message["code"]) == "CP_STATE_CHANGED");
             var hasRecon       = EVJSON.Has(Session, "evReconciliation");
 
-            if (!hasClock && !hasEV && !hasConfirm && !hasScheduled && !hasCP && !hasRecon)
+            var hasDCC         = DCC?.HasEvidence == true;
+
+            if (!hasClock && !hasEV && !hasConfirm && !hasScheduled && !hasCP && !hasRecon && !hasDCC)
                 return null;
 
             var findings       = new List<EVFinding>();
@@ -465,7 +469,10 @@ namespace cloud.charging.open.chargy.EV
                                               : null;
 
             var reconciliationResult    = EVReconciliation.VerifyEVReconciliation(Session, evMeasurementResults,
-                clockSeries.Where((_, i) => clockComparisonResults[i].Status == EVVerificationStatus.Invalid).ToArray());
+                clockSeries.Where((_, i) => clockComparisonResults[i].Status == EVVerificationStatus.Invalid).ToArray(), DCC);
+
+            if (hasDCC)
+                EVFinding.AddNew(findings, DCC!.Findings);
 
             var overallStatus           = EVVerificationStatus.Valid;
 
@@ -504,7 +511,8 @@ namespace cloud.charging.open.chargy.EV
                        evConfirmationResults,
                        scheduledReadingResults,
                        controlPilotResult,
-                       reconciliationResult
+                       reconciliationResult,
+                       hasDCC ? DCC : null
                    );
 
         }
@@ -557,6 +565,12 @@ namespace cloud.charging.open.chargy.EV
             Add(Result.ReconciliationResult?.Charge?.Findings    ?? []);
             Add(Result.ReconciliationResult?.Discharge?.Findings ?? []);
 
+            var dcc = Result.DCCVerification is not null ? DCCVerification.BuildSummary(Result.DCCVerification) : null;
+
+            foreach (var code in dcc?["findingCodes"]?.Values<String>() ?? [])
+                if (!findingCodes.Contains(code!))
+                    findingCodes.Add(code!);
+
             return new EVSessionDetailSummary(
                        Result.Status,
                        Result.ClockComparisonResults.Count,
@@ -569,7 +583,8 @@ namespace cloud.charging.open.chargy.EV
                        Result.ControlPilotResult?.Events.Count ?? 0,
                        findingCodes,
                        Result.ElectricVehicleId,
-                       Result.StationToMeterOffset
+                       Result.StationToMeterOffset,
+                       dcc
                    );
 
         }

@@ -91,7 +91,8 @@ namespace cloud.charging.open.chargy.EV
                 .Where(clock => EVClockAlignment.VerifyClockComparisonSeries(clock, new JObject(), Session, null).Status == EVVerificationStatus.Invalid).ToArray());
 
         internal static EVReconciliationVerificationResult? VerifyEVReconciliation(
-            JObject Session, IReadOnlyList<EVMeasurementSeriesVerificationResult> EVResults, JObject[] InvalidClocks)
+            JObject Session, IReadOnlyList<EVMeasurementSeriesVerificationResult> EVResults, JObject[] InvalidClocks,
+            SessionDCCVerification? DCC = null)
         {
 
             var model         = EVJSON.IsTruthy(Session["evReconciliation"]) ? Session["evReconciliation"] as JObject ?? [] : null;
@@ -138,7 +139,11 @@ namespace cloud.charging.open.chargy.EV
 
                 result.Status             = EVVerificationStatus.Unsigned.Worst(ev?.Status ?? EVVerificationStatus.Warning);
                 result.IndependentOfEVSE  = independent;
-                result.Calibrated         = EVJSON.IsTrue(ev?.Calibrated);
+
+                // A certificate that was checked decides; the declared flag only counts without one.
+                result.Calibrated         = EVJSON.Str(ev?.EnergyMeterId) is { } evMeterId && DCC?.EVMeters.GetValueOrDefault(evMeterId) is { } evDCC
+                                                ? evDCC.Trusted
+                                                : EVJSON.IsTrue(ev?.Calibrated);
 
                 if (EVJSON.IsTruthy(declared?["verdict"]))
                     result.DeclaredVerdict = declared!["verdict"];
@@ -362,6 +367,12 @@ namespace cloud.charging.open.chargy.EV
                         ["dccHash"] = ev?.DccHash, ["dccUrl"] = ev?.DccUrl, ["verification"] = "notEvaluated"
                     }
                 };
+
+                if ((Direction == "charge" ? DCC?.ChargeBalance : DCC?.DischargeBalance) is { } dccBalance)
+                {
+                    result.DCCBalance = dccBalance;
+                    EVFinding.AddNew(findings, dccBalance.Findings);
+                }
 
                 if (declared?["verdict"] is JToken declaredVerdict && !EVJSON.StrictEquals(declaredVerdict, new JValue(result.Verdict)))
                 {

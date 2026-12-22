@@ -20,6 +20,8 @@
 using System.Buffers.Binary;
 using System.Text;
 
+using Newtonsoft.Json.Linq;
+
 using org.GraphDefined.Vanaheimr.Illias;
 
 using cloud.charging.open.chargy.IO;
@@ -384,6 +386,36 @@ namespace cloud.charging.open.chargy.Formats.Alfen
                                       AuthorizationStart = new Authorization(Common.UID)
                                   };
 
+            #region Billing data, which the signed AP data set does not cover
+
+            var containerCosts = new SessionCosts();
+
+            if (ContainerInfos?.ChargingTariffs is JArray tariffsJSON)
+            {
+                foreach (var tariff in EntityLists.ParseChargingTariffs(tariffsJSON))
+                    chargingSession.AddChargingTariff(tariff);
+                containerCosts.Remember(chargingSession, "chargingTariffs", tariffsJSON);
+            }
+
+            if (ContainerInfos?.ChargingPeriods is JArray periodsJSON)
+            {
+                foreach (var periodJSON in periodsJSON.OfType<JObject>())
+                    if (ChargingPeriod.TryParse(periodJSON, out var period))
+                        chargingSession.AddChargingPeriod(period!);
+                containerCosts.Remember(chargingSession, "chargingPeriods", periodsJSON);
+            }
+
+            if (ContainerInfos?.TotalCosts is JObject costsJSON)
+            {
+                if (ChargingCosts.TryParse(costsJSON, out var costs))
+                    chargingSession.TotalCosts = costs;
+                containerCosts.Remember(chargingSession, "totalCosts", costsJSON);
+            }
+
+            chargingSession.ContainerCosts = containerCosts;
+
+            #endregion
+
             var chargingStation = new ChargingStation(
                                       chargingStationId,
                                       EVSEs: [
@@ -407,6 +439,9 @@ namespace cloud.charging.open.chargy.Formats.Alfen
 
             record.AddChargingStation(chargingStation);
             record.AddChargingSession(chargingSession);
+
+            foreach (var tariff in chargingSession.ChargingTariffs)
+                record.AddChargingTariff(tariff);
 
             // Everything the container found questionable travels with the record,
             // so that an EV driver is told about it rather than only the software.

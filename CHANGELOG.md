@@ -17,16 +17,33 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
 
 ### Added
 
-- Read verification reports v6/v7 and reconstruct decision logs v2/v3.
-  Recompute detached XML DCC charge balances and v7 findings independently.
-  Builds now need sibling DCC.NET and MetrologicalCBOR.NET checkouts.
+- **Digital calibration certificates** (PTB DCC 3.4.0, upstream v0.26.0 and v0.27.0):
+  a certificate next to a record, within it or in the policy is recognised as XML or as
+  mCBOR-DCC and verified by `EV.DCCVerification`: every signature algorithm of DCC.NET
+  including the hybrid and post-quantum ones, the device it was issued for (serial
+  number, manufacturer, model, firmware), its validity at the time of the session, the
+  calibrated operating ranges, uncertainties a vehicle understates, the resistance of
+  cable and connector, and the systematic bias of both directions. The energy balance
+  between station and vehicle is then decided with the calibrated uncertainties
+  (`ValidationRules.EnergyBalance`). Whom to trust is up to the caller
+  (`EV.DCCTrustPolicy`): without one, certificates are reported as declared and read,
+  but nothing is trusted; `DCCTrustPolicy.Disabled` turns the evaluation off.
+  Builds need sibling DCC.NET and MetrologicalCBOR.NET checkouts.
+- **Verification reports v5 to v7**: v5 and v6 are read, replayed and archived in
+  evidence packages (`EvidencePackageOptions.DCCTrust`), v6 is written whenever
+  certificates are involved. v7 is read, and its findings are recomputed by
+  `EvaluateV7Findings`; its schema admits only the source inventory of ChargyCore.TS,
+  so this port writes none. Decision logs v1 to v3 are reconstructed.
+- The billing data around a signed Alfen reading (`chargingTariffs`,
+  `chargingPeriods`, `totalCosts`) is kept, with evidence saying that no meter
+  signature covers it.
 - Check historical WWCP statements and validity windows with the external
   portable verifier policy. Reverify object-form OCMF public keys and
   serialized clock labels. An invalid signature precludes a positive
   total-energy plausibility decision.
 
 - **The port of [ChargyCore.TS](https://github.com/OpenChargingCloud/ChargyCore.TS)**,
-  following upstream up to `b1fb799` (v0.25.1). Every one of the shared test fixtures is
+  following upstream up to `e806c68` (v0.27.0). Every one of the shared test fixtures is
   byte-identical with upstream, and the verification reports are compared line by line
   against upstream's golden files.
 
@@ -213,6 +230,9 @@ Alfen record exported as record JSON and imported again, and the verdicts that d
 are on records upstream declines to judge at all.
 
 - A public key with explicit curve parameters is read here and refused upstream.
+- A calibration laboratory key pinned with a `laboratoryCode` counts only for the
+  certificates of that laboratory; upstream records the code without comparing it.
+- Verification reports v7 are read and recomputed, but not created.
 - SML lists may nest at most 64 levels, because a deeper recursion ends a .NET process
   instead of raising an exception.
 - An OCMF loss compensation is carried only when both `LR` and `LU` are present, and

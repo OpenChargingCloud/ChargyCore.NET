@@ -212,12 +212,13 @@ Phase 4 in detail:
 | Mennekes, ChargePoint, PCDF | ✅ **done** |
 | PTB, XMLContainer, KEBA | ✅ **done** |
 | QIDigital (DCC / DCoA / DCoC), OCPI | ✅ **done** |
+| Digital calibration certificates (PTB DCC 3.4.0: XML, mCBOR-DCC) | ✅ **done** |
 
 The verification reports of all 23 shared golden files match ChargyCore.TS
 byte-for-byte. Two formats are worth naming explicitly: **GDF** is ported and
 exercised by no fixture in either implementation, and **QIDigital** is a data model
 only — upstream declares 34 TypeScript interfaces and no parser, so the round trip is
-the only claim available without a real calibration certificate.
+the only claim available for it. Real certificates are read by `EV.DCCVerification`.
 
 ChargyCore.TS **declares** the three live-link transports (`https`, `httpSSE`,
 `websocket`) and a TOTP configuration and implements neither, so there was nothing to
@@ -366,14 +367,24 @@ remain non-fresh. The v7 schema requires TypeScript source paths and npm
 package identities. EvaluateV7Findings recomputes the non-software fields
 for comparison, without constructing a fictitious .NET software inventory.
 
-CreateCalibrated evaluates a single charging record followed by hash-bound
-DCC 3.4.0-rc.4 XML companions. The supported profile uses one station and
-one vehicle meter, charge-only relative uncertainty, one enveloped P-256
-or ML-DSA-44 / ECDSA P-256 composite signature, and external SPKI pins.
-Use caller-approved options only. An intact embedded signature alone does
-not authorize a laboratory. Unsupported inputs can throw. The profile does
-not implement arbitrary calibration models, binary DCC, operating sample
-range checks or general-purpose VEP creation for the new versions.
+### Digital calibration certificates
+
+Hand the certificates (XML or mCBOR-DCC) over together with the record, and
+say which laboratories you trust:
+
+```csharp
+var report = await VerificationReport.Create(files,
+                                             new ValidationRules(EnergyBalance: new BalancePolicy("1.2 kWh", "2", "independent")),
+                                             dccTrust: DCCTrustPolicy.Parse(policyJSON));
+```
+
+The policy pins public keys, and optionally a laboratory code, a signature
+policy (`RequireHybrid`, `RequirePostQuantum`) and a maximum calibration age.
+An intact embedded signature alone does not authorize a laboratory. Without a
+policy the certificates are read and reported as untrusted, and no balance is
+decided with them. `DCCTrustPolicy.Disabled` ignores certificates altogether.
+EvidencePackageOptions.DCCTrust archives the policy, so that the package can be
+replayed with the same laboratories, here and by ChargyCore.TS.
 
 MeterTrustPolicy.HistoricalWWCP accepts the external WWCP anchor, identity
 key IDs and optional witness policy. The signed publication binds the tree.

@@ -21,6 +21,14 @@ public sealed record BalancePolicy(String Tolerance, String CoverageFactor, Stri
     internal JObject ToJSON() => MeasurementUncertainty.Json(this with {
         Correlations = Correlations ?? [], Quantization = Quantization ?? []
     });
+
+    /// <summary>What the caller stated, without the defaults: the form an evidence package archives, as ChargyCore.TS does.</summary>
+    internal JObject ToArchiveJSON()
+    {
+        var json = MeasurementUncertainty.Json(this);
+        foreach (var member in json.Properties().Where(member => member.Value.Type == JTokenType.Null).ToArray()) member.Remove();
+        return json;
+    }
 }
 /// <summary>One normalized uncertainty contribution.</summary>
 public sealed record BudgetTerm(String Id, String Sign, String Energy, String? Uncertainty, String CoverageFactor,

@@ -30,6 +30,23 @@ public class AuditReportTests : AChargyTests
         Assert.That(VerificationDecisionLog.Verify(stored,log), Is.False);
     }
 
+    /// <summary>ChargyCore.TS 0.27.0: only the time of creation tells two reports on the same bytes apart.</summary>
+    [Test]
+    public async Task TheReportInstantIsTheOnlyDifferenceBetweenTwoReports()
+    {
+        const String name = "chargeIT-Testdata-02.chargy";
+        FileInfo[] files = [ new(name, ReadBinaryFixture("chargeIT/"+name)) ];
+        var rules   = new ValidationRules(new EnergyValidationRule(ValidationRuleOperator.GreaterThanOrEqual, 648.4m, "Wh", SeverityLevel.Low));
+        var dated   = await Report.Create(files, rules, DateTimeOffset.FromUnixTimeMilliseconds(1793492181000));
+        var undated = await Report.Create(files, rules);
+        Assert.That((String?) dated.ToJSON()["sessions"]![0]!["dimensions"]!["signature"],              Is.EqualTo("valid"));
+        Assert.That((String?) dated.ToJSON()["sessions"]![0]!["dimensions"]!["totalEnergyPlausibility"], Is.EqualTo("implausible"));
+        Assert.That(VerificationDecisionLog.Verify(undated, VerificationDecisionLog.Create(dated)),     Is.False);
+        var json = dated.ToJSON();
+        json["createdAt"] = null;
+        Assert.That(JToken.DeepEquals(json, undated.ToJSON()));
+    }
+
     [Test]
     public async Task SignedArchiveNeedsExternalApprovalAndTwoCorrectKeys()
     {
@@ -66,9 +83,19 @@ public class AuditReportTests : AChargyTests
         using var a = ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP384);
         using var b = ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP384);
         var archive = await VerificationEvidencePackage.Create(inputs,new ValidationRules(),DateTimeOffset.UnixEpoch,a,b,policy);
-        var replay = await VerificationEvidencePackage.Replay(archive,new EvidenceTrust(EvidenceCose.PublicKey(a),EvidenceCose.PublicKey(b),
-            "b9129254a8b2fbdb12fe34917c2d3eb8c48bbbae8667cd9dbcf79e64ca95cd27"));
+        // evidencePolicySha256 of ChargyCore.TS 0.27.0 for the same policy.
+        const String pin = "3b9d9d3d1d7a413a4c458e3fa1c199e8af40a345c80c6ec87262395f3fe22990";
+        var replay = await VerificationEvidencePackage.Replay(archive,new EvidenceTrust(EvidenceCose.PublicKey(a),EvidenceCose.PublicKey(b),pin));
         Assert.That(replay.Accepted, Is.True, replay.Failure+" "+replay.Detail);
+        // Whether a default is stated or left out makes no difference, neither with local nor with approved options.
+        var keys   = new EvidencePackageTrust(EvidenceCose.PublicKey(a),EvidenceCose.PublicKey(b));
+        var stated = await VerificationEvidencePackage.Create(inputs,new ValidationRules(),DateTimeOffset.UnixEpoch,a,b,policy with { Correlations = [], Quantization = [] });
+        var other  = Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(VerificationEvidencePackage.Open(stated,keys).PolicyJSON)));
+        Assert.That(other, Is.Not.EqualTo(pin));
+        Assert.That((await VerificationEvidencePackage.Reproduce(stated,keys,new() { Rules = new(), Balance = policy })).Reproduced);
+        Assert.That((await VerificationEvidencePackage.Reproduce(stated,keys,new() { ApprovedPolicySha256 = other })).Reproduced);
+        Assert.That((await VerificationEvidencePackage.Reproduce(archive,keys,new() { ApprovedPolicySha256 = pin })).Reproduced);
+        Assert.That((await VerificationEvidencePackage.Reproduce(archive,keys,new() { Rules = new(), Balance = policy with { Tolerance = "121 Wh" } })).PolicyMatches, Is.False);
         charge["budget"]!["varianceJoulesSquared"] = "999999999";
         Assert.Throws<InvalidDataException>(() => Report.Read(org.GraphDefined.Vanaheimr.Illias.CanonicalJSON.ToUTF8Bytes(json)));
     }
