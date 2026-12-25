@@ -205,6 +205,12 @@ namespace cloud.charging.open.chargy
         public SessionDimensions? Dimensions { get; internal set; }
 
         /// <summary>
+        /// The sources of this library that decided something about this session, see
+        /// <see cref="Audit.VerifierSource"/>. Never read from a record and never written into one.
+        /// </summary>
+        internal ISet<String> VerifiedBy { get; } = new HashSet<String>(StringComparer.Ordinal);
+
+        /// <summary>
         /// The file this charging session was read from, after unpacking and
         /// before parsing. Null for a session that was not imported.
         /// </summary>

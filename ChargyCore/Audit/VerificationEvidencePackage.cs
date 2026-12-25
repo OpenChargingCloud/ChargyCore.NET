@@ -37,6 +37,8 @@ public sealed record EvidencePackageOptions
     public DCCTrustPolicy? DCCTrust { get; init; }
     /// <summary>Self-description of the checking application (an identity input). Selects manifest v2.</summary>
     public JObject? Application { get; init; }
+    /// <summary>7 for a report with the audit profile, see <see cref="VerificationReport.Create"/>. Otherwise selected automatically.</summary>
+    public Int32? ReportVersion { get; init; }
 }
 
 /// <summary>An authenticated package. Producer claims for inspection, never passed to a verifier automatically.</summary>
@@ -126,22 +128,24 @@ public static class VerificationEvidencePackage
     /// </summary>
     public static Task<Byte[]> Create(IEnumerable<FileInfo> inputs, EvidencePackageOptions options)
         => CreateCore(inputs, options.Rules ?? ValidationRules.Default, options.CreatedAt, options.ManifestKey, options.ReportKey,
-                      options.Balance, options.MeterTrust, options.EVPublicKeys, options.Application, options.DCCTrust);
+                      options.Balance, options.MeterTrust, options.EVPublicKeys, options.Application, options.DCCTrust, options.ReportVersion);
 
     /// <summary>Without a report key the package carries the manifest signature only, as ChargyCore.TS permits.</summary>
     internal static async Task<Byte[]> CreateCore(IEnumerable<FileInfo> inputs, ValidationRules rules, DateTimeOffset? createdAt,
                                                   ECDsa? manifestKey, ECDsa? reportKey, BalancePolicy? balance = null, MeterTrustPolicy? meterTrust = null,
                                                   IReadOnlyList<DocumentPublicKey>? evPublicKeys = null, JObject? application = null,
-                                                  DCCTrustPolicy? dccTrust = null)
+                                                  DCCTrustPolicy? dccTrust = null, Int32? reportVersion = null)
     {
         var identity = application is null ? null : ApplicationIdentity.Normalize(application, VerificationReport.SoftwareVersion);
         meterTrust = meterTrust?.Snapshot();
         var files = inputs.Select(f => new FileInfo(f.Name,f.Data.ToArray(),f.Type)).ToArray();
-        var report = await VerificationReport.CreateCore(files, rules, createdAt,balance,meterTrust,null,evPublicKeys,dccTrust).ConfigureAwait(false);
+        var policy = PolicyBytes(rules,balance,meterTrust,evPublicKeys,dccTrust);
+        var report = await VerificationReport.CreateCore(files, rules, createdAt,balance,meterTrust,null,evPublicKeys,dccTrust,
+                                                         VerificationReport.AuditProfile(reportVersion),configuration: policy).ConfigureAwait(false);
         var doc = report.ToJSON();
         var entries = new Dictionary<String,Byte[]>();
         for (var i = 0; i < files.Length; i++) entries.Add($"inputs/{i+1:D4}.bin", files[i].Data.ToArray());
-        entries.Add(Policy,PolicyBytes(rules,balance,meterTrust,evPublicKeys,dccTrust));
+        entries.Add(Policy,policy);
         entries.Add(Payload,report.ToMcbor());
         entries.Add(Report,report.Serialize());
         entries.Add(Log,VerificationDecisionLog.Create(report));
@@ -149,7 +153,7 @@ public static class VerificationEvidencePackage
         if (identity is not null) entries.Add(Application,ApplicationIdentity.Serialize(identity));
         var manifest = new JObject {
             ["@context"] = identity is null ? Context : ContextV2,
-            ["profile"] = "evidence", ["createdAt"] = doc["createdAt"], ["software"] = doc["software"],
+            ["profile"] = "evidence", ["createdAt"] = doc["createdAt"], ["software"] = Producer(doc),
             ["policySha256"] = Digest(entries[Policy]),
             ["artifacts"] = new JArray(entries.Select(f => new JObject {
                 ["path"] = f.Key, ["role"] = Role(f.Key), ["length"] = f.Value.Length,
@@ -161,6 +165,10 @@ public static class VerificationEvidencePackage
         if (manifestKey is not null) entries.Add("manifest.cose",EvidenceCose.Sign(entries["manifest.mcbor"],manifestKey,EvidenceCose.ManifestType));
         return EvidenceArchive.Write(entries);
     }
+
+    // A manifest names the implementation only. The inventory of a v7 report stays in the report.
+    private static JObject Producer(JObject report)
+        => new() { ["name"] = report["software"]!["name"], ["version"] = report["software"]!["version"] };
 
     /// <summary>Authenticate both signatures, enforce policy approval, reconstruct decisions and reverify the original bytes.</summary>
     public static async Task<EvidenceReplay> Replay(Byte[] archive, EvidenceTrust trust, MeterTrustPolicy? meterTrust = null)
@@ -192,15 +200,16 @@ public static class VerificationEvidencePackage
                 if (bytes.Length != (Int32)item["length"]! || Convert.ToHexStringLower(SHA384.HashData(bytes)) != (String?)item["sha384"])
                     return new(false,Role(path) == "input" ? "input-binding" : stage,null);
             }
-            if (!expected.SetEquals(entries.Keys) || !JToken.DeepEquals(doc["software"],manifest["software"]) ||
+            if (!expected.SetEquals(entries.Keys) || !JToken.DeepEquals(Producer(doc),manifest["software"]) ||
                 !JToken.DeepEquals(doc["createdAt"],manifest["createdAt"])) return new(false,stage,null);
             stage = "policy";
             if (Digest(entries[Policy]) != trust.ApprovedPolicySha256 || (String?)manifest["policySha256"] != trust.ApprovedPolicySha256)
                 return new(false,stage,null);
             var policy = Parse(entries[Policy]);
-            if (policy["evPublicKeys"]?.Type != JTokenType.Null || !JToken.DeepEquals(policy["meterKeyTrust"],(JToken?)meterTrust?.Policy() ?? JValue.CreateNull()) ||
+            if (policy["evPublicKeys"]?.Type != JTokenType.Null || !JToken.DeepEquals(policy["meterKeyTrust"],(JToken?)meterTrust?.ArchiveJSON() ?? JValue.CreateNull()) ||
                 policy["validationRules"] is not JObject validation)
                 return new(false,stage,null,"Unsupported policy");
+            if (!StatesPolicy(doc,entries[Policy])) return new(false,stage,null);
             var balance = validation["chargingSession"]?["energyBalance"];
             if (!JToken.DeepEquals(balance?.ToObject<BalancePolicy>()?.ToJSON(),doc["policy"]!["energyBalance"])) return new(false,stage,null);
             var rules = ValidationRules.Parse(validation);
@@ -220,7 +229,7 @@ public static class VerificationEvidencePackage
             stage = "reproduction";
             // The caller approved the digest of this policy, so the laboratories it names are the caller's.
             var dccTrust = policy["dccTrust"] is JObject calibration ? DCCTrustPolicy.Parse(calibration) : null;
-            if (!await report.Reproduce(inputs,rules,balance?.ToObject<BalancePolicy>(),meterTrust,dccTrust).ConfigureAwait(false)) return new(false,stage,null);
+            if (!await report.Reproduce(inputs,rules,balance?.ToObject<BalancePolicy>(),meterTrust,dccTrust,null,entries[Policy]).ConfigureAwait(false)) return new(false,stage,null);
             return new(true,null,report);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -241,7 +250,7 @@ public static class VerificationEvidencePackage
             validation["chargingSession"]!["energyBalance"] = balance.ToArchiveJSON();
         }
         var json = new JObject { ["validationRules"] = validation,
-            ["evPublicKeys"] = evPublicKeys is null ? null : VerificationReport.EVPinsJSON(evPublicKeys), ["meterKeyTrust"] = meterTrust?.Policy() };
+            ["evPublicKeys"] = evPublicKeys is null ? null : VerificationReport.EVPinsJSON(evPublicKeys), ["meterKeyTrust"] = meterTrust?.ArchiveJSON() };
         if (dccTrust is { IsDisabled: false }) json["dccTrust"] = dccTrust.ToJSON();
         return Json(json);
     }
@@ -266,6 +275,10 @@ public static class VerificationEvidencePackage
         }
         return Normalized(a).AsSpan().SequenceEqual(Normalized(b));
     }
+
+    // A v7 report states the digest of the policy it was computed with.
+    private static Boolean StatesPolicy(JObject report, Byte[] policy)
+        => report["policy"]!["trust"] is not JObject trust || (String?)trust["configurationSha256"] == Digest(policy);
 
     private static Byte[] Required(IReadOnlyDictionary<String, Byte[]> entries, String path)
         => entries.TryGetValue(path, out var bytes) ? bytes : throw new InvalidDataException("Missing VEP artifact: " + path);
@@ -305,7 +318,7 @@ public static class VerificationEvidencePackage
         if (hasApplication) Add("applicationIdentity", Application);
         return new JObject {
             ["@context"] = hasApplication ? ContextV2 : Context, ["profile"] = "evidence",
-            ["createdAt"] = report["createdAt"], ["software"] = report["software"],
+            ["createdAt"] = report["createdAt"], ["software"] = Producer(report),
             ["policySha256"] = Digest(Required(entries, Policy)), ["artifacts"] = artifacts
         };
     }
@@ -354,6 +367,7 @@ public static class VerificationEvidencePackage
         var policy = Required(entries, Policy);
         try { Parse(policy); }
         catch (Exception e) when (e is not OutOfMemoryException) { throw new InvalidDataException("Non-canonical VEP policy"); }
+        if (!StatesPolicy(doc, policy)) throw new InvalidDataException("VEP trust configuration differs from report");
         var application = entries.TryGetValue(Application, out var identity)
             ? ApplicationIdentity.Parse(identity, (String)doc["software"]!["name"]!, (String)doc["software"]!["version"]!) : null;
         var files = ((JArray)doc["inputs"]!).Select((input, i) =>
@@ -370,7 +384,7 @@ public static class VerificationEvidencePackage
         => Replays.TryGetValue(reproduction, out var record) ? record : null;
 
     // An approved policy restores the verification options from the archived policy. This port cannot rebuild
-    // EV pins or a meter-key proof verifier from their archived form, so such a policy is refused. See PORTING_PLAN.md §7b.
+    // EV pins from their archived form, so such a policy is refused. See PORTING_PLAN.md §7b.
     private static EvidenceReplayOptions RestoreApprovedPolicy(String json, String pin)
     {
         if (Digest(Encoding.UTF8.GetBytes(json)) != pin) throw new InvalidDataException("VEP policy does not match the independently approved SHA-256");
@@ -417,7 +431,8 @@ public static class VerificationEvidencePackage
         var doc = original.ToJSON();
         var createdAt = (String?)doc["createdAt"] is { } t ? DateTimeOffset.Parse(t, System.Globalization.CultureInfo.InvariantCulture) : (DateTimeOffset?)null;
         var actual = await VerificationReport.CreateCore(opened.Files, rules, createdAt, verification.Balance, meterTrust, observe,
-                                                         verification.EVPublicKeys, verification.DCCTrust, original.Version).ConfigureAwait(false);
+                                                         verification.EVPublicKeys, verification.DCCTrust, original.Version,
+                                                         configuration: replayPolicy).ConfigureAwait(false);
         var originalBytes = original.Serialize();
         var actualBytes = actual.Serialize();
         var reportMatches = originalBytes.AsSpan().SequenceEqual(actualBytes);

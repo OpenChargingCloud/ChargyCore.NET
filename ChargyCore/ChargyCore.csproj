@@ -5,6 +5,8 @@
     <RootNamespace>cloud.charging.open.chargy</RootNamespace>
     <AssemblyName>cloud.charging.open.chargy</AssemblyName>
     <IsPackable>true</IsPackable>
+    <!-- Names every package with its content hash. A verification report v7 states them. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
 
   <PropertyGroup>
@@ -21,6 +23,7 @@
     <EmbeddedResource Include="Audit\evidence-endorsement-v1.schema.json" />
     <EmbeddedResource Include="Resources\i18n.json" />
     <EmbeddedResource Include="Resources\validationRules.json" />
+    <EmbeddedResource Include="packages.lock.json" LogicalName="packages.lock.json" />
   </ItemGroup>
 
   <ItemGroup>
@@ -41,5 +44,7 @@
          of the public surface. -->
     <InternalsVisibleTo Include="cloud.charging.open.chargy.tests" />
   </ItemGroup>
+
+  <Import Project="VerificationInventory.targets" />
 
 </Project>

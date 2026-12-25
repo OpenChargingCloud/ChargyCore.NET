@@ -1,0 +1,135 @@
+<Project>
+
+  <!--
+    Copyright (c) 2018-2026 GraphDefined GmbH <achim.friedland@graphdefined.com>
+    This file is part of ChargyCore <https://github.com/OpenChargingCloud/ChargyCore.NET>
+
+    What this assembly and the projects compiled with it were built from, for
+    "software.components" of a verification report v7 (Audit/VerificationInventory.cs).
+
+    ChargyCore.NET is compiled together with the sources of its sibling
+    repositories, so a list of NuGet packages alone would leave most of the
+    verifier out. Each referenced project is asked for its own source files. That
+    is a target every SDK project has, and the siblings need to know nothing
+    about this.
+
+    A path starts with the name of the repository, which is the directory above
+    the one of the project. Only this repository is named here, because nothing
+    prescribes the directory it is cloned into.
+
+    CRLF counts as LF, so that a checkout on Windows and one on Linux have the same
+    digests. A file holding a NUL byte is binary and hashed as it is.
+  -->
+
+  <UsingTask TaskName="WriteVerifierSources"
+             TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Files          ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <Projects       ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <OwnProject     ParameterType="System.String"                         Required="true" />
+      <OwnRepository  ParameterType="System.String"                         Required="true" />
+      <Output         ParameterType="System.String"                         Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.Collections.Generic" />
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Linq" />
+      <Using Namespace="System.Security.Cryptography" />
+      <Using Namespace="System.Text" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var pathComparison = Path.DirectorySeparatorChar == '\\' ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var own            = Path.GetFullPath(OwnProject);
+        var files          = Files.Select(item => Path.GetFullPath(item.ItemSpec)).ToList();
+        var repositories   = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var project in Projects.Select(item => Path.GetFullPath(item.ItemSpec)).Concat(new[] { own }))
+        {
+            var root = Path.GetDirectoryName(Path.GetDirectoryName(project));
+            var name = string.Equals(project, own, pathComparison) ? OwnRepository : Path.GetFileName(root);
+            string known;
+            if (repositories.TryGetValue(name, out known))
+            {
+                if (!string.Equals(known, root, pathComparison))
+                    Log.LogError("Two repositories are called " + name + ": " + known + " and " + root);
+                continue;
+            }
+            repositories.Add(name, root);
+            files.AddRange(new[] { "Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props" }.
+                               Select(file => Path.Combine(root, file)).Where(File.Exists));
+        }
+
+        var sources = new SortedDictionary<string, string>(StringComparer.Ordinal);
+
+        using (var sha256 = SHA256.Create())
+            foreach (var file in files)
+            {
+
+                var repository = repositories.FirstOrDefault(item => file.StartsWith(item.Value + Path.DirectorySeparatorChar, pathComparison));
+                if (repository.Key == null)
+                {
+                    Log.LogError("A source file of the verifier is outside of every repository: " + file);
+                    continue;
+                }
+
+                var path = file.Substring(repository.Value.Length + 1).Replace('\\', '/');
+                // Generated from the project files and the commit, not a source.
+                if (path.Split('/').Any(directory => directory == "obj") || sources.ContainsKey(repository.Key + "/" + path))
+                    continue;
+
+                var bytes = File.ReadAllBytes(file);
+                if (Array.IndexOf(bytes, (byte) 0) < 0)
+                    bytes = bytes.Where((value, i) => value != '\r' || i + 1 == bytes.Length || bytes[i + 1] != '\n').ToArray();
+                sources.Add(repository.Key + "/" + path, string.Concat(sha256.ComputeHash(bytes).Select(value => value.ToString("x2"))));
+
+            }
+
+        // Only a change may touch the file, or every build would compile again.
+        var text = string.Concat(sources.Select(source => source.Value + "  " + source.Key + "\n"));
+        if (!Log.HasLoggedErrors && (!File.Exists(Output) || File.ReadAllText(Output) != text))
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(Output)));
+            File.WriteAllText(Output, text, new UTF8Encoding(false));
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="InventoryVerifierSources"
+          BeforeTargets="AssignTargetPaths"
+          DependsOnTargets="AssignProjectConfiguration;_SplitProjectReferencesByFileExistence"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+
+    <!-- Not outside of the target: the intermediate path is known only after the project file. -->
+    <PropertyGroup>
+      <VerifierSourcesFile>$(MSBuildProjectDirectory)/$(IntermediateOutputPath)verifier-sources.txt</VerifierSourcesFile>
+    </PropertyGroup>
+
+    <!-- The same global properties as in ResolveProjectReferences, so that no project is evaluated a second time. -->
+    <MSBuild Projects="@(_MSBuildProjectReferenceExistent)"
+             Targets="SourceFilesProjectOutputGroup"
+             BuildInParallel="$(BuildInParallel)"
+             Properties="%(_MSBuildProjectReferenceExistent.SetConfiguration); %(_MSBuildProjectReferenceExistent.SetPlatform); %(_MSBuildProjectReferenceExistent.SetTargetFramework)"
+             RemoveProperties="%(_MSBuildProjectReferenceExistent.GlobalPropertiesToRemove)$(_GlobalPropertiesToRemoveFromProjectReferences)">
+      <Output TaskParameter="TargetOutputs" ItemName="_VerifierSource" />
+    </MSBuild>
+
+    <ItemGroup>
+      <_VerifierSource Include="@(Compile->'%(FullPath)');@(EmbeddedResource->'%(FullPath)');$(MSBuildProjectFullPath);$(MSBuildThisFileFullPath)" />
+    </ItemGroup>
+
+    <WriteVerifierSources Files="@(_VerifierSource)"
+                          Projects="@(_MSBuildProjectReferenceExistent->'%(FullPath)')"
+                          OwnProject="$(MSBuildProjectFullPath)"
+                          OwnRepository="ChargyCore.NET"
+                          Output="$(VerifierSourcesFile)" />
+
+    <ItemGroup>
+      <EmbeddedResource Include="$(VerifierSourcesFile)" LogicalName="verifier-sources.txt" WithCulture="false" />
+      <FileWrites Include="$(VerifierSourcesFile)" />
+    </ItemGroup>
+
+  </Target>
+
+</Project>

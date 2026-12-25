@@ -13,6 +13,8 @@ public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeO
 {
     private const String Historical = "historical-attestation";
     private const String Current = "current-snapshot";
+    private const String WWCPVerifier = "wwcp-poi/v1";
+    private const String EvidenceContext = "https://open.charging.cloud/contexts/chargy/poiEvidence/v1";
     private const String ProofContext = "https://open.charging.cloud/contexts/wwcp/historicalMeterEvidence/v1";
     private String Kind => Association == MeterKeyAssociation.CurrentSnapshot ? Current : Historical;
     private static Int64 Ms(DateTimeOffset t) => t.ToUnixTimeMilliseconds();
@@ -107,7 +109,7 @@ public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeO
         get
         {
             if (PortableVerifier is not null)
-                return Digest(Json(new JObject { ["verifier"] = "wwcp-poi/v1",
+                return Digest(Json(new JObject { ["verifier"] = WWCPVerifier,
                     ["policy"] = ChargyLib.ParseJSONWithoutDuplicateKeys(PortableVerifier) }));
             // Convert witness dates to their wire strings before canonicalization.
             var pins = EV.MeasurementUncertainty.Json(Verifier!).ToString(Newtonsoft.Json.Formatting.None);
@@ -122,8 +124,9 @@ public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeO
     internal JObject? Archived { get; init; }
 
     /// <summary>
-    /// Read a ChargyCore.TS <c>IMeterKeyTrustPolicy</c> with direct bindings, e.g. a fixture or an archived VEP policy.
-    /// Revocation lists and proof verifiers have no counterpart in this port and are refused.
+    /// Read a ChargyCore.TS <c>IMeterKeyTrustPolicy</c> with direct bindings, e.g. a fixture, or the archived form of a policy
+    /// in an evidence package, which may also hold one WWCP verifier. Revocation lists have no counterpart in this port
+    /// and are refused, as is any other proof verifier.
     /// </summary>
     public static MeterTrustPolicy FromJSON(JObject policy)
     {
@@ -135,7 +138,15 @@ public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeO
         };
         static Int64 Instant(JToken? value, String message)
             => value?.Type == JTokenType.Integer && (Int64)value is var t && PolicyTimeline.Instant(t) ? t : throw Invalid(message);
-        if (policy["verifiers"] is not null) throw new NotSupportedException("A meter-key proof verifier cannot be read from JSON by this port");
+        if (policy["verifiers"] is { } verifiers)
+        {
+            if (verifiers is not JArray { Count: 1 } || verifiers[0] is not JObject { Count: 2 } archived || (String?)archived["verifier"] != WWCPVerifier ||
+                archived["policy"] is not JObject configuration || policy.Properties().Any(p => p.Name is not ("association" or "evaluatedAt" or "verifiers")) ||
+                (String?)policy["association"] != Historical)
+                throw new NotSupportedException("This port reads no other meter-key proof verifier from JSON than one archived WWCP verifier");
+            return HistoricalWWCP(configuration, DateTimeOffset.FromUnixTimeMilliseconds(
+                       Instant(policy["evaluatedAt"], "Invalid meter-key evaluation time, association or quorum"))).Snapshot();
+        }
         if (policy["revocations"] is JArray { Count: > 0 }) throw new NotSupportedException("Meter-key revocations have no counterpart in this port");
         var association = Association(policy["association"]);
         var evaluatedAt = Instant(policy["evaluatedAt"], "Invalid meter-key evaluation time, association or quorum");
@@ -189,6 +200,30 @@ public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeO
         return policy;
     }
 
+    /// <summary>
+    /// The archived form of this policy, as ChargyCore.TS writes it: a WWCP verifier is archived with its whole
+    /// configuration, so that it can be restored, whereas <see cref="Policy"/> only names its digest.
+    /// </summary>
+    internal JObject ArchiveJSON()
+    {
+        var policy = Policy();
+        if (PortableVerifier is not null)
+            policy["verifiers"] = new JArray(new JObject {
+                ["verifier"] = WWCPVerifier, ["policy"] = ChargyLib.ParseJSONWithoutDuplicateKeys(PortableVerifier)
+            });
+        return policy;
+    }
+
+    /// <summary>What a v7 report fingerprints as the trust anchors of this policy.</summary>
+    internal IEnumerable<(String Kind, JToken Value)> Anchors()
+    {
+        if (Bindings is not null) return Policy()["bindings"]!.Select(b => ("meter-key", b["key"]!));
+        if (PortableVerifier is null)
+            throw new NotSupportedException("A v7 report requires a serializable WWCP verifier, see HistoricalWWCP");
+        var verifier = ChargyLib.ParseJSONWithoutDuplicateKeys(PortableVerifier);
+        return [("wwcp-root", verifier["trustAnchor"]!), .. verifier["trustedIdentityKeyIds"]!.Select(id => ("wwcp-identity", id))];
+    }
+
     private JObject Source(MeterKeyBinding b, Int64[] covered)
     {
         var key = OCMFKeyProfiles.Resolve(b.Key.Algorithm,b.Key.Value,b.Key.Encodings);
@@ -231,10 +266,14 @@ public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeO
                votes.Values.Any(v => v.Count < (Int32)evidence["minimumOperators"]!) ? "insufficient-quorum" : null;
     }
 
-    private MeterKeyBinding[] Resolve(RecordOriginal? original, JArray proofs)
+    private static String? Member(JsonElement json, String name)
+        => json.TryGetProperty(name,out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private MeterKeyBinding[] Resolve(RecordOriginal? original, JArray proofs, ISet<String> used)
     {
         if (Bindings is not null) return Bindings.ToArray();
         if (original is null) return [];
+        used.Add(VerifierSource.PublishedMeterEvidence);
         var bytes = original.GetBytes();
         var portable = PortableVerifier is null ? null : ChargyLib.ParseJSONWithoutDuplicateKeys(PortableVerifier);
         var result = PublishedMeterEvidence.VerifyPublication(bytes,Verifier!,EvaluatedAt,portable is not null,(string?)portable?["keyAlgorithm"]);
@@ -254,6 +293,15 @@ public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeO
                 if (proof.ValueKind == JsonValueKind.Object && proof.TryGetProperty("@context",out var context) &&
                     context.ValueKind == JsonValueKind.String) check["context"] = context.GetString();
             }
+            // Evidence without a historical proof, e.g. only the current one of the charging station,
+            // offers nothing to check: the key is then "missing", as it is for ChargyCore.TS.
+            else if (wrapper.ValueKind == JsonValueKind.Object &&
+                     original.Sessions.Count == 1 &&
+                     Member(wrapper,"@context") == EvidenceContext &&
+                     Member(wrapper,"EVSEId") is { } evse && evse == original.Sessions[0].EVSEId &&
+                     (!wrapper.TryGetProperty("sessionId",out _) || Member(wrapper,"sessionId") == original.Sessions[0].Id) &&
+                     (!wrapper.TryGetProperty("roamingNetworkId",out var network) || network.ValueKind == JsonValueKind.String))
+                return [];
         }
         catch (JsonException) { return []; }
         proofs.Add(check);
@@ -280,6 +328,7 @@ public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeO
 
     internal void Apply(ChargingSession session, JObject dimensions, RecordOriginal? original)
     {
+        session.VerifiedBy.Add(VerifierSource.MeterTrust);
         var meters = session.Measurements.Select(m => m.EnergyMeterId).Distinct().ToArray();
         var meter = meters.Length == 1 ? meters[0] : null;
         var documents = new JArray();
@@ -290,7 +339,8 @@ public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeO
         dimensions["keyEvidence"] = evidence;
         var proofs = new JArray();
         if (Verifier is not null) dimensions["proofChecks"] = proofs;
-        var bindings = Resolve(original,proofs).Where(b => b.EVSEId == session.EVSEId && b.MeterSerialNumber == meter).ToArray();
+        var bindings = Resolve(original,proofs,session.VerifiedBy).Where(b => b.EVSEId == session.EVSEId && b.MeterSerialNumber == meter).ToArray();
+        session.VerifiedBy.Add(VerifierSource.MeterKeys);
         var readings = MeterKeyVerification.ReadingsOf(session);
         if (meter is null || readings.Any(r => r.OCMF is null))
         {

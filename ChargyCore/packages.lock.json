@@ -1,0 +1,289 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net11.0": {
+      "BouncyCastle.Cryptography": {
+        "type": "Direct",
+        "requested": "[2.7.0, )",
+        "resolved": "2.7.0",
+        "contentHash": "U+12df8UEWHgBi04YVf/Lgi2dy3SItlIYvHjjEVa/BngCQIzDCDRBk50DDByCfDvSbe5pRNFr3b7UrVK2kMcLw=="
+      },
+      "Newtonsoft.Json": {
+        "type": "Direct",
+        "requested": "[13.0.4, )",
+        "resolved": "13.0.4",
+        "contentHash": "pdgNNMai3zv51W5aq268sujXUyx7SNdE2bj1wZcWjAQrKMFZV260lbqYop1d2GM67JI1huLRwxo9ZqnfF/lC6A=="
+      },
+      "Azure.Core": {
+        "type": "Transitive",
+        "resolved": "1.53.0",
+        "contentHash": "x9c/toFMOtRrlTdFuE7rlGCVAduQzWVfKmLz5juj41zJAXEhYD5hluiUyyAEzJ6OxpBnKtiaBztzwpZITAVjtg==",
+        "dependencies": {
+          "Microsoft.Bcl.AsyncInterfaces": "10.0.3",
+          "Microsoft.Identity.Client": "4.83.1",
+          "Microsoft.Identity.Client.Extensions.Msal": "4.83.1",
+          "System.ClientModel": "1.10.0",
+          "System.Memory.Data": "10.0.3"
+        }
+      },
+      "Azure.Identity": {
+        "type": "Transitive",
+        "resolved": "1.21.0",
+        "contentHash": "GeFv8sGwRKvDKwI2WFy8r0mhmlxEVZg24Sit2NogTjiSO8RVjllWM65OT6e1sKjOvG8V74y7hAbaELUUPjZQSw==",
+        "dependencies": {
+          "Azure.Core": "1.53.0"
+        }
+      },
+      "Microsoft.Bcl.AsyncInterfaces": {
+        "type": "Transitive",
+        "resolved": "10.0.3",
+        "contentHash": "TV62UsrJZPX6gbt3c4WrtXh7bmaDIcMqf9uft1cc4L6gJXOU07hDGEh+bFQh/L2Az0R1WVOkiT66lFqS6G2NmA=="
+      },
+      "Microsoft.Diagnostics.NETCore.Client": {
+        "type": "Transitive",
+        "resolved": "0.2.661903",
+        "contentHash": "3ISv5jXar4dHBt/7Rz3YdnR3VpnC94BhSdSvuq8ZuKgCOcVuTdmgRnq0hUzJyL/z8Ge4VekFjhui2aufUXPdvg=="
+      },
+      "Microsoft.Diagnostics.Runtime": {
+        "type": "Transitive",
+        "resolved": "4.2.751201",
+        "contentHash": "9rg4pJnc46e7QvUYC8Pxu5VqPJhKEO2ILGEZy1LOKrwurLC8iSAAzamDVLd/cYPb3zGbM9RE4Zo41Tis8OxCyA==",
+        "dependencies": {
+          "Azure.Identity": "1.21.0",
+          "Microsoft.Diagnostics.NETCore.Client": "0.2.661903",
+          "Microsoft.Security.AntiSSRF": "1.0.0"
+        }
+      },
+      "Microsoft.Extensions.DependencyInjection": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "jP60yZEsYAVbGHSGHF8oi/QBdDo+X1D0iH21/19Wv5BcUxhCILwjNS3qMAn+IDLiAceN9wXCvBx1VWUaT6Z4YQ=="
+      },
+      "Microsoft.Extensions.Logging": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "nhyQtnOfPUumnAzPRRHLUFh9IbKMdjpFnJNVxwTA3k8Z8jgMMb7eUGPNyQgwDwMop+UQUPyuo1D7au4hZYqrPQ==",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection": "11.0.1"
+        }
+      },
+      "Microsoft.Identity.Client": {
+        "type": "Transitive",
+        "resolved": "4.83.1",
+        "contentHash": "jOLIrZ3cynoqHLLO1cXplFFabrhrMEYs/EuKHvmCyrOm1axqiVFT6nCSnHxk7w5+d2BeQfCdM12Yf/0X7OeS1g==",
+        "dependencies": {
+          "Microsoft.IdentityModel.Abstractions": "8.14.0"
+        }
+      },
+      "Microsoft.Identity.Client.Extensions.Msal": {
+        "type": "Transitive",
+        "resolved": "4.83.1",
+        "contentHash": "I3k4J4Hj4KbLEFanjeUzzDOVecukETaTgEkJ7h2pP/Yazs6SLp6TVUTo/Eo+ptPXMwvc+iX7rBFtMSUrA7R+Mg==",
+        "dependencies": {
+          "Microsoft.Identity.Client": "4.83.1",
+          "System.Security.Cryptography.ProtectedData": "4.5.0"
+        }
+      },
+      "Microsoft.IdentityModel.Abstractions": {
+        "type": "Transitive",
+        "resolved": "8.14.0",
+        "contentHash": "iwbCpSjD3ehfTwBhtSNEtKPK0ICun6ov7Ibx6ISNA9bfwIyzI2Siwyi9eJFCJBwxowK9xcA1mj+jBWiigeqgcQ=="
+      },
+      "Microsoft.Security.AntiSSRF": {
+        "type": "Transitive",
+        "resolved": "1.0.0",
+        "contentHash": "V0AJQt8FC5HXkvFhBqB0WgMADVL+vG+qiMK9p39OHdqfNwYOh1durk8j9rKPklWasBxpk8ifVdzoJmEgUWVoeg=="
+      },
+      "runtime.android-arm.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "Cl9Psqe7wjbFWaDX4qKrYJY+HZZDMpIlNgwjaHNIv4Z4qzbFeK5r0r5VXjcDbgo13d+HZ1HcEKC48B3JRjYm7w=="
+      },
+      "runtime.android-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "vlX5+zeR6klVUZRljOcTeElARwgMiNy/tplUCnYlHyQ4qI/Gna6s/DaXQpGVjpDD96kd4SsYhvbyqhPlkP89gA=="
+      },
+      "runtime.android-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "fsVP6Xoep8s5ApOiIsgnbYybHgiW7fesaNbx5lsKi/V7BXisyVncUMEj04tUMcIafOVvhYIAqqRGeuEr5Red+A=="
+      },
+      "runtime.android-x86.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "ZEcMnAVvuo29V+2Gudyen6zfU+HxJbzKLvVrVb5rsLULPNxF/Nws4fPrMZCzbaI48LZdLp6Bsfid3C+/l+xM1A=="
+      },
+      "runtime.linux-arm.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "qzzW0so2ogcGPAoB+sds0KDKgG+Xyf6oECpDipWLohqm/ajd3ukK+MeypWDnQiVSfOa8wd5y4ZQ1re9Jp4mxbw=="
+      },
+      "runtime.linux-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "BDrl/Ho+NIgJvz9biooyVoUQT/nH5gB0K9MP76TNcndZvfmitR7WGg68X1mj6Ra2IpBgGHRB9az6BlBnMfC2ew=="
+      },
+      "runtime.linux-bionic-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "8wzZm/9vsaY17tJDzFVWopkQRpnRIXpam2tMjzMoSspYw8Zq3xJ5698L4K1JI9F72k2rgxzpD9kPqyeUv5l1ow=="
+      },
+      "runtime.linux-bionic-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "ssEb9HvYnhoDQbhGqojNY4u2TtU/oGW+5kVkWrf19g5PYXw5uTXoUrklCXsq8OgBLhU1sIKES3e+K/fxTF2O9Q=="
+      },
+      "runtime.linux-musl-arm.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "/xifRSlOidY8ZKsbRylBy8HnxVZuIhb+na61yqwn0pdGBxUMOOVn6+tAck3Ubfj54hax7ywy10M92AGLXapfmA=="
+      },
+      "runtime.linux-musl-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "nvNWbuinPrn7M8j+va9TZ7NY5DlgKpkjfb4dGjb6rbV5gzcoKfB+4riw41DAWDiFX2sJ96nHoQoTDrB4zrpTDg=="
+      },
+      "runtime.linux-musl-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "sZqvXx/UUk/Fpl3V3Q2a0gP/Fuuaf9oWjlEJQwDEapIHNKKJowc1Az9BEwc6mYNa3CYD+DYFh8CXXukBb8a8OA=="
+      },
+      "runtime.linux-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "rOdEK1fdl9bhTi+lxMD+LEophiC4DnjkLfgU5rfprGHVAYilplTZlNyN3DBdSeBCwMr4Vz+HZGy5vrE04AEfxw=="
+      },
+      "runtime.maccatalyst-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "2k+hfuQCW/CUkLxRuyBdjEdUiESnZQ1ZjQhSVMApGrApd1QNzoikf1pu5kSlOBoRrExmUeDc4H5pBQoVM3hAKg=="
+      },
+      "runtime.maccatalyst-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "IT9G6qTifYIzguwbRJA1JBITQOppcVG48ZOTYLVZ7G/mApDOnvWx7pk4YDmy0EuSxVx5KE3CbWxzl5fV27/liw=="
+      },
+      "runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "4bF+nFGh1Os/tNW/8JzZI9MbzD7Ca6bkfCpQOfwkQjXi6tQbXzeauYKCoCenWbpk0R0HTKGogSjUXci2pSEuLA==",
+        "dependencies": {
+          "runtime.android-arm.runtime.native.System.IO.Ports": "11.0.1",
+          "runtime.android-arm64.runtime.native.System.IO.Ports": "11.0.1",
+          "runtime.android-x64.runtime.native.System.IO.Ports": "11.0.1",
+          "runtime.android-x86.runtime.native.System.IO.Ports": "11.0.1",
+          "runtime.linux-arm.runtime.native.System.IO.Ports": "11.0.1",
+          "runtime.linux-arm64.runtime.native.System.IO.Ports": "11.0.1",
+          "runtime.linux-bionic-arm64.runtime.native.System.IO.Ports": "11.0.1",
+          "runtime.linux-bionic-x64.runtime.native.System.IO.Ports": "11.0.1",
+          "runtime.linux-musl-arm.runtime.native.System.IO.Ports": "11.0.1",
+          "runtime.linux-musl-arm64.runtime.native.System.IO.Ports": "11.0.1",
+          "runtime.linux-musl-x64.runtime.native.System.IO.Ports": "11.0.1",
+          "runtime.linux-x64.runtime.native.System.IO.Ports": "11.0.1",
+          "runtime.maccatalyst-arm64.runtime.native.System.IO.Ports": "11.0.1",
+          "runtime.maccatalyst-x64.runtime.native.System.IO.Ports": "11.0.1",
+          "runtime.osx-arm64.runtime.native.System.IO.Ports": "11.0.1",
+          "runtime.osx-x64.runtime.native.System.IO.Ports": "11.0.1"
+        }
+      },
+      "runtime.osx-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "LxdsBrI2rZVy6k66AYUthHdiIW8hYElJ88ehZynshkyOOh5PAcfh3AUSm4d0HPYeDo7+1Msgo4zjJLGW48rLug=="
+      },
+      "runtime.osx-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "fP2eh9y4dTGkENfzPEF0pfuMj8pmbsHaNZ5hIpbuLAlj9GTrUijyGB3r3SzbW5zPFoJyIJJgaMOFrGYcFb27hg=="
+      },
+      "System.ClientModel": {
+        "type": "Transitive",
+        "resolved": "1.10.0",
+        "contentHash": "lBEWs54F5Y5pZ9hC+8z4S/X76957ex+DPk7WecRHlbIHtrPfbRMMlOgI3iDn4Jpb3bSxvBnKaaHoD59auFjlBA==",
+        "dependencies": {
+          "System.Memory.Data": "10.0.3"
+        }
+      },
+      "System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "yr2bdNrFRBAJANzBuOBDyd9ZOMxcWDGq40aPBd7VoQihpFNOHdTyNsd2CqSa9UsK997bSudK30IVD8dtlQ2Z5w==",
+        "dependencies": {
+          "runtime.native.System.IO.Ports": "11.0.1"
+        }
+      },
+      "System.Memory.Data": {
+        "type": "Transitive",
+        "resolved": "10.0.3",
+        "contentHash": "MaGhRfGunmrj/nHjtsi9XkhlYJ/ERGWrbA+BiSKNtGnAjc9XlG5EhAvak6VRcX5LYzPF6pBO8nJ613dTgzabig=="
+      },
+      "System.Security.Cryptography.Pkcs": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "pu6aHz21xMGM7cj2YAMthvPKVogTCHBC97q0Zi7CdyBCJAw+/zLA9AEz/vrPF9FgptmSAXTjsinx1Lh+ABVTWw=="
+      },
+      "System.Security.Cryptography.ProtectedData": {
+        "type": "Transitive",
+        "resolved": "4.5.0",
+        "contentHash": "wLBKzFnDCxP12VL9ANydSYhk59fC4cvOr9ypYQLPnAj48NQIhqnjdD2yhP8yEKyBJEjERWS9DisKL7rX5eU25Q=="
+      },
+      "System.Security.Cryptography.Xml": {
+        "type": "Transitive",
+        "resolved": "11.0.1",
+        "contentHash": "7sDtOM09tAqe5WiwTkmNME+7z4qtDfo16+gGP9Ue7R3755txvD8+9LMzWHI1yfSF8oiATeZpmkLwIpyIZ3UqkQ==",
+        "dependencies": {
+          "System.Security.Cryptography.Pkcs": "11.0.1"
+        }
+      },
+      "org.GraphDefined.Vanaheimr.COSE": {
+        "type": "Project",
+        "dependencies": {
+          "BouncyCastle.Cryptography": "[2.7.0, )",
+          "org.GraphDefined.Vanaheimr.MetrologicalCBOR": "[1.0.0, )"
+        }
+      },
+      "org.GraphDefined.Vanaheimr.DCC": {
+        "type": "Project",
+        "dependencies": {
+          "System.Security.Cryptography.Pkcs": "[11.0.1, )",
+          "System.Security.Cryptography.Xml": "[11.0.1, )",
+          "org.GraphDefined.Vanaheimr.MetrologicalCBOR": "[1.0.0, )"
+        }
+      },
+      "org.GraphDefined.Vanaheimr.DCC.Portable": {
+        "type": "Project",
+        "dependencies": {
+          "BouncyCastle.Cryptography": "[2.7.0, )",
+          "System.Security.Cryptography.Pkcs": "[11.0.1, )",
+          "org.GraphDefined.Vanaheimr.DCC": "[1.0.0, )"
+        }
+      },
+      "org.GraphDefined.Vanaheimr.Hermod": {
+        "type": "Project",
+        "dependencies": {
+          "BouncyCastle.Cryptography": "[2.7.0, )",
+          "Microsoft.Diagnostics.Runtime": "[4.2.751201, )",
+          "Microsoft.Extensions.Logging": "[11.0.1, )",
+          "Newtonsoft.Json": "[13.0.4, )",
+          "Styx": "[1.0.0, )",
+          "System.IO.Ports": "[11.0.1, )"
+        }
+      },
+      "org.GraphDefined.Vanaheimr.MetrologicalCBOR": {
+        "type": "Project",
+        "dependencies": {
+          "Newtonsoft.Json": "[13.0.4, )"
+        }
+      },
+      "styx": {
+        "type": "Project",
+        "dependencies": {
+          "BouncyCastle.Cryptography": "[2.7.0, )",
+          "Newtonsoft.Json": "[13.0.4, )",
+          "org.GraphDefined.Vanaheimr.MetrologicalCBOR": "[1.0.0, )"
+        }
+      }
+    }
+  }
+}

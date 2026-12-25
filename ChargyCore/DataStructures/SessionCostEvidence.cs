@@ -17,6 +17,8 @@
 
 #region Usings
 
+using System.Globalization;
+
 using Newtonsoft.Json.Linq;
 
 #endregion
@@ -81,6 +83,28 @@ namespace cloud.charging.open.chargy
                    : null;
 
         /// <summary>
+        /// The prices of a tariff that was derived rather than read, e.g. from an
+        /// OCMF tariff text, as decimal text. ChargyCore.TS serializes them this
+        /// way, and a v7 report states the hash of this very JSON.
+        /// </summary>
+        private static JArray WithTextualPrices(JArray Tariffs)
+        {
+
+            foreach (var component in Tariffs.SelectTokens("$[*].elements[*].price_components[*]").OfType<JObject>())
+                if (component["price"] is JValue { Value: Decimal price })
+                    component["price"] = price.ToString(
+                                             // decimal.js leaves the plain notation at the same two magnitudes.
+                                             price != 0 && Math.Abs(price) <  0.000001m         ? "0.############################e-0" :
+                                             Math.Abs(price) >= 1000000000000000000000m         ? "0.############################e+0" :
+                                                                                                  "0.############################",
+                                             CultureInfo.InvariantCulture
+                                         );
+
+            return Tariffs;
+
+        }
+
+        /// <summary>
         /// The field as the session itself carries it.
         /// </summary>
         internal static JToken? FromSession(ChargingSession Session, String Field)
@@ -94,7 +118,7 @@ namespace cloud.charging.open.chargy
             return parsed.Length == 0
                        ? null
                        : Field switch {
-                             "chargingTariffs"  => new JArray(Session.ChargingTariffs.Select(tariff => tariff.ToJSON())),
+                             "chargingTariffs"  => WithTextualPrices(new JArray(Session.ChargingTariffs.Select(tariff => tariff.ToJSON()))),
                              "chargingPeriods"  => new JArray(Session.ChargingPeriods.Select(period => period.ToJSON())),
                              _                  => Session.TotalCosts!.ToJSON()
                          };
