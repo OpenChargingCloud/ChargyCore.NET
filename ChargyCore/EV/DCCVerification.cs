@@ -56,6 +56,13 @@ public sealed record DCCConnectorCheck(String Status, String CalibratedResistanc
 /// signature and signer are answered separately; <see cref="Trusted"/> is true
 /// only when all of them and every check of the content passed.
 /// </summary>
+/// <remarks>
+/// With <see cref="Status"/> "missing-certificate" there was no document to check: <see cref="SHA256"/>
+/// is null, and <see cref="Binding"/>, <see cref="Schema"/>, <see cref="Signature"/>,
+/// <see cref="SignatureAlgorithms"/> and <see cref="UncertaintyConsistent"/> are fixed placeholders that
+/// state nothing about a certificate. In particular <see cref="Binding"/> "undeclared" does not mean that
+/// no digest was declared; what the record declares is in the declared meters of the session.
+/// </remarks>
 public sealed record DCCMeterVerification
 {
 
@@ -493,6 +500,7 @@ public static partial class DCCVerification
             {
                 findings.Add(EVFinding.Warning("DCC_CERTIFICATE_MISSING",
                     $"No Digital Calibration Certificate document available for meter '{Context.MeterId ?? EVJSON.Str(meter?["@id"]) ?? "unknown"}'."));
+                // Placeholders, see DCCMeterVerification: reports v6 and v7 have no value for "not available".
                 return new() { Status = "missing-certificate", Binding = "undeclared", Schema = "invalid", Signature = "notCheckable", Signer = signer, Findings = findings };
             }
 

@@ -1904,6 +1904,25 @@ own differential corpus matches in all eleven cases. Mistakes of this port found
 
 Deviations: `laboratoryCode` and native v7 reports, see §8. 1202 tests pass.
 
+### `e806c68`…`9550076` — what the DCC fields mean without a certificate
+
+Baseline moves to `9550076`, two commits after upstream v0.27.0. Neither changes a result.
+
+* `0e69ad4` states that the fields of a "missing-certificate" are fixed placeholders. This
+  port already returned the same values; the remark on `DCCMeterVerification` and
+  `MissingCertificate_HasFixedPlaceholdersAndKeepsTheDeclaredDigest` are taken over.
+  Ten reports, six of them on missing certificates, equal those of a build of `9550076`
+  apart from `software`.
+* `9550076` lets upstream's CI skip macOS. The CI of this port has no macOS leg.
+
+**Frozen reports of upstream**, which had not been taken over: the reports v1 to v3 with
+their mCBOR encoding and COSE signature, and the manifest of the composite records.
+`UpstreamReportTests` reads them, computes them again from the same records and verifies the
+signature. This found one mistake: `MeterTrustPolicy.HistoricalWWCP` refused a policy with
+`historical` but without `requiredWitnesses`, which upstream reads as none required.
+
+No new deviation from upstream in this sync. 1213 tests pass.
+
 ---
 
 ## 7c. Known limitations of this port

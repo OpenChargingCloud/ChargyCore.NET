@@ -84,7 +84,7 @@ public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeO
         if (policy.ContainsKey("historical") && (history is null ||
             history.Properties().Any(p => p.Name is not ("requirePublication" or "requiredWitnesses" or "trustedWitnessesJSON")) ||
             history["requirePublication"]?.Type != JTokenType.Boolean || !(bool)history["requirePublication"]! ||
-            history["requiredWitnesses"]?.Type != JTokenType.Integer))
+            history["requiredWitnesses"] is { Type: not JTokenType.Integer }))
             throw new ArgumentException("Unsupported WWCP publication rules");
         var count = (int?)history?["requiredWitnesses"] ?? 0;
         var list = ChargyLib.ParseJSONWithoutDuplicateKeys("{\"items\":" + ((string?)history?["trustedWitnessesJSON"] ?? "[]") + "}");

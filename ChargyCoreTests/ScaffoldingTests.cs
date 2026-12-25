@@ -90,11 +90,11 @@ namespace cloud.charging.open.chargy.tests
             var fixtures = Directory.GetFiles(TestDataDirectory, "*", SearchOption.AllDirectories);
 
             var composite = Directory.GetFiles(Path.Combine(TestDataDirectory, "POISession", "composite"));
-            Assert.That(composite.Length, Is.EqualTo(6));
-            Assert.That(fixtures.Except(composite).Count(), Is.EqualTo(316),
+            Assert.That(composite.Length, Is.EqualTo(7));
+            Assert.That(fixtures.Except(composite).Count(), Is.EqualTo(322),
                         "ChargyCore.TS ships 274 test fixtures up to its CTR-EV extensions (238934d), 13 more up to 0.23.0 " +
                         "(time/, VerificationReport/ and format-audit/) and 13 more up to 0.24.1 (VerificationReportFlow/ and " +
-                        "time/endorsing-tsa.der), plus ten DCC files and six portable verification vectors.");
+                        "time/endorsing-tsa.der), plus ten DCC files, six portable verification vectors and the six files of its frozen reports.");
 
         }
 

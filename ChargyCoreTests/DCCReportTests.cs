@@ -56,6 +56,41 @@ public class DCCReportTests : AChargyTests
         });
     }
 
+    /// <summary>ChargyCore.TS 0e69ad4: without a document the values are placeholders, frozen with the formats v6 and v7.</summary>
+    [Test]
+    public async Task MissingCertificate_HasFixedPlaceholdersAndKeepsTheDeclaredDigest()
+    {
+
+        var report = await Report.Create([ OverbillingFiles[0] ], ValidationRules.Default);
+        var dcc    = report.ToJSON()["sessions"]![0]!["dccVerification"]!;
+        Assert.That(report.Version, Is.EqualTo(6));
+
+        // The record declares a digest for both meters. That is where a reader finds it.
+        Assert.That(dcc["declaredMeters"]!.Select(m => (String?) m["meterId"]+" "+(String?) m["dccHash"]), Is.EqualTo(new[] {
+            StationMeter+" sha256:"+Station.SHA256Hex,
+            InletMeter  +" sha256:"+Inlet.  SHA256Hex
+        }));
+
+        var expected = JObject.Parse("""
+            { "status": "missing-certificate", "trusted": false, "contentBasis": "unauthenticated", "sha256": null,
+              "binding": "undeclared", "schema": "invalid", "signature": "notCheckable",
+              "signatureAlgorithms": [], "uncertaintyConsistent": true }
+            """);
+        Assert.That(dcc["meters"]!.Count(), Is.EqualTo(2));
+        foreach (var meter in dcc["meters"]!)
+        {
+            foreach (var (name, value) in expected)
+                Assert.That(JToken.DeepEquals(meter[name], value), $"{name}: {meter[name]}");
+            Assert.That(meter["findingCodes"]!.Values<String>(), Does.Contain("DCC_CERTIFICATE_MISSING"));
+        }
+
+        // The decision log names the missing certificate, not one of the placeholders.
+        var log = ChargyLib.ParseJSON(Encoding.UTF8.GetString(VerificationDecisionLog.Create(report)));
+        Assert.That(log["decisions"]!.Where(d => (String?) d["ruleId"] == "DCC.Certificate").Select(d => (String?) d["result"]),
+                    Is.EqualTo(new[] { "missing-certificate", "missing-certificate" }));
+
+    }
+
     [Test]
     public async Task Version6_WithoutABalancePolicy()
     {
