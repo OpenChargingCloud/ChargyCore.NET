@@ -31,9 +31,17 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
   Builds need sibling DCC.NET and MetrologicalCBOR.NET checkouts.
 - **Verification reports v5 to v7**: v5 and v6 are read, replayed and archived in
   evidence packages (`EvidencePackageOptions.DCCTrust`), v6 is written whenever
-  certificates are involved. v7 is read, and its findings are recomputed by
-  `EvaluateV7Findings`; its schema admits only the source inventory of ChargyCore.TS,
-  so this port writes none. Decision logs v1 to v3 are reconstructed.
+  certificates are involved. v7, the audit profile, is written on request
+  (`reportVersion: 7`, `EvidencePackageOptions.ReportVersion`): it identifies the policy
+  and its trust anchors, the billing data, and the software down to every source file and
+  package. Decision logs v1 to v3 are reconstructed.
+- **The inventory of a build** (`Audit.VerificationInventory`): every build embeds the
+  digests of its sources, those of its sibling repositories included, and its NuGet lock
+  file. `VerificationInventory.Build` publishes it, and `Describes` compares a v7 report
+  with the inventory of a build you trust.
+- An evidence package archives a portable WWCP verifier with its configuration, as
+  upstream does, instead of only its digest. `ApprovedPolicySha256` can therefore restore it.
+- Reports read a record embedded in a PDF/A-3 invoice.
 - The billing data around a signed Alfen reading (`chargingTariffs`,
   `chargingPeriods`, `totalCosts`) is kept, with evidence saying that no meter
   signature covers it.
@@ -43,7 +51,7 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
   total-energy plausibility decision.
 
 - **The port of [ChargyCore.TS](https://github.com/OpenChargingCloud/ChargyCore.TS)**,
-  following upstream up to `9550076` (two commits after v0.27.0). Every one of the shared test fixtures is
+  following upstream up to `488b072` (after v0.27.0). Every one of the shared test fixtures is
   byte-identical with upstream, and the verification reports are compared line by line
   against upstream's golden files.
 

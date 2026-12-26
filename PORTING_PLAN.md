@@ -1923,6 +1923,43 @@ signature. This found one mistake: `MeterTrustPolicy.HistoricalWWCP` refused a p
 
 No new deviation from upstream in this sync. 1213 tests pass.
 
+### `9550076`…`488b072` — native reports v7
+
+Baseline moves to `488b072`. That commit opens the v7 schema for the inventory of a
+verifier that is not written in TypeScript: any relative source path and any package URL.
+The schema is taken over byte for byte, and this port now creates v7 itself.
+
+* **On request only** (`reportVersion: 7`), also calibrated and in evidence packages. The
+  other versions are chosen as before.
+* **Inventory** (`VerificationInventory.targets`, `Audit/VerificationInventory.cs`). While
+  compiling, the build hashes every source of ChargyCore and of the projects it references.
+  Paths begin with the name of the repository. CRLF counts as LF, so that a checkout on
+  Windows and one on Linux agree. Generated files are left out. The packages come from
+  `packages.lock.json`, which is new and has to be committed with every package update.
+  .NET itself, `ChargyCore.QRCodes` and native libraries are not part of it.
+* **Sources per session** are noted where a verifier is called, never read from a record.
+  They name the files of ChargyCore; sibling repositories are covered by `sourceTreeSha256`.
+* **Policy and billing** as upstream: digest of the archived policy, trust anchors, and
+  the digest of each billing field. A package whose report names another policy is refused.
+
+**Both implementations compared directly**, 305 inputs: fixtures as single files, and
+composite, WWCP and certificate cases. ChargyCore.TS accepts all 305
+reports, their inventory, decision log and mCBOR encoding. Apart from `software` the reports
+are equal in 304 cases; the last is the reason of a rejected WWCP proof, see §8. Mistakes of
+this port found on the way, all but the first older than v7:
+
+* The digest of a tariff derived from an OCMF tariff text was taken over numbers;
+  upstream serialises these prices as decimal text.
+* A file that no format claims was "InvalidSessionFormat" in a report. It is "unsupported".
+* POI evidence without a historical proof made the key trust "unsupported" rather than
+  "missing".
+* Reports did not look into PDF/A-3 invoices.
+
+The last three change `importStatus` or `keyTrust` in reports of every version. An evidence
+package that this port wrote before for such an input is therefore no longer replayed.
+
+1237 tests pass.
+
 ---
 
 ## 7c. Known limitations of this port
@@ -1998,9 +2035,10 @@ short and reviewable, because every entry weakens the golden-file parity contrac
 | CTR-EV quantities beyond 28 significant digits | Read only without an uncertainty | Styx's `MetrologicalValue` holds a `System.Decimal`, decision 5. A plain magnitude that does not fit is read exactly from its text (only its unit goes through Styx), so a 30-digit energy register still balances, as upstream's EVExtensionsM1 energy register test requires (`EVExtensionsM1Tests.ChecksTheEnergyRegister`). |
 | CTR-EV records merged from several files | The merged record lists no `electricVehicles` | The vehicles of a CTR-EV record are read from the JSON as it arrived (`ChargeTransparencyRecord.ElectricVehicles`), not modelled as entities, so the merge of several records, which works on entities, cannot carry them. Every session keeps its EV evidence and the verification that was done on its own record before the merge; upstream additionally lists the vehicles. `EVDualCTRMerge.ReconcileDualCTRs` is the way to join a station's and a vehicle's record of one session. |
 | `Authorization.IdentificationStatusText` | New field, alongside the boolean | OCMF 1.x writes a boolean in `IS`; the 0.1 reference data of the SAFE transparency software wrote `"VERIFIED"`. ChargyCore.TS keeps whichever arrived in one loosely typed field. Reducing the word to `true` would claim the meter said something simpler than it did, and dropping it lost the only thing it said at all. |
-| Replay with `ApprovedPolicySha256` | Rules, energy balance and direct meter-key bindings are restored; EV pins, a meter-key proof verifier or revocations are refused | Upstream rebuilds every option from the archived policy. This port has no reader for the archived form of EV pins and proof verifiers, and no revocation list; refusing is safer than replaying with options that differ from the approved ones. §7b, 0.24 |
+| Replay with `ApprovedPolicySha256` | Rules, energy balance and direct meter-key bindings and a portable WWCP verifier are restored; EV pins or revocations are refused | Upstream rebuilds every option from the archived policy. This port has no reader for the archived form of EV pins, and no revocation list; refusing is safer than replaying with options that differ from the approved ones. §7b, 0.24 |
 | `laboratoryCode` of a pinned DCC key | The key counts only for certificates of that laboratory | Upstream 0.27.0 records the code but does not compare it. A caller who names a laboratory means it; without the code both decide alike. `SignaturesPoliciesAndHashesFailClosed`. §7b, 0.27 |
-| Reports v7 | Read and recomputed (`EvaluateV7Findings`), not created | The schema admits only `src/*.ts` paths and npm package URLs as the software inventory. Naming those for a .NET build would be untrue, so this waits for a change of the schema upstream. §7b, 0.27 |
+| Reports v7 | A native `PublicationPolicy` and `DCCTrustPolicy.Disabled` are refused | A v7 report identifies its trust anchors and always states the certificate policy. The first cannot be serialised, the second has no counterpart upstream. `WhatAV7ReportCannotState_IsRefused`. §7b, native v7 |
+| Reason of a rejected WWCP proof | The check that failed, e.g. "trust-anchor" or "attestation-quorum" | Upstream summarises these as "trust-rejected" or "proof-rejected". Status and key trust are equal; only a package with a rejected proof is not replayed by the other side. §7b, native v7 |
 | https reference of an application check | A conservative subset of the WHATWG URL serialisation | .NET has no WHATWG URL parser. Every URL of upstream's tests is decided alike; an exotic URL that upstream would accept may be refused here, never the other way round. §7b, 0.24 |
 
 No golden file is affected. `SAFE-Testdata-04`, signed with `ECDSA-secp192k1-SHA256`,

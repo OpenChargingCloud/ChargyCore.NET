@@ -10,20 +10,21 @@ namespace cloud.charging.open.chargy.Audit;
 public sealed partial class VerificationReport
 {
     /// <summary>Verify a record with its calibration certificates and caller-selected EV and laboratory keys,
-    /// all given as the JSON verification options of ChargyCore.TS. Always a v6 report.</summary>
-    public static async Task<VerificationReport> CreateCalibrated(IEnumerable<FileInfo> inputs, JObject options)
-        => new(await EvaluatePortable(inputs, options, false), true);
+    /// all given as the JSON verification options of ChargyCore.TS. A v6 report, or v7 when the options ask for it
+    /// with <c>reportVersion</c>.</summary>
+    public static Task<VerificationReport> CreateCalibrated(IEnumerable<FileInfo> inputs, JObject options)
+        => CreatePortable(inputs, options, (JToken?)options["reportVersion"] is { Type: JTokenType.Integer } version && (Int64)version == 7);
 
-    /// <summary>Recompute the non-software fields of a v7 report independently. The v7 software inventory
-    /// requires TypeScript source paths and npm integrity pins and cannot describe a .NET build.</summary>
+    /// <summary>Recompute the findings of a v7 report: everything except <c>software</c>, which names the implementation
+    /// that computed it.</summary>
     public static async Task<JObject> EvaluateV7Findings(IEnumerable<FileInfo> inputs, JObject options)
     {
-        var result = await EvaluatePortable(inputs, options, true);
+        var result = (await CreatePortable(inputs, options, true).ConfigureAwait(false)).ToJSON();
         result.Remove("software");
         return result;
     }
 
-    private static async Task<JObject> EvaluatePortable(IEnumerable<FileInfo> inputs, JObject settings, bool audit)
+    private static async Task<VerificationReport> CreatePortable(IEnumerable<FileInfo> inputs, JObject settings, Boolean audit)
     {
         var options = ChargyLib.ParseJSONWithoutDuplicateKeys(Encoding.UTF8.GetString(Json(settings)));
         if (options.Properties().Any(p => p.Name is not ("createdAt" or "validationRules" or "evPublicKeys" or "dccTrust" or "reportVersion")) ||
@@ -45,28 +46,10 @@ public sealed partial class VerificationReport
         var when = options["createdAt"] is { } timestamp
             ? DateTimeOffset.ParseExact((string)timestamp!, "yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal)
             : (DateTimeOffset?)null;
-        var native = await CreateCore(supplied, rules, when, null, null, null, pins, dcc, calibrated: true).ConfigureAwait(false);
-        var root = native.ToJSON();
-        root["@context"] = Prefix + (audit ? "7" : "6");
-        var policy = (JObject)root["policy"]!;
-        if (audit)
-        {
-            var archive = new JObject { ["validationRules"] = validation, ["evPublicKeys"] = options["evPublicKeys"], ["meterKeyTrust"] = null };
-            if (dcc is not null) archive["dccTrust"] = dcc.ToJSON();
-            var anchors = new JArray();
-            void Pin(string kind, JToken key) => anchors.Add(new JObject { ["kind"] = kind, ["sha256"] = Digest(Json(key)) });
-            foreach (var key in options["evPublicKeys"] ?? new JArray()) Pin("ev-key",key);
-            foreach (var key in dcc?.TrustedKeys ?? []) Pin("dcc-key",key.ToJSON());
-            policy["trust"] = new JObject { ["profile"] = "evqi-trust/v1", ["association"] = null,
-                ["evaluatedAt"] = null, ["configurationSha256"] = Digest(Json(archive)), ["anchors"] = anchors };
-            foreach (var (imported, session) in native.Sessions.Zip(root["sessions"]!))
-                session["costEvidence"] = new JArray(imported.CostValues().Select(cost => new JObject {
-                    ["field"] = cost.Item1.Field, ["source"] = cost.Item1.Source,
-                    ["meterSignature"] = cost.Item1.MeterSignature, ["verification"] = cost.Item1.Verification,
-                    ["sourceSha256"] = Digest(imported.SourceFile?.Data.ToArray() ?? throw new InvalidDataException("Missing billing source")),
-                    ["valueSha256"] = Digest(Json(cost.Item2)) }));
-        }
-        root["policySha256"] = Digest(Json(policy));
-        return root;
+        // The rules exactly as given: ChargyCore.TS archives the caller's object, stated defaults included.
+        var archive = new JObject { ["validationRules"] = validation, ["evPublicKeys"] = options["evPublicKeys"], ["meterKeyTrust"] = null };
+        if (dcc is not null) archive["dccTrust"] = dcc.ToJSON();
+        return await CreateCore(supplied, rules, when, null, null, null, pins, dcc, audit ? 7 : null, calibrated: true,
+                                configuration: Json(archive)).ConfigureAwait(false);
     }
 }

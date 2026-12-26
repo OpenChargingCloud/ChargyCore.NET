@@ -157,11 +157,21 @@ public sealed partial class VerificationReport
         return Json(a).SequenceEqual(Json(b));
     }
 
-    /// <summary>Perform an offline verification with caller-selected rules and no trust inferred from stored results.</summary>
+    /// <summary>
+    /// Perform an offline verification with caller-selected rules and no trust inferred from stored results.
+    /// The report version follows from the options and the record. <paramref name="reportVersion"/> 7 asks for the audit
+    /// profile instead: it additionally names the sources and packages of this build, the configured trust and the
+    /// origin of the billing data. No other version can be asked for.
+    /// </summary>
     public static Task<VerificationReport> Create(IEnumerable<FileInfo> inputs, ValidationRules rules,
                                                    DateTimeOffset? createdAt = null, BalancePolicy? balance = null, MeterTrustPolicy? trust = null,
-                                                   DCCTrustPolicy? dccTrust = null)
-        => CreateCore(inputs, rules, createdAt, balance, trust, null, null, dccTrust);
+                                                   DCCTrustPolicy? dccTrust = null, Int32? reportVersion = null,
+                                                   IReadOnlyList<DocumentPublicKey>? evPublicKeys = null)
+        => CreateCore(inputs, rules, createdAt, balance, trust, null, evPublicKeys, dccTrust, AuditProfile(reportVersion));
+
+    internal static Int32? AuditProfile(Int32? reportVersion)
+        => reportVersion is null or 7 ? reportVersion
+               : throw new NotSupportedException("Unsupported report profile: only version 7 can be asked for");
 
     /// <summary>The canonical JSON form of caller-selected EV pins, as ChargyCore.TS archives them.</summary>
     internal static JArray EVPinsJSON(IEnumerable<DocumentPublicKey> keys) => new(keys.Select(k => {
@@ -182,13 +192,21 @@ public sealed partial class VerificationReport
     /// The observer receives the same live sessions, and their proof checks, that the fresh report describes.
     /// The report version follows from what the caller asks for and what the record contains, as in ChargyCore.TS.
     /// A replay names the archived version, so that a report from before v5 does not suddenly mention certificates.
+    /// A v7 report states the digest of the archived policy: <paramref name="configuration"/> when the caller has it, or else
+    /// that of the same options in an evidence package.
     /// </summary>
     internal static async Task<VerificationReport> CreateCore(IEnumerable<FileInfo> inputs, ValidationRules rules, DateTimeOffset? createdAt,
                                                               BalancePolicy? balance, MeterTrustPolicy? trust,
                                                               Action<IReadOnlyList<SignatureHistory.Source>>? observe,
                                                               IReadOnlyList<DocumentPublicKey>? evPublicKeys, DCCTrustPolicy? dccTrust = null,
-                                                              Int32? target = null, Boolean calibrated = false)
+                                                              Int32? target = null, Boolean calibrated = false, Byte[]? configuration = null)
     {
+        var audit = target == 7;
+        // Upstream has no such report either: v7 always has a certificate section.
+        if (audit && dccTrust?.IsDisabled == true)
+            throw new NotSupportedException("A v7 report cannot leave out calibration certificates");
+        var archivedRules = rules;
+        var archivedBalance = balance;
         trust = trust?.Snapshot();
         balance = (balance ?? rules.EnergyBalance)?.ToJSON().ToObject<BalancePolicy>();
         rules = new ValidationRules(rules.TotalEnergy, balance);
@@ -200,7 +218,9 @@ public sealed partial class VerificationReport
         }));
         var i18n = I18NDictionary.Default();
         evPublicKeys = evPublicKeys?.ToArray();
-        var verifier = new ContentFormatDetector(i18n, ChargeTransparencyFormats.All(i18n), ValidationRules: rules, EVPublicKeys: evPublicKeys, DCCTrust: dccTrust);
+        var profile = audit ? TrustProfile(Digest(configuration ?? VerificationEvidencePackage.PolicyBytes(archivedRules, archivedBalance, trust, evPublicKeys, dccTrust)),
+                                           evPublicKeys, trust, dccTrust) : null;
+        var verifier = new ContentFormatDetector(i18n, ChargeTransparencyFormats.All(i18n), new PDFAttachmentExtractor(), ValidationRules: rules, EVPublicKeys: evPublicKeys, DCCTrust: dccTrust);
         var result = await verifier.DetectAndConvertContentFormat(files).ConfigureAwait(false);
         var record = result as ChargeTransparencyRecord;
         var policy = new JObject {
@@ -210,21 +230,28 @@ public sealed partial class VerificationReport
             },
             ["evPublicKeysSha256"] = evPublicKeys is null ? null : Digest(Json(EVPinsJSON(evPublicKeys)))
         };
+        if (profile is not null) policy["trust"] = profile;
         if (trust is not null) policy["meterKeyTrustSha256"] = Digest(Json(trust.Policy()));
         if (balance is not null) policy["energyBalance"] = balance.ToJSON();
         var dccVersion = dccTrust?.IsDisabled == true ? 0 : target == 5 && dccTrust is not null ? 5 :
-                         calibrated || dccTrust is not null ||
+                         calibrated || audit || dccTrust is not null ||
                          record?.ChargingSessions.Any(s => s.EVVerificationResult?.DCCVerification is not null) == true ? 6 : 0;
         if (dccVersion > 0) policy["dccTrustSha256"] = Digest(Json((dccTrust ?? DCCTrustPolicy.Empty).ToJSON()));
         var sessions = record?.ChargingSessions.Select(s => (Session: s, JSON: Session(s,balance,dccVersion,trust,trust?.Verifier is null ? null :
             record.Originals.SingleOrDefault(o => o.Sessions.Any(x => ReferenceEquals(s,x)))))).ToArray() ?? [];
+        var software = new JObject { ["name"] = SoftwareName, ["version"] = SoftwareVersion };
+        if (audit)
+        {
+            foreach (var (session, description) in sessions) description["costEvidence"] = CostEvidence(session);
+            software["components"] = VerificationInventory.Build.Components(sessions.Select(s => s.Session.VerifiedBy));
+        }
         var json = new JObject {
-            ["@context"] = Prefix + (dccVersion > 0 ? dccVersion.ToString(CultureInfo.InvariantCulture) : balance is not null ? "4" : trust is null ? "1" : trust.Verifier is null ? "2" : "3"),
-            ["software"] = new JObject { ["name"] = SoftwareName, ["version"] = SoftwareVersion },
+            ["@context"] = Prefix + (audit ? "7" : dccVersion > 0 ? dccVersion.ToString(CultureInfo.InvariantCulture) : balance is not null ? "4" : trust is null ? "1" : trust.Verifier is null ? "2" : "3"),
+            ["software"] = software,
             ["createdAt"] = createdAt?.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture),
             ["inputs"] = inventory, ["policy"] = policy, ["policySha256"] = Digest(Json(policy)),
             ["recordId"] = record?.Id, ["importStatus"] = record is not null ? "record" :
-                result is SessionCryptoResult invalid ? invalid.Status.AsText() : "unsupported",
+                result is SessionCryptoResult { IsUnrecognized: false } invalid ? invalid.Status.AsText() : "unsupported",
             ["recordWarningCount"] = record?.Warnings.Count ?? 0, ["recordErrorCount"] = record?.Errors.Count ?? 0,
             ["invalidDataSetCount"] = record?.InvalidDataSets.Count ?? 0,
             ["sessions"] = new JArray(sessions.Select(s => s.JSON))
@@ -237,8 +264,13 @@ public sealed partial class VerificationReport
     /// <summary>Recompute from independent original inputs with the original creation time.</summary>
     public async Task<Boolean> Reproduce(IEnumerable<FileInfo> inputs, ValidationRules rules, BalancePolicy? balance = null, MeterTrustPolicy? trust = null,
                                          DCCTrustPolicy? dccTrust = null)
+        => await Reproduce(inputs, rules, balance, trust, dccTrust, null, null).ConfigureAwait(false);
+
+    internal async Task<Boolean> Reproduce(IEnumerable<FileInfo> inputs, ValidationRules rules, BalancePolicy? balance, MeterTrustPolicy? trust,
+                                           DCCTrustPolicy? dccTrust, IReadOnlyList<DocumentPublicKey>? evPublicKeys, Byte[]? configuration)
         => EquivalentTo(await CreateCore(inputs, rules, (String?)value["createdAt"] is { } t
-            ? DateTimeOffset.Parse(t, CultureInfo.InvariantCulture) : null,balance,trust,null,null,dccTrust,Version).ConfigureAwait(false));
+            ? DateTimeOffset.Parse(t, CultureInfo.InvariantCulture) : null,balance,trust,null,evPublicKeys,dccTrust,Version,
+              configuration: configuration).ConfigureAwait(false));
 
     private static JObject Session(ChargingSession session, BalancePolicy? balance, Int32 dccVersion, MeterTrustPolicy? trust, RecordOriginal? original)
     {
@@ -315,7 +347,7 @@ public sealed partial class VerificationReport
         return output;
     }
 
-    // The certificate section of v5 and v6 reports.
+    // The certificate section since v5. v7 states it as v6 does.
     private static JObject Certificates(ChargingSession session, BalancePolicy? balance, Int32 version)
     {
         static JArray Codes(IEnumerable<EVFinding> findings) => new(findings.Select(f => f.Code).Distinct(StringComparer.Ordinal));

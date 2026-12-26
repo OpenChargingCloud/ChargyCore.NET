@@ -19,6 +19,7 @@
 
 using Newtonsoft.Json.Linq;
 
+using cloud.charging.open.chargy.Audit;
 using cloud.charging.open.chargy.Crypto;
 using cloud.charging.open.chargy.EV;
 using cloud.charging.open.chargy.Formats.Alfen;
@@ -125,6 +126,11 @@ namespace cloud.charging.open.chargy.Formats
             foreach (var chargingSession in Record.ChargingSessions)
             {
 
+                // Only what follows decides about the session.
+                var verifiedBy = chargingSession.VerifiedBy;
+                verifiedBy.Clear();
+                verifiedBy.Add(VerifierSource.RecordProcessor);
+
                 #region Connect each measurement and reading back to its session
 
                 foreach (var measurement in chargingSession.Measurements)
@@ -192,6 +198,16 @@ namespace cloud.charging.open.chargy.Formats
                                    (DCCTrust.Certificates is { Count: > 0 } ? chargingSession.ToJSON() : null);
                 var documentJSON = evidenceJSON is null ? null : Record.SourceJSON ?? Record.ToJSON();
 
+                if (evidenceJSON is not null)
+                {
+                    verifiedBy.Add(VerifierSource.EVMeasurements);
+                    if (!DCCTrust.IsDisabled)
+                    {
+                        verifiedBy.Add(VerifierSource.Certificates);
+                        verifiedBy.Add(VerifierSource.SessionCertificates);
+                    }
+                }
+
                 chargingSession.EVVerificationResult = evidenceJSON is not null
                                                            ? EVMeasurementVerification.VerifySessionEVData(
                                                                  evidenceJSON,
@@ -203,6 +219,7 @@ namespace cloud.charging.open.chargy.Formats
                                                              )
                                                            : null;
 
+                verifiedBy.Add(VerifierSource.SessionDimensions);
                 chargingSession.Dimensions = SessionDimensions.Evaluate(chargingSession, signatureStatus, energyMeters.ConflictingMeterIds, energy);
 
                 #endregion
@@ -230,6 +247,7 @@ namespace cloud.charging.open.chargy.Formats
             var results = new List<RegisterAssessment>();
             for (var index = 0; index < session.Measurements.Count; index++)
             {
+                session.VerifiedBy.Add(VerifierSource.EnergyQuantities);
                 var measurement = (session.SourceJSON?["measurements"] as JArray)?.ElementAtOrDefault(index) as JObject
                                   ?? session.Measurements[index].ToJSON();
                 if (EnergyQuantities.StationEnergyDirection(measurement) is not { } direction)
@@ -256,6 +274,7 @@ namespace cloud.charging.open.chargy.Formats
         {
 
             ACrypt? method = null;
+            var     source = "";
 
             foreach (var context in ChargingSession.JSONLDContext)
                 switch (context)
@@ -263,39 +282,48 @@ namespace cloud.charging.open.chargy.Formats
 
                     case AlfenFormat.SessionContext:
                         method = new AlfenCrypt01(I18N, LookupMeter);
+                        source = VerifierSource.Alfen;
                         break;
 
                     case OCMFFormat.SessionContext:
                         method = new OCMFCrypt01(I18N, LookupMeter);
+                        source = VerifierSource.OCMF;
                         break;
 
                     case EDL40Format.SessionContext:
                         method = new EDL40Crypt01(I18N, LookupMeter);
+                        source = VerifierSource.EDL40;
                         break;
 
                     case BSMFormat.SessionContext:
                         method = new BSMCrypt01(I18N, LookupMeter);
+                        source = VerifierSource.BSM;
                         break;
 
                     case EMHCrypt01.EDLXMLSessionContext:
                     case EMHCrypt01.SessionContext:
                         method = new EMHCrypt01(I18N, LookupMeter);
+                        source = VerifierSource.EMH;
                         break;
 
                     case GDFCrypt01.SessionContext:
                         method = new GDFCrypt01(I18N, LookupMeter);
+                        source = VerifierSource.GDF;
                         break;
 
                     case MennekesFormat.SessionContext:
                         method = new MennekesCrypt01(I18N, LookupMeter);
+                        source = VerifierSource.Mennekes;
                         break;
 
                     case ChargePointFormat.SessionContext:
                         method = new ChargePointCrypt01(I18N, LookupMeter);
+                        source = VerifierSource.ChargePoint;
                         break;
 
                     case PCDFFormat.SessionContext:
                         method = new PCDFCrypt01(I18N, LookupMeter);
+                        source = VerifierSource.PCDF;
                         break;
 
                 }
@@ -305,6 +333,8 @@ namespace cloud.charging.open.chargy.Formats
                            SessionVerificationResult.UnknownSessionFormat,
                            I18N.GetMultilanguageText("UnknownOrInvalidChargingSessionFormat")
                        );
+
+            ChargingSession.VerifiedBy.Add(source);
 
             try
             {

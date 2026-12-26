@@ -60,6 +60,12 @@ namespace cloud.charging.open.chargy
         public SessionVerificationResult  Status      { get; set; } = Status;
 
         /// <summary>
+        /// Whether no format claimed the file at all, in contrast to a format that
+        /// claimed it and found it invalid. A report calls the former "unsupported".
+        /// </summary>
+        internal Boolean                  IsUnrecognized { get; init; }
+
+        /// <summary>
         /// An optional multi-language description of the result.
         /// </summary>
         public I18NString?                Message     { get; set; } = Message;

@@ -221,7 +221,7 @@ namespace cloud.charging.open.chargy.IO
                            ?? new SessionCryptoResult(
                                   SessionVerificationResult.InvalidSessionFormat,
                                   I18N.GetMultilanguageText("UnknownOrInvalidChargeTransparencyRecord")
-                              );
+                              ) { IsUnrecognized = true };
 
             if (processedFiles.Count > 1 &&
                 MergeChargeTransparencyRecords(processedFiles) is ChargeTransparencyRecord mergedRecord)
@@ -1233,7 +1233,7 @@ namespace cloud.charging.open.chargy.IO
                 return new SessionCryptoResult(
                            SessionVerificationResult.InvalidSessionFormat,
                            I18N.GetMultilanguageText("UnknownOrInvalidJSONChargeTransparencyFormat")
-                       );
+                       ) { IsUnrecognized = true };
 
             }
 

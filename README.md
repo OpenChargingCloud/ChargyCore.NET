@@ -363,9 +363,32 @@ The portable cases derive from ChargyCore.TS revision `6df9d69`, corpus
 SHA-256 `c34c0b3c7e426637421971c7ab23050659aed9036d197659cd7e901e4bf0ce04`.
 VerificationReport.Read and FromMcbor support v6 and v7. Decision logs
 v2 and v3 bind each original producer's bytes. Reports read from storage
-remain non-fresh. The v7 schema requires TypeScript source paths and npm
-package identities. EvaluateV7Findings recomputes the non-software fields
-for comparison, without constructing a fictitious .NET software inventory.
+remain non-fresh. EvaluateV7Findings recomputes the non-software fields of a
+v7 report that another implementation or another build created.
+
+### Audit reports (v7)
+
+A v7 report also identifies the policy with its trust anchors, the billing
+data, and the software that computed it. It is only created on request:
+
+```csharp
+var report = await VerificationReport.Create(files, rules, reportVersion: 7);
+```
+
+`software.components` states the digests of all sources, those of the sibling
+repositories included, and the NuGet packages. To check it, keep the inventory
+of a build you trust, `VerificationInventory.Build.ToJSON()`, and authenticate
+it independently of the report:
+
+```csharp
+var trusted = VerificationInventory.Parse(inventoryJSON);
+var matches = trusted.Describes(report);
+```
+
+A report can claim any build. Only its signature says who claims it, and
+nothing in it proves which software ran. Source paths begin with the name of
+the directory a sibling repository was cloned into, so keep the names above.
+After changing a package, commit the updated `ChargyCore/packages.lock.json`.
 
 ### Digital calibration certificates
 
