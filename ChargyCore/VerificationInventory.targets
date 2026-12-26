@@ -30,6 +30,7 @@
       <OwnProject     ParameterType="System.String"                         Required="true" />
       <OwnRepository  ParameterType="System.String"                         Required="true" />
       <Output         ParameterType="System.String"                         Required="true" />
+      <Generated      ParameterType="System.String" />
     </ParameterGroup>
     <Task>
       <Using Namespace="System" />
@@ -42,6 +43,7 @@
         var pathComparison = Path.DirectorySeparatorChar == '\\' ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         var own            = Path.GetFullPath(OwnProject);
         var files          = Files.Select(item => Path.GetFullPath(item.ItemSpec)).ToList();
+        var generated      = string.IsNullOrEmpty(Generated) ? null : Path.GetFullPath(Generated) + Path.DirectorySeparatorChar;
         var repositories   = new Dictionary<string, string>(StringComparer.Ordinal);
 
         foreach (var project in Projects.Select(item => Path.GetFullPath(item.ItemSpec)).Concat(new[] { own }))
@@ -65,6 +67,10 @@
         using (var sha256 = SHA256.Create())
             foreach (var file in files)
             {
+
+                // With --artifacts-path the generated files are outside of the repositories.
+                if (generated != null && file.StartsWith(generated, pathComparison))
+                    continue;
 
                 var repository = repositories.FirstOrDefault(item => file.StartsWith(item.Value + Path.DirectorySeparatorChar, pathComparison));
                 if (repository.Key == null)
@@ -103,7 +109,8 @@
 
     <!-- Not outside of the target: the intermediate path is known only after the project file. -->
     <PropertyGroup>
-      <VerifierSourcesFile>$(MSBuildProjectDirectory)/$(IntermediateOutputPath)verifier-sources.txt</VerifierSourcesFile>
+      <VerifierSourcesFile>$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'verifier-sources.txt'))</VerifierSourcesFile>
+      <_VerifierGeneratedFiles Condition="'$(ArtifactsPath)' != ''">$([System.IO.Path]::Combine('$(ArtifactsPath)', 'obj'))</_VerifierGeneratedFiles>
     </PropertyGroup>
 
     <!-- The same global properties as in ResolveProjectReferences, so that no project is evaluated a second time. -->
@@ -123,7 +130,8 @@
                           Projects="@(_MSBuildProjectReferenceExistent->'%(FullPath)')"
                           OwnProject="$(MSBuildProjectFullPath)"
                           OwnRepository="ChargyCore.NET"
-                          Output="$(VerifierSourcesFile)" />
+                          Output="$(VerifierSourcesFile)"
+                          Generated="$(_VerifierGeneratedFiles)" />
 
     <ItemGroup>
       <EmbeddedResource Include="$(VerifierSourcesFile)" LogicalName="verifier-sources.txt" WithCulture="false" />
