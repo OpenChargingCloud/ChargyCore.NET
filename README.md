@@ -459,9 +459,11 @@ ML-DSA-44, ML-DSA-65 and ML-DSA-87.
 
 OCMF, however, is verified on exactly the curves ChargyCore.TS verifies it on, because
 Chargy Web, Desktop and Mobile run ChargyCore.TS and a charging session has to get the
-same verdict whichever Chargy checks it. A document signed on secp192k1, secp192r1,
-`brainpool256r1` or `brainpool384r1` is recognised and reported as `UnknownSignatureFormat`,
-as it is there. Of the algorithms that are verified, `secp384r1` paired with SHA-256 uses a
+same verdict whichever Chargy checks it. A document signed on `brainpool256r1` or
+`brainpool384r1` is recognised and reported as `UnknownSignatureFormat`, as it is there.
+In every format, a session with valid signatures on a 192 or 224 bit curve stays valid and
+gets the warning `Verification_OutdatedCryptography`: older meters in the field use them,
+but they are below the security level recommended today. Of the algorithms that are verified, `secp384r1` paired with SHA-256 uses a
 digest that does not match its curve — but meters were built that way and signed real
 charging sessions with it, so Chargy verifies them exactly as they were signed rather than
 "correcting" anything.

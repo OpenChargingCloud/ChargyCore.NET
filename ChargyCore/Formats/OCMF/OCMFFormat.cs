@@ -62,6 +62,11 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         private readonly OCMFSignatureValidator   validator  = new (I18N);
 
         /// <summary>
+        /// The OCMF versions this parser reads. OCMF 0.1 is SAFE reference data.
+        /// </summary>
+        private static readonly String[] knownVersions      = [ "0.1", "1.0", "1.1", "1.2", "1.3", "1.4" ];
+
+        /// <summary>
         /// The units an OCMF reading may be measured in.
         /// </summary>
         private static readonly String[] knownUnits         = [ "kWh", "Wh", "mOhm", "uOhm" ];
@@ -172,6 +177,11 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         /// Try to read a charge transparency record from one or more OCMF
         /// documents, verified against one or more candidate public keys.
         ///
+        /// A file can hold several charging sessions, also of the same user at the
+        /// same meter. Each becomes a session of its own. When some documents cannot
+        /// be read while others can, the record states the error
+        /// "OCMF_RECORDS_UNREADABLE" (ChargyCore.TS e601b37).
+        ///
         /// Several keys are not an exotic case: many meters sign the start and
         /// the end value of a session with a different key than the intermediate
         /// ones, and an operator may hold more than one key at a time while
@@ -216,13 +226,20 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                     validator.Validate(document, publicKeys, PublicKeyEncoding);
 
             // Documents that disagree about who was charging, on which meter, are
-            // not one charging session however they arrived. The first group is
-            // what gets returned: a file holding two unrelated sessions is a case
-            // the format detector resolves, not this parser.
-            var groups = GroupByIdentity(scanned.Documents);
+            // not one charging session however they arrived, and neither are two
+            // transactions of the same user.
+            var position      = new Dictionary<OCMFDocument, Int32>(ReferenceEqualityComparer.Instance);
+
+            for (var index = 0; index < scanned.Documents.Count; index++)
+                position.Add(scanned.Documents[index], index);
+
+            var transactions  = GroupByIdentity(scanned.Documents).
+                                    SelectMany(OCMFTransactions.Split).
+                                    OrderBy   (documents => position[documents[0]]).
+                                    ToArray   ();
 
             if (ExactEnvelope &&
-               (groups.Count             != 1            ||
+               (transactions.Length      != 1            ||
                 scanned.Documents.Count  != texts.Length ||
                 scanned.Documents.Where((document, index) => document.Raw != texts[index].Trim()).Any()))
             {
@@ -232,7 +249,114 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                        );
             }
 
-            return BuildChargeTransparencyRecord(groups[0], ContainerInfos);
+            var results  = transactions.Select(documents => BuildChargeTransparencyRecord(documents, ContainerInfos)).ToArray();
+            var records  = results.OfType<OCMFChargeTransparencyRecord>().ToArray();
+
+            if (records.Length == 0)
+                return results[0];
+
+            var record   = records.Length > 1
+                               ? CombineRecords(records)
+                               : records[0];
+
+            if (records.Length < results.Length || HasUnreadData(texts, scanned.Documents))
+                record.AddError(
+                    new Error(
+                        i18n.GetMultilanguageText("Verification_OCMFRecordsUnreadable"),
+                        SeverityLevel.High,
+                        "OCMF_RECORDS_UNREADABLE"
+                    )
+                );
+
+            return record;
+
+        }
+
+        #endregion
+
+
+        #region (private, static) CombineRecords(Records)
+
+        /// <summary>
+        /// One record for all charging sessions of a file. A statement about the whole
+        /// record is kept only when it holds for each session.
+        /// </summary>
+        /// <param name="Records">The records of the charging sessions, at least one.</param>
+        private static OCMFChargeTransparencyRecord CombineRecords(IReadOnlyList<OCMFChargeTransparencyRecord> Records)
+        {
+
+            var sessions  = Records.SelectMany(record => record.ChargingSessions).ToArray();
+
+            static DateTimeOffset InstantOf(String Timestamp)
+                => DateTimeOffset.Parse(Timestamp, CultureInfo.InvariantCulture);
+
+            var combined  = new OCMFChargeTransparencyRecord(
+                                "OCMF-" + Convert.ToHexStringLower(
+                                              SHA256.HashData(
+                                                  Encoding.UTF8.GetBytes(
+                                                      String.Join("\n", sessions.Select(session => session.Id))
+                                                  )
+                                              )
+                                          ),
+                                OCMFInfo.CommonTo([.. Records.Select(record => record.OCMF) ]),
+                                Records[0].Context,
+                                Records.Select(record => record.Begin).OfType<String>().OrderBy(InstantOf).FirstOrDefault(),
+                                Records.Select(record => record.End).  OfType<String>().OrderBy(InstantOf).LastOrDefault(),
+                                Certainty:  Records[0].Certainty,
+                                Status:     Records.All(record => record.Status == SessionVerificationResult.ValidSignature)
+                                                ? SessionVerificationResult.ValidSignature
+                                                : SessionVerificationResult.InvalidSignature
+                            );
+
+            static IEnumerable<T> Distinct<T>(IEnumerable<T> Values, Func<T, JToken> JSON)
+                => Values.DistinctBy(JSON, JToken.EqualityComparer);
+
+            foreach (var station in Distinct(Records.SelectMany(record => record.ChargingStations), station => station.ToJSON()))
+                combined.AddChargingStation(station);
+
+            foreach (var tariff  in Distinct(Records.SelectMany(record => record.ChargingTariffs),  tariff  => tariff. ToJSON()))
+                combined.AddChargingTariff(tariff);
+
+            foreach (var warning in Distinct(Records.SelectMany(record => record.Warnings),         warning => warning.ToJSON()))
+                combined.AddWarning(warning);
+
+            foreach (var session in sessions)
+                combined.AddChargingSession(session);
+
+            return combined;
+
+        }
+
+        #endregion
+
+        #region (private, static) HasUnreadData (Texts, Documents)
+
+        /// <summary>
+        /// Whether an entry holds something that was not read as an OCMF document.
+        /// </summary>
+        /// <param name="Texts">The texts given.</param>
+        /// <param name="Documents">The OCMF documents found in them.</param>
+        private static Boolean HasUnreadData(IEnumerable<String>        Texts,
+                                             IEnumerable<OCMFDocument>  Documents)
+        {
+
+            var read = Documents.Select(document => document.Raw).ToHashSet(StringComparer.Ordinal);
+
+            return Texts.Select(text => text.Trim()).Any(text => {
+
+                       if (text.Length == 0 || read.Contains(text))
+                           return false;
+
+                       // One document can be spread over several entries.
+                       if (read.Any(raw => raw.Contains(text, StringComparison.Ordinal)))
+                           return false;
+
+                       var rest = read.Aggregate(text, (remaining, raw) => remaining.Replace(raw, "", StringComparison.Ordinal));
+
+                       // Text around readable documents is no document of its own.
+                       return rest == text || OCMFHeaderRegex().IsMatch(rest);
+
+                   });
 
         }
 
@@ -321,6 +445,11 @@ namespace cloud.charging.open.chargy.Formats.OCMF
             // OCMF 0.1 called the signing device "VI"/"VV"; from 1.0 on the same
             // two facts are "GI"/"GV". Either way they describe the gateway that
             // relayed the readings, not the meter that took them.
+            // "FV" may be omitted: all supported 1.x versions are read alike.
+            if (payload["FV"] is JToken version &&
+               (version.Type != JTokenType.String || !knownVersions.Contains(version.Value<String>()!)))
+                return Invalid("Unknown OCMF version!");
+
             var formatVersion       = Text(payload, "FV");
             var gatewayInformation  = Text(payload, "GI") ?? Text(payload, "VI");
             var gatewaySerial       = Text(payload, "GS");
@@ -948,7 +1077,7 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
         #endregion
 
-        #region (private, static) ToISO8601 (Timestamp)
+        #region (internal, static) ToISO8601(Timestamp)
 
         /// <summary>
         /// Turn an OCMF timestamp into ISO 8601.
@@ -959,7 +1088,7 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         /// what the meter's own clock read.
         /// </summary>
         /// <param name="Timestamp">An OCMF timestamp.</param>
-        private static String ToISO8601(String Timestamp)
+        internal static String ToISO8601(String Timestamp)
 
             => OCMFOffsetRegex().Replace(Timestamp.Replace(',', '.'), "$1$2:$3");
 
@@ -1040,6 +1169,9 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
         [GeneratedRegex(@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2},\d{3}[+-]\d{4}$")]
         private static partial Regex OCMFTimestampRegex();
+
+        [GeneratedRegex(@"OCMF\s*\|")]
+        private static partial Regex OCMFHeaderRegex();
 
         [GeneratedRegex(@"([+-])(\d{2})(\d{2})$")]
         private static partial Regex OCMFOffsetRegex();

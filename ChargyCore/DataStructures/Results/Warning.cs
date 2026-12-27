@@ -32,8 +32,12 @@ namespace cloud.charging.open.chargy
     /// </summary>
     /// <param name="Message">A multi-language description of the warning.</param>
     /// <param name="Level">How severe the warning is.</param>
-    public class Warning(I18NString    Message,
-                         SeverityLevel Level = SeverityLevel.Low)
+    /// <param name="Code">A stable, language-neutral identifier the GUI can branch on, as an <see cref="Error"/> has.</param>
+    /// <param name="Details">Optional raw technical detail, e.g. the name of an algorithm. Not localized.</param>
+    public class Warning(I18NString     Message,
+                         SeverityLevel  Level    = SeverityLevel.Low,
+                         String?        Code     = null,
+                         String?        Details  = null)
     {
 
         #region Properties
@@ -48,6 +52,16 @@ namespace cloud.charging.open.chargy
         /// </summary>
         public SeverityLevel  Level      { get; } = Level;
 
+        /// <summary>
+        /// A stable, language-neutral identifier the GUI can branch on.
+        /// </summary>
+        public String?        Code       { get; } = Code;
+
+        /// <summary>
+        /// Optional raw technical detail, e.g. the name of an algorithm.
+        /// </summary>
+        public String?        Details    { get; } = Details;
+
         #endregion
 
 
@@ -57,11 +71,22 @@ namespace cloud.charging.open.chargy
         /// Return a JSON representation of this warning.
         /// </summary>
         public JObject ToJSON()
+        {
 
-            => new (
-                   new JProperty("level",    Level.AsText()),
-                   new JProperty("message",  Message.ToJSON())
-               );
+            var json = new JObject(
+                           new JProperty("level",    Level.AsText()),
+                           new JProperty("message",  Message.ToJSON())
+                       );
+
+            if (Code    is not null)
+                json.Add(new JProperty("code",     Code));
+
+            if (Details is not null)
+                json.Add(new JProperty("details",  Details));
+
+            return json;
+
+        }
 
         #endregion
 
@@ -72,7 +97,7 @@ namespace cloud.charging.open.chargy
         /// </summary>
         public override String ToString()
 
-            => $"{Level.AsText()}: {Message.FirstText()}";
+            => $"{Level.AsText()}: {Message.FirstText()}{(Details is not null ? $" ({Details})" : "")}";
 
         #endregion
 

@@ -93,19 +93,23 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         /// rather than as a bad signature — the difference between "this cannot
         /// be checked here" and "this charging session is not what it claims".
         ///
-        /// The two secp192 curves and the two brainpool curves have no curve here
-        /// on purpose. ChargyCore.TS does not verify them, and Chargy Web, Desktop
-        /// and Mobile all run ChargyCore.TS: an EV driver has to get the same
-        /// answer from this port as from those, even though BouncyCastle could
-        /// check these curves. The curve each of them would be is kept in the
-        /// comment beside it, should ChargyCore.TS ever add them.
+        /// The two brainpool curves have no curve here on purpose. ChargyCore.TS
+        /// does not verify them, and Chargy Web, Desktop and Mobile all run
+        /// ChargyCore.TS: an EV driver has to get the same answer from this port
+        /// as from those, even though BouncyCastle could check these curves. The
+        /// curve each of them would be is kept in the comment beside it, should
+        /// ChargyCore.TS ever add them.
+        ///
+        /// The two secp192 curves are outdated, but in use by stations in the
+        /// field. Both implementations verify them (upstream abfdc36), and the
+        /// record processor adds a warning to such a session.
         /// </summary>
         private static readonly OCMFSignatureAlgorithm[] known = [
 
             // The OCMF standard algorithms.
             new ("ECDSA-secp256r1-SHA256",       "secp256r1",        "SHA256",  "SHA256"),
-            new ("ECDSA-secp192k1-SHA256",       null,               "SHA256",  "SHA256"),                  // secp192k1
-            new ("ECDSA-secp192r1-SHA256",       null,               "SHA256",  "SHA256, 256 Bits, hex"),   // secp192r1
+            new ("ECDSA-secp192k1-SHA256",       "secp192k1",        "SHA256",  "SHA256"),
+            new ("ECDSA-secp192r1-SHA256",       "secp192r1",        "SHA256",  "SHA256, 256 Bits, hex"),
             new ("ECDSA-secp256k1-SHA256",       "secp256k1",        "SHA256",  "SHA256, 256 Bits, hex"),
             new ("ECDSA-brainpool256r1-SHA256",  null,               "SHA256",  "SHA256, 256 Bits, hex"),   // brainpoolP256r1
 

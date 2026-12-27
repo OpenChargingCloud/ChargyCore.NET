@@ -27,14 +27,10 @@ namespace cloud.charging.open.chargy.tests.Formats
     /// <summary>
     /// Tests for the two secp192 curves of OCMF.
     ///
-    /// ChargyCore.TS recognises "ECDSA-secp192k1-SHA256" and
-    /// "ECDSA-secp192r1-SHA256" but does not verify either: its JavaScript curve
-    /// library does not carry them, and it reports UnknownSignatureFormat.
-    /// BouncyCastle could check them, and this port did so for a while. It no
-    /// longer does, because Chargy Web, Desktop and Mobile run ChargyCore.TS and
-    /// an EV driver must get the same answer from every Chargy. A genuine
-    /// signature and a forged one are therefore both UnknownSignatureFormat —
-    /// "this cannot be checked", never "this is valid".
+    /// They are outdated, but stations in the field sign with them. Both
+    /// implementations verify them since ChargyCore.TS abfdc36; until then both
+    /// answered UnknownSignatureFormat. The warning such a session gets is tested
+    /// in OutdatedCryptographyTests.
     /// </summary>
     [TestFixture]
     public class OCMFSecp192Tests : AChargyTests
@@ -56,24 +52,21 @@ namespace cloud.charging.open.chargy.tests.Formats
         #endregion
 
 
-        #region BothSecp192Curves_AreRecognizedButNotVerified(CurveName, SA, Tampered)
+        #region BothSecp192Curves_AreVerified(CurveName, SA, Tampered)
 
         /// <summary>
-        /// Both algorithms are known, carry no curve, and a document signed on
-        /// them is an unknown signature format whether its signature is genuine
-        /// or the payload was changed after signing.
+        /// A genuine signature is valid, and one over a changed payload is not.
         /// </summary>
         [TestCase("secp192k1", "ECDSA-secp192k1-SHA256", false)]
         [TestCase("secp192r1", "ECDSA-secp192r1-SHA256", false)]
         [TestCase("secp192k1", "ECDSA-secp192k1-SHA256", true)]
         [TestCase("secp192r1", "ECDSA-secp192r1-SHA256", true)]
-        public void BothSecp192Curves_AreRecognizedButNotVerified(String   CurveName,
-                                                                  String   SA,
-                                                                  Boolean  Tampered)
+        public void BothSecp192Curves_AreVerified(String   CurveName,
+                                                  String   SA,
+                                                  Boolean  Tampered)
         {
 
-            Assert.That(OCMFSignatureAlgorithm.TryGet(SA),             Is.Not.Null);
-            Assert.That(OCMFSignatureAlgorithm.TryGet(SA)!.CurveName,  Is.Null);
+            Assert.That(OCMFSignatureAlgorithm.TryGet(SA)?.CurveName,  Is.EqualTo(CurveName));
 
             var (publicKeyHEX, signatureHEX) = OCMFTestSigner.Sign(CurveName, payload);
 
@@ -81,8 +74,8 @@ namespace cloud.charging.open.chargy.tests.Formats
             var document = scanner.Scan([ $"OCMF|{signed}|{{\"SD\":\"{signatureHEX}\",\"SA\":\"{SA}\"}}" ]).Documents[0];
 
             Assert.Multiple(() => {
-                Assert.That(validator.Validate(document, publicKeyHEX, "hex"),  Is.EqualTo(VerificationResult.UnknownSignatureFormat));
-                Assert.That(document.Errors.Select(error => error.Code),       Does.Contain("Verification_UnknownSignatureFormat"));
+                Assert.That(validator.Validate(document, publicKeyHEX, "hex"),  Is.EqualTo(Tampered ? VerificationResult.InvalidSignature : VerificationResult.ValidSignature));
+                Assert.That(document.Errors.Select(error => error.Code),       Is.EqualTo(Tampered ? [ "Verification_SignatureMismatch" ] : Array.Empty<String>()));
             });
 
         }

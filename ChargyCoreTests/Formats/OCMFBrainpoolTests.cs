@@ -52,8 +52,6 @@ namespace cloud.charging.open.chargy.tests.Formats
         /// The OCMF algorithms ChargyCore.TS recognises but does not verify.
         /// </summary>
         private static readonly String[] notVerifiedByChargyCoreTS = [
-            "ECDSA-secp192k1-SHA256",
-            "ECDSA-secp192r1-SHA256",
             "ECDSA-brainpool256r1-SHA256",
             "ECDSA-brainpool384r1-SHA256",
             "ECDSA-brainpool384r1-SHA384"

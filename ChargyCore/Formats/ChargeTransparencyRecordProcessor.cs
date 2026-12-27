@@ -158,6 +158,22 @@ namespace cloud.charging.open.chargy.Formats
 
                 var verificationResult = Verify(chargingSession, LookupMeter);
 
+                #region Valid signatures on curves that are too short today
+
+                // On the session, not the record: the result of the check is the same,
+                // and the counters of a verification report cover the warnings of the record.
+                if (SessionDimensions.OutdatedSignatureAlgorithms(chargingSession) is { Count: > 0 } outdated)
+                    verificationResult.AddWarning(
+                        new Warning(
+                            I18N.GetMultilanguageText("Verification_OutdatedCryptography"),
+                            SeverityLevel.Medium,
+                            "Verification_OutdatedCryptography",
+                            String.Join(", ", outdated)
+                        )
+                    );
+
+                #endregion
+
                 var signatureStatus = verificationResult.Status;
                 var energy = AssessEnergy(chargingSession);
 

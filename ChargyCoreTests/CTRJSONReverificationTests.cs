@@ -183,19 +183,22 @@ namespace cloud.charging.open.chargy.tests
         }
 
         [Test]
-        public async Task OCMF_VerifiesASessionOfSeveralSignedDocumentsEachReadingWithItsDocumentsCounter()
+        public async Task OCMF_VerifiesEveryReadingWithTheCounterOfItsDocument()
         {
 
             var record = await ImportFixture("KEBA/KEBA_container.xml");
 
             Assert.That(SessionStatus(record), Is.EqualTo(SessionVerificationResult.ValidSignature));
 
-            foreach (var value in record.ChargingSessions[0].Measurements.SelectMany(measurement => measurement.Values).OfType<OCMFMeasurementValue>())
+            Assert.That(record.ChargingSessions, Has.Count.EqualTo(100));
+
+            foreach (var value in record.ChargingSessions.SelectMany(session => session.Measurements).SelectMany(measurement => measurement.Values).OfType<OCMFMeasurementValue>())
                 Assert.That("T" + value.Pagination, Is.EqualTo(value.Document.Payload["PG"]?.Value<String>()));
 
             var again = await ImportAgain(Export(record));
 
-            Assert.That(SessionStatus(again), Is.EqualTo(SessionVerificationResult.ValidSignature), VerificationReport.Format(again));
+            Assert.That(again.ChargingSessions.Select(session => session.VerificationResult?.Status),
+                        Has.Exactly(100).EqualTo(SessionVerificationResult.ValidSignature), VerificationReport.Format(again));
 
         }
 
