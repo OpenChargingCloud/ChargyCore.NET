@@ -1960,6 +1960,20 @@ package that this port wrote before for such an input is therefore no longer rep
 
 1237 tests pass.
 
+### `488b072`…`9e858ba` — the other side compares native v7
+
+Baseline moves to `9e858ba`. Nothing to port: no source, schema, fixture or translation
+changed. Upstream now documents that this port creates v7 itself (`e486f24`), and its
+differential test compares these reports instead of only their findings (`51679cc`).
+
+Since `9e858ba` upstream's manual CI job runs that test against this port at `9a82a4e`.
+All eleven cases match, v6 and v7 included. The job names exact commits of this repository
+and its siblings, so they have to be moved there after a change that affects reports.
+
+The test builds with `--artifacts-path`, and that failed with the inventory as first
+written: generated files were then outside of every repository. They are skipped since
+`b7fecba`, and CI now collects the inventory both ways and compares the two.
+
 ---
 
 ## 7c. Known limitations of this port
