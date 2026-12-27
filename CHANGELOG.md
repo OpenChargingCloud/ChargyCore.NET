@@ -51,7 +51,7 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
   total-energy plausibility decision.
 
 - **The port of [ChargyCore.TS](https://github.com/OpenChargingCloud/ChargyCore.TS)**,
-  following upstream up to `488b072` (after v0.27.0). Every one of the shared test fixtures is
+  following upstream up to `9e858ba` (after v0.27.0). Every one of the shared test fixtures is
   byte-identical with upstream, and the verification reports are compared line by line
   against upstream's golden files.
 

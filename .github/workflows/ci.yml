@@ -154,6 +154,21 @@ jobs:
         working-directory: ChargyCore.NET
         run: dotnet build ChargyCore.slnx --configuration Release
 
+      # A v7 report lists the sources it was built from. With --artifacts-path
+      # the generated files are outside of every repository, which once failed
+      # the build of ChargyCore.TS's differential test while this workflow was
+      # green. Only the inventory is collected again, so nothing is compiled a
+      # second time. Where the output goes must not change what is listed.
+      - name: Source inventory does not depend on the output directory
+        shell: bash
+        working-directory: ChargyCore.NET
+        run: |
+          dotnet build ChargyCore/ChargyCore.csproj --configuration Release -t:InventoryVerifierSources --artifacts-path "$RUNNER_TEMP/inventory"
+          inventory="$RUNNER_TEMP/inventory/obj/ChargyCore/release/verifier-sources.txt"
+          test -s "$inventory"
+          cmp ChargyCore/obj/Release/net11.0/verifier-sources.txt "$inventory"
+          echo "$(wc -l < "$inventory") sources, the same in both builds"
+
       # TRX alongside the console log. The console says whether the suite passed
       # and very little else: which test failed takes grepping the step log, and
       # reading that needs a signed-in browser session once the run is not the
