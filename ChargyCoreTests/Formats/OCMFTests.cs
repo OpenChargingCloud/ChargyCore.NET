@@ -118,17 +118,15 @@ namespace cloud.charging.open.chargy.tests.Formats
 
         #endregion
 
-        #region SAFETestdata04_IsSignedOnACurveChargyCoreTSDoesNotVerify()
+        #region SAFETestdata04_TwoSessionsSignedOnSecp192k1()
 
         /// <summary>
-        /// SAFE-Testdata-04 is signed with "ECDSA-secp192k1-SHA256". ChargyCore.TS
-        /// recognises that algorithm but does not verify it, so it reports
-        /// UnknownSignatureFormat. This port answers the same, although
-        /// BouncyCastle could check the curve: Chargy Web, Desktop and Mobile run
-        /// ChargyCore.TS, and an EV driver must get the same answer from both.
+        /// SAFE-Testdata-04 is signed with "ECDSA-secp192k1-SHA256" and holds two
+        /// charging sessions. Both verify; see OutdatedCryptographyTests for the
+        /// warning about the curve.
         /// </summary>
         [Test]
-        public Task SAFETestdata04_IsSignedOnACurveChargyCoreTSDoesNotVerify()
+        public Task SAFETestdata04_TwoSessionsSignedOnSecp192k1()
 
             => ExpectReport(
                    "SAFE/SAFE-Testdata-04.xml",

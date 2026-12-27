@@ -130,8 +130,6 @@ namespace cloud.charging.open.chargy.tests.Formats
         /// ChargyCore.TS answers UnknownSignatureFormat for these, whatever the
         /// key, and so does this port (see OCMFSignatureAlgorithm).
         /// </summary>
-        [TestCase("ECDSA-secp192k1-SHA256")]
-        [TestCase("ECDSA-secp192r1-SHA256")]
         [TestCase("ECDSA-brainpool256r1-SHA256")]
         [TestCase("ECDSA-brainpool384r1-SHA256")]
         [TestCase("ECDSA-brainpool384r1-SHA384")]

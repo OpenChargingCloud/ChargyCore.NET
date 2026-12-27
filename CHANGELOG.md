@@ -51,7 +51,7 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
   total-energy plausibility decision.
 
 - **The port of [ChargyCore.TS](https://github.com/OpenChargingCloud/ChargyCore.TS)**,
-  following upstream up to `9e858ba` (after v0.27.0). Every one of the shared test fixtures is
+  following upstream up to `abfdc36` (after v0.27.0). Every one of the shared test fixtures is
   byte-identical with upstream, and the verification reports are compared line by line
   against upstream's golden files.
 
@@ -62,8 +62,20 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
     P-384, P-521, brainpoolP256r1 and brainpoolP384r1; Ed25519 and Ed448;
     ML-DSA-44, ML-DSA-65 and ML-DSA-87, with FIPS 204 context strings. OCMF
     verifies exactly the algorithms ChargyCore.TS verifies: a document signed on
-    secp192k1, secp192r1, brainpool256r1 or brainpool384r1 is recognised and
-    reported as `UnknownSignatureFormat`, as in Chargy Web, Desktop and Mobile.
+    brainpool256r1 or brainpool384r1 is recognised and reported as
+    `UnknownSignatureFormat`, as in Chargy Web, Desktop and Mobile.
+  - **Outdated curves:** a session with valid signatures on a 192 or 224 bit curve
+    gets the warning `Verification_OutdatedCryptography` in its `verificationResult`,
+    with the algorithms in `details`. The verification result and the reports do not
+    change. `Warning` has the optional properties `Code` and `Details` for this.
+  - **OCMF files with several charging sessions:** each transaction is a session of its
+    own, found by its begin and end readings in the order of the signed counter `PG`.
+    Records of the file that cannot be read are stated as `OCMF_RECORDS_UNREADABLE`.
+    An OCPI envelope describes one session, so several in it are refused. A gap in `PG`
+    makes a session `incomplete`, its signatures stay valid. A single reading of a
+    further register is accepted when its signed document also states the begin and the
+    end of the transaction, as KEBA stations write it. An OCMF version other than 0.1
+    and 1.0 to 1.4 is refused.
   - **Same answers as ChargyCore.TS** where the cross-platform conformance suite
     compares them: a public key file given alone names its algorithm as upstream
     does (`ecPublicKey` and `secp256r1`, with their object identifiers), and an OCMF
@@ -240,7 +252,6 @@ are on records upstream declines to judge at all.
 - A public key with explicit curve parameters is read here and refused upstream.
 - A calibration laboratory key pinned with a `laboratoryCode` counts only for the
   certificates of that laboratory; upstream records the code without comparing it.
-- Verification reports v7 are read and recomputed, but not created.
 - SML lists may nest at most 64 levels, because a deeper recursion ends a .NET process
   instead of raising an exception.
 - An OCMF loss compensation is carried only when both `LR` and `LU` are present, and

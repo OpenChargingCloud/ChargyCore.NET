@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using cloud.charging.open.chargy.Audit;
 using Newtonsoft.Json.Linq;
 using cloud.charging.open.chargy.EV;
 using cloud.charging.open.chargy.Formats.OCMF;
@@ -34,21 +35,23 @@ public sealed record SessionDimensions(
         var order = session.Measurements.Count == 0 ? skipped : "increasing";
         var completeness = status == S.AtLeastTwoMeasurementsRequired ? "incomplete" :
                            ocmf && session.Measurements.Count != 0 ? "complete" : skipped;
+        var supplementary = ocmf ? OCMFSeries.Supplementary(session.Measurements) : null;
         for (var i = 0; i < session.Measurements.Count; i++)
         {
             var values = session.Measurements[i].Values;
-            if (ocmf && completeness != "incomplete")
+            // The document of a single further reading states the begin and the end itself.
+            var single = supplementary?.Contains(session.Measurements[i]) == true;
+            if (ocmf && !single && completeness != "incomplete")
             {
                 // The series as the record shows it. Whether that is what was signed, is the verdict on the signature.
                 var shown = (session.SourceJSON?["measurements"] as JArray)?.ElementAtOrDefault(i)?["values"] as JArray;
                 var tx = values.Select((v, j) => (v as OCMFMeasurementValue ?? v.ReverifiedOCMF)?.Transaction
                                                      ?? (shown?.ElementAtOrDefault(j) as JObject)?["transaction"]?.Value<String>()).ToArray();
-                static Boolean Stop(String? t) => t is "E" or "L" or "R" or "A" or "P";
                 if (tx.Length < 2)
                     completeness = "incomplete";
                 else if (tx.All(t => t is null))
                     completeness = skipped;
-                else if (tx[0] != "B" || !Stop(tx[^1]) || tx[1..^1].Any(t => t == "B" || Stop(t)))
+                else if (tx[0] != "B" || !OCMFSeries.IsStopCode(tx[^1]) || tx[1..^1].Any(t => t == "B" || OCMFSeries.IsStopCode(t)))
                     completeness = "incomplete";
                 else if (tx.Contains(null))
                     completeness = skipped;
@@ -58,7 +61,11 @@ public sealed record SessionDimensions(
             {
                 var value = values[j];
                 var stamp = value.Timestamp.Replace(',', '.');
-                if (values.Count < 2 || !Regex.IsMatch(stamp, @"\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?(?:Z|[+-]\d\d:?\d\d)\z") ||
+                if (single)
+                {
+                    // One reading has no order.
+                }
+                else if (values.Count < 2 || !Regex.IsMatch(stamp, @"\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?(?:Z|[+-]\d\d:?\d\d)\z") ||
                     !DateTimeOffset.TryParse(stamp, CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
                 {
                     if (order != "non-increasing") order = skipped;
@@ -77,6 +84,9 @@ public sealed record SessionDimensions(
             }
             if (values.Count == 0 && order != "non-increasing") order = skipped;
         }
+
+        // A signed document is missing. The signatures of the others stay valid.
+        if (ocmf && OCMFSeries.HasPaginationGap(session.Measurements)) completeness = "incomplete";
 
         var valid = readings.Any(r => r.Outcome == "valid");
         var signature = scope switch {
@@ -100,5 +110,26 @@ public sealed record SessionDimensions(
                                  ev.EVConfirmationResults is not { Count: > 0 } && ev.ScheduledReadingResults is not { Count: > 0 };
         return new(status, format, completeness, order, scope, signature, readings, key, skipped, plausibility, energy,
                    onlyUnevaluatedDCC ? null : ev?.Status, ev?.ReconciliationResult?.Charge?.Verdict ?? skipped, ev?.ReconciliationResult?.Discharge?.Verdict ?? skipped);
+    }
+
+    /// <summary>
+    /// Algorithms of valid signatures of this session whose curve has less than the
+    /// security level recommended today: the 192 and 224 bit curves of older meters.
+    /// </summary>
+    internal static IReadOnlyList<String> OutdatedSignatureAlgorithms(ChargingSession session)
+    {
+        static String? Algorithm(Object signed) => ReplayFacts.Material.TryGetValue(signed, out var material) ? material.Algorithm : null;
+
+        // ChargePoint signs the session, the other formats sign readings. The document
+        // of a valid OCMF reading is the one it was verified with, never one a file states.
+        return [.. session.Measurements.SelectMany(measurement => measurement.Values).
+                                        Where     (value => value.Result?.Status == R.ValidSignature).
+                                        Select    (value => Algorithm(value.Result!) ?? OCMFSeries.ReadingOf(value)?.Document.SignatureAlgorithmName).
+                                        Append    (Algorithm(session)).
+                                        OfType<String>().
+                                        Where     (name => name.StartsWith("ECDSA-secp192", StringComparison.Ordinal) ||
+                                                           name.StartsWith("ECDSA-secp224", StringComparison.Ordinal)).
+                                        Distinct  (StringComparer.Ordinal).
+                                        Order     (StringComparer.Ordinal)];
     }
 }

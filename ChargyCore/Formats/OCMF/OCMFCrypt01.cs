@@ -56,7 +56,9 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         ///
         /// A session needs at least two readings: one reading proves a meter
         /// stood at some value at some moment, which says nothing about how much
-        /// energy was delivered. And the session is only as good as its worst
+        /// energy was delivered. A single reading of a further register is accepted
+        /// when its signed document also states the begin and the end of the
+        /// transaction (<see cref="OCMFSeries.Supplementary"/>). And the session is only as good as its worst
         /// reading — the first reading that is not a valid signature decides,
         /// because a session where half the evidence holds is not half-verified.
         /// The same holds across measurements: the first one that fails decides
@@ -68,10 +70,12 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
             SessionVerificationResult? sessionResult = null;
 
+            var supplementary = OCMFSeries.Supplementary(ChargingSession.Measurements);
+
             foreach (var measurement in ChargingSession.Measurements)
             {
 
-                if (measurement.Values.Count <= 1)
+                if (measurement.Values.Count <= 1 && !supplementary.Contains(measurement))
                 {
                     sessionResult = CombineSessionStatus(sessionResult, SessionVerificationResult.AtLeastTwoMeasurementsRequired);
                     continue;
@@ -104,6 +108,14 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                     if (measurementStatus != SessionVerificationResult.ValidSignature)
                         break;
 
+                }
+
+                // The document read again decides, not the copy a CTR JSON file states.
+                if (measurementStatus == SessionVerificationResult.ValidSignature &&
+                    measurement.Values.Count == 1 &&
+                    !OCMFSeries.Supplementary(ChargingSession.Measurements).Contains(measurement))
+                {
+                    measurementStatus = SessionVerificationResult.AtLeastTwoMeasurementsRequired;
                 }
 
                 sessionResult = CombineSessionStatus(sessionResult, measurementStatus);

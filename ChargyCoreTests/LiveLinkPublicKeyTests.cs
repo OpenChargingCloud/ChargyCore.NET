@@ -225,19 +225,17 @@ namespace cloud.charging.open.chargy.tests
 
         #endregion
 
-        #region ASecp192r1MeterKeyIsReadButItsOCMFSignaturesAreNotVerified(Encodings)
+        #region ASecp192r1MeterKeyIsReadAndItsOCMFSignaturesAreVerified(Encodings)
 
         /// <summary>
         /// The way those curves do travel: a SubjectPublicKeyInfo, which names the
         /// curve by its object identifier, or the bare point next to an algorithm
-        /// that names the curve. The key is read; the OCMF signatures it would
-        /// check are an unknown signature format all the same, because
-        /// ChargyCore.TS does not verify "ECDSA-secp192r1-SHA256" and every Chargy
-        /// has to give the same answer.
+        /// that names the curve. The OCMF signatures are verified with it, and the
+        /// session gets the warning about the outdated curve.
         /// </summary>
         [TestCase("SubjectPublicKeyInfo")]
         [TestCase("ECPoint")]
-        public void ASecp192r1MeterKeyIsReadButItsOCMFSignaturesAreNotVerified(String Structure)
+        public void ASecp192r1MeterKeyIsReadAndItsOCMFSignaturesAreVerified(String Structure)
         {
 
             var keyPair    = OCMFTestSigner.NewKeyPair("secp192r1");
@@ -251,10 +249,11 @@ namespace cloud.charging.open.chargy.tests
             var record     = MeterValues(SignedWith(keyPair, "ECDSA-secp192r1-SHA256", meterKey));
 
             Assert.Multiple(() => {
-                Assert.That(StatusesOf(record),                                     Is.All.EqualTo(VerificationResult.UnknownSignatureFormat), VerificationReport.Format(record));
+                Assert.That(StatusesOf(record),                                     Is.All.EqualTo(VerificationResult.ValidSignature), VerificationReport.Format(record));
                 // Every reading of the session, each signed anew.
                 Assert.That(StatusesOf(record),                                     Has.Length.EqualTo(StatusesOf(MeterValues(LiveLink())).Length));
-                Assert.That(record.ChargingSessions[0].VerificationResult?.Status,  Is.EqualTo(SessionVerificationResult.UnknownSignatureFormat));
+                Assert.That(record.ChargingSessions[0].VerificationResult?.Status,  Is.EqualTo(SessionVerificationResult.ValidSignature));
+                Assert.That(record.ChargingSessions[0].VerificationResult?.Warnings.Select(warning => warning.Details), Is.EqualTo(new[] { "ECDSA-secp192r1-SHA256" }));
             });
 
         }

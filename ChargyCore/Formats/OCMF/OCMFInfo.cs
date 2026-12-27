@@ -113,6 +113,51 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         #endregion
 
 
+        #region (static) CommonTo(Infos)
+
+        /// <summary>
+        /// What all of the given payloads state alike. A field of one charging session
+        /// must not appear to describe another one.
+        /// </summary>
+        /// <param name="Infos">The information of at least one charging session.</param>
+        public static OCMFInfo CommonTo(IReadOnlyCollection<OCMFInfo> Infos)
+        {
+
+            T? Common<T>(Func<OCMFInfo, T?>      Select,
+                         Func<T, JToken>?        JSON  = null) where T : class
+            {
+
+                var first = Select(Infos.First());
+
+                return first is not null &&
+                       Infos.All(info => Select(info) is T other &&
+                                         (JSON is null ? other.Equals(first) : JToken.DeepEquals(JSON(other), JSON(first))))
+                           ? first
+                           : null;
+
+            }
+
+            return new OCMFInfo {
+                       FormatVersion                  = Common(info => info.FormatVersion),
+                       GatewayInformation             = Common(info => info.GatewayInformation),
+                       GatewaySerial                  = Common(info => info.GatewaySerial),
+                       GatewayVersion                 = Common(info => info.GatewayVersion),
+                       MeterVendor                    = Common(info => info.MeterVendor),
+                       MeterModel                     = Common(info => info.MeterModel),
+                       MeterSerial                    = Common(info => info.MeterSerial),
+                       MeterFirmware                  = Common(info => info.MeterFirmware),
+                       TariffText                     = Common(info => info.TariffText),
+                       TariffTextInterpretation       = Common(info => info.TariffTextInterpretation, tariff => tariff.ToJSON()),
+                       ControllerFirmwareVersion      = Common(info => info.ControllerFirmwareVersion),
+                       LossCompensation               = Common(info => info.LossCompensation,         losses => losses.ToJSON()),
+                       ChargePointIdentificationType  = Common(info => info.ChargePointIdentificationType),
+                       ChargePointIdentification      = Common(info => info.ChargePointIdentification)
+                   };
+
+        }
+
+        #endregion
+
         #region ToJSON()
 
         /// <summary>

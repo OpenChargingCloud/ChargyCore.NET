@@ -42,8 +42,8 @@ namespace cloud.charging.open.chargy.tests.Formats
         /// <summary>
         /// A KEBA charging station's readings inside a SAFE XML container.
         ///
-        /// One charging session with 190 readings under a single signature, which
-        /// is what makes it worth having: every other OCMF fixture holds a handful.
+        /// One hundred charging sessions of one user at one meter. Each signed record
+        /// also states a single value of a further register.
         /// </summary>
         [Test]
         public Task KEBAWithinASAFEContainer()
