@@ -197,6 +197,19 @@ jobs:
           name: test-results-${{ matrix.leg }}
           path: ChargyCore.NET/artifacts/*.trx
 
+      # The lock file also names what the sibling repositories depend on, and they
+      # are not pinned. When one of them changes that, the restore rewrites the
+      # file, and every build calls its commit "-dirty" until it is committed.
+      # After the tests, so that their verdict on the new sibling is not lost.
+      - name: The lock file is up to date
+        shell: bash
+        working-directory: ChargyCore.NET
+        run: |
+          if ! git diff --exit-code -- ChargyCore/packages.lock.json; then
+            echo "::error file=ChargyCore/packages.lock.json::A dependency changed, here or in a sibling repository. Restore and commit the file."
+            exit 1
+          fi
+
       # Project by project rather than the whole solution: Styx, COSE.NET and Hermod are in
       # the solution too, and packing them here would build other people's
       # projects into this repository's artifacts.
@@ -226,6 +239,7 @@ jobs:
         if: matrix.leg == 'debian-13-container'
         shell: bash
         run: |
+          git -C ChargyCore.NET status --porcelain
           test -z "$(git -C ChargyCore.NET status --porcelain)"
 
           mkdir publish-check
