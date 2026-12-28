@@ -51,7 +51,7 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
   total-energy plausibility decision.
 
 - **The port of [ChargyCore.TS](https://github.com/OpenChargingCloud/ChargyCore.TS)**,
-  following upstream up to `abfdc36` (after v0.27.0). Every one of the shared test fixtures is
+  following upstream up to `1c8ce4e` (after v0.27.0). Every one of the shared test fixtures is
   byte-identical with upstream, and the verification reports are compared line by line
   against upstream's golden files.
 
@@ -68,6 +68,12 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
     gets the warning `Verification_OutdatedCryptography` in its `verificationResult`,
     with the algorithms in `details`. The verification result and the reports do not
     change. `Warning` has the optional properties `Code` and `Details` for this.
+    Authorized meter keys can be on `secp192k1` and `secp192r1` as well.
+  - **ISA-EDL40 transactions without their end:** the meter signs whether a document is
+    from the start, the course or the end of a transaction. A session with valid
+    signatures but none from the end gets the warning
+    `Verification_TransactionNotCompleted`, with `START` or `UPDATE` in `details`. The
+    verification result, `Completeness` and the reports do not change.
   - **OCMF files with several charging sessions:** each transaction is a session of its
     own, found by its begin and end readings in the order of the signed counter `PG`.
     Records of the file that cannot be read are stated as `OCMF_RECORDS_UNREADABLE`.

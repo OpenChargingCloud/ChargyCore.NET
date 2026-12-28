@@ -174,6 +174,20 @@ namespace cloud.charging.open.chargy.Formats
 
                 #endregion
 
+                #region An ISA-EDL40 transaction without its signed end
+
+                if (SessionDimensions.UnfinishedISATransaction(chargingSession) is { } lastDocument)
+                    verificationResult.AddWarning(
+                        new Warning(
+                            I18N.GetMultilanguageText("Verification_TransactionNotCompleted"),
+                            SeverityLevel.Medium,
+                            "Verification_TransactionNotCompleted",
+                            lastDocument
+                        )
+                    );
+
+                #endregion
+
                 var signatureStatus = verificationResult.Status;
                 var energy = AssessEnergy(chargingSession);
 

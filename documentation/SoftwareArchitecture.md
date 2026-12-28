@@ -18,9 +18,15 @@ It is the legal duty of charging station vendors and operators to provide all re
 
 To keep the metrologically relevant verification code minimal, auditable, and strictly separated from presentation logic, the Chargy architecture is split into three layers:
 
-1. **`ChargyCore.TS` (`@open-charging-cloud/chargy-core`)** — 100% DOM- and HTML-free metrological parsing, signature verification (`@noble/curves`, `@noble/hashes`, `@noble/post-quantum`, strict ASN.1 DER), and immutable detail models (`IMeasurementDetailModel`).
-2. **`ChargyGUI.TS` (`@open-charging-cloud/chargy-gui`)** — Safe, XSS-free DOM rendering of measurement details and shared WWCP-POI trust & verification UI panels.
+1. **`ChargyCore.TS` (`@open-charging-cloud/chargy-core`)** — metrological parsing, signature verification (`@noble/curves`, `@noble/hashes`, `@noble/post-quantum`, strict ASN.1 DER), and typed detail models (`IMeasurementDetailModel`).
+2. **`ChargyGUI.TS` (`@open-charging-cloud/chargy-gui`)** — DOM rendering of measurement details and shared WWCP-POI trust & verification UI panels.
 3. **Platform Shells (`ChargyWebApp`, `ChargyDesktopApp`, `ChargyMobileApp`)** — Thin Browser, Electron, and Apache Cordova host applications.
+
+The Core package includes input adapters. XML parsing uses `DOMParser` and
+the browser QR reader uses canvas. The Node and browser builds each combine
+verification, adapters and extensions. Shared functions such as energy
+conversion and key decoding must be included in change assessment. See
+[the audit guide](AUDIT.md) for the scope of each review.
 
 ## Stakeholders
 
@@ -41,7 +47,7 @@ Chargy operates within a highly regulated environment. The following constraints
 
 | Constraint | Description, Background |
 |------------|-------------------------|
-| Cross-Platform Runtimes | `ChargyCore.TS` must run identically in Node.js (`>= 22.18`, CLI/server/Electron main) and modern browsers (WebApp, Electron renderer, Cordova WebView) without DOM dependencies in the verification kernel. |
+| Cross-Platform Runtimes | `ChargyCore.TS` must run identically in Node.js (`>= 24.11.0`, CLI/server/Electron main) and modern browsers (WebApp, Electron renderer, Cordova WebView) without DOM dependencies in the verification kernel. |
 | Heterogeneous & Legacy Cryptography | Legacy certified charging stations use curves such as `secp192r1` or `secp224k1` and often export raw public keys instead of X.509 certificate chains, while modern formats use `secp256r1`, `secp256k1`, `secp384r1`, `secp521r1`, `Ed25519`, `Ed448`, and post-quantum `ML-DSA-44/65/87`. |
 | Deterministic & Offline Verifiability | All verification works completely offline by default (`resolveURLs = false`) and builds reproducibly with SHA-256/SHA-512 manifests and CycloneDX/SPDX SBOMs. |
 
@@ -55,7 +61,7 @@ Chargy operates within a highly regulated environment. The following constraints
 
 ## Approach
 
-`ChargyCore.TS` provides a lean, DOM-free verification kernel that parses and verifies the diverse vendor formats of German *Eichrecht* charging stations and produces uniform `IChargeTransparencyRecord` and `IMeasurementDetailModel` outputs. Shared UI presentation lives in `ChargyGUI.TS`, while platform-specific packaging is handled by `ChargyWebApp` (Browser), `ChargyDesktopApp` (Electron), and `ChargyMobileApp` (Apache Cordova).
+`ChargyCore.TS` provides a verification kernel that parses and verifies the diverse vendor formats of German *Eichrecht* charging stations and produces uniform `IChargeTransparencyRecord` and `IMeasurementDetailModel` outputs. Shared UI presentation lives in `ChargyGUI.TS`, while platform-specific packaging is handled by `ChargyWebApp` (Browser), `ChargyDesktopApp` (Electron), and `ChargyMobileApp` (Apache Cordova).
 
 ## Architecture
 
@@ -77,3 +83,23 @@ The following architecture describes the entities, actors, and data flows:
 The following diagram illustrates the data processing and verification pipeline within the transparency software:
 
 ![](SoftwareArchitecture.svg)
+
+### Import and verification boundaries
+
+`Chargy.DetectAndConvertContentFormat` owns the state of one import. All
+modules below belong to the existing `importer` layer. Their runtime imports
+are checked in [the boundary tests](../tests/build/software-boundaries.test.js).
+
+| Stage | Implementation | Review point |
+|---|---|---|
+| Expand input | [ImportMedia](../src/ImportMedia.ts), [ArchiveExtraction](../src/ArchiveExtraction.ts) | Expand PDF attachments, archives and QR images in that order. One archive budget tracks depth and extracted bytes across levels. Each expansion step limits entries. |
+| Select parsers | [FormatDetection](../src/FormatDetection.ts), [ImportKeys](../src/ImportKeys.ts), [ImportScopes](../src/ImportScopes.ts) | Collect detached keys before processing documents. Keep container membership by object identity. Format certainty only selects a parser. |
+| Check live links | [LiveLinkImport](../src/LiveLinkImport.ts) | Check document and log signatures before adding defaults. Only an explicit call to `TryToParseLiveLinkMeterValues` sends the readings through record verification. |
+| Verify each source | [RecordIndex](../src/RecordIndex.ts), [RecordVerification](../src/RecordVerification.ts) | Index the cloned record. Preserve original session references for proof lookup. Evaluate station, DCC, EV, energy and key evidence separately. |
+| Combine verified records | [CTRMerge](../src/CTRMerge.ts), [CTRSource](../src/CTRSource.ts) | Keep original and verified views separate. The combined index serves legacy lookups only. Preserve invalid siblings and report conflicting meter keys. |
+
+[Chargy](../src/chargy.ts) publishes the completed original, processed record
+and index together. Concurrent callers should use the returned record.
+The public synchronous `MergeChargeTransparencyRecords` combines existing
+records without running verification. Decision logs retain `chargy.ts` as
+the public entry point so archived logs can be reproduced byte for byte.
