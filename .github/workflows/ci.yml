@@ -211,3 +211,48 @@ jobs:
         with:
           name: packages
           path: ChargyCore.NET/artifacts/packages/*.*nupkg
+
+      # What an application does that ships this library: publish for one runtime.
+      # NuGet once added that runtime to the checked-in lock file, so the published
+      # assembly called its own commit "-dirty" and embedded another lock file than
+      # the repository holds. Last, because it restores the projects once more.
+      - name: Publishing for a runtime leaves the checkout clean
+        if: matrix.leg == 'debian-13-container'
+        shell: bash
+        run: |
+          test -z "$(git -C ChargyCore.NET status --porcelain)"
+
+          mkdir publish-check
+          cat > publish-check/PublishCheck.csproj <<'EOF'
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <OutputType>Exe</OutputType>
+              <TargetFramework>net11.0</TargetFramework>
+              <ImplicitUsings>enable</ImplicitUsings>
+            </PropertyGroup>
+            <ItemGroup>
+              <ProjectReference Include="../ChargyCore.NET/ChargyCore/ChargyCore.csproj" />
+            </ItemGroup>
+          </Project>
+          EOF
+          cat > publish-check/Program.cs <<'EOF'
+          using System.Reflection;
+          using System.Security.Cryptography;
+
+          var library = Assembly.Load("cloud.charging.open.chargy");
+          using var lockFile = library.GetManifestResourceStream("packages.lock.json")!;
+          Console.WriteLine(library.GetCustomAttributes<AssemblyMetadataAttribute>().Single(attribute => attribute.Key == "GitCommit").Value);
+          Console.WriteLine(Convert.ToHexStringLower(SHA256.HashData(lockFile)));
+          EOF
+
+          dotnet publish publish-check/PublishCheck.csproj --configuration Release --runtime linux-x64 --self-contained false --output publish-check/out
+
+          git -C ChargyCore.NET status --porcelain
+          test -z "$(git -C ChargyCore.NET status --porcelain)"
+
+          dotnet publish-check/out/PublishCheck.dll | tee publish-check/actual.txt
+          {
+            git -C ChargyCore.NET rev-parse HEAD
+            git -C ChargyCore.NET show HEAD:ChargyCore/packages.lock.json | sha256sum | cut -d ' ' -f 1
+          } > publish-check/expected.txt
+          diff publish-check/expected.txt publish-check/actual.txt

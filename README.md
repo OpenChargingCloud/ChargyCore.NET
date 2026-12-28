@@ -389,6 +389,8 @@ A report can claim any build. Only its signature says who claims it, and
 nothing in it proves which software ran. Source paths begin with the name of
 the directory a sibling repository was cloned into, so keep the names above.
 After changing a package, commit the updated `ChargyCore/packages.lock.json`.
+Building for one runtime (`dotnet publish -r linux-x64`) does not change it. NuGet
+then writes a lock file of its own below `obj/` and does not compare the two.
 
 ### Digital calibration certificates
 
