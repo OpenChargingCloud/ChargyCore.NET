@@ -278,7 +278,10 @@
         }
       },
       "org.GraphDefined.Vanaheimr.TOTP": {
-        "type": "Project"
+        "type": "Project",
+        "dependencies": {
+          "BouncyCastle.Cryptography": "[2.7.0, )"
+        }
       },
       "styx": {
         "type": "Project",
