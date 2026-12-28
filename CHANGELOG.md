@@ -77,7 +77,9 @@ Mennekes meters only the lowest byte of the meter status.
 - **The inventory of a build** (`Audit.VerificationInventory`): every build embeds the
   digests of its sources, those of its sibling repositories included, and its NuGet lock
   file. `VerificationInventory.Build` publishes it, and `Describes` compares a v7 report
-  with the inventory of a build you trust.
+  with the inventory of a build you trust. Publishing an application for one runtime
+  (`dotnet publish -r linux-x64`) leaves the lock file, and with it the stated commit
+  and digest, as they are in the repository.
 - An evidence package archives a portable WWCP verifier with its configuration, as
   upstream does, instead of only its digest. `ApprovedPolicySha256` can therefore restore it.
 - Reports read a record embedded in a PDF/A-3 invoice.

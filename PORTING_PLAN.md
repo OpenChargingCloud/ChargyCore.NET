@@ -1937,6 +1937,8 @@ The schema is taken over byte for byte, and this port now creates v7 itself.
   Paths begin with the name of the repository. CRLF counts as LF, so that a checkout on
   Windows and one on Linux agree. Generated files are left out. The packages come from
   `packages.lock.json`, which is new and has to be committed with every package update.
+  A build for one runtime keeps its lock file below `obj/`: NuGet would add the runtime to
+  the checked-in one, which changed the digest and marked the published build `-dirty`.
   .NET itself, `ChargyCore.QRCodes` and native libraries are not part of it.
 * **Sources per session** are noted where a verifier is called, never read from a record.
   They name the files of ChargyCore; sibling repositories are covered by `sourceTreeSha256`.

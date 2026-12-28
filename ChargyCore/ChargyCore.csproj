@@ -7,6 +7,10 @@
     <IsPackable>true</IsPackable>
     <!-- Names every package with its content hash. A verification report v7 states them. -->
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- A restore for one runtime, as in "dotnet publish -r linux-x64", adds that runtime
+         to the lock file. In the checked-in one this would mark the build "-dirty" and
+         change the digest a report v7 states. The packages are the same. -->
+    <NuGetLockFilePath Condition="'$(RuntimeIdentifier)' != ''">$(MSBuildProjectDirectory)/obj/packages.$(RuntimeIdentifier).lock.json</NuGetLockFilePath>
   </PropertyGroup>
 
   <PropertyGroup>
