@@ -267,7 +267,8 @@
           "Microsoft.Extensions.Logging": "[11.0.1, )",
           "Newtonsoft.Json": "[13.0.4, )",
           "Styx": "[1.0.0, )",
-          "System.IO.Ports": "[11.0.1, )"
+          "System.IO.Ports": "[11.0.1, )",
+          "org.GraphDefined.Vanaheimr.TOTP": "[1.0.0, )"
         }
       },
       "org.GraphDefined.Vanaheimr.MetrologicalCBOR": {
@@ -275,6 +276,9 @@
         "dependencies": {
           "Newtonsoft.Json": "[13.0.4, )"
         }
+      },
+      "org.GraphDefined.Vanaheimr.TOTP": {
+        "type": "Project"
       },
       "styx": {
         "type": "Project",
