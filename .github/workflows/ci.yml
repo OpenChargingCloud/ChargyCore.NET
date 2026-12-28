@@ -92,6 +92,12 @@ jobs:
           repository: Vanaheimr/Hermod
           path: Hermod
 
+      # Hermod's sibling: Hermod.csproj references ../../TOTP.NET.
+      - uses: actions/checkout@v7
+        with:
+          repository: Vanaheimr/TOTP.NET
+          path: TOTP.NET
+
       - uses: actions/checkout@v7
         with:
           repository: Vanaheimr/DCC.NET

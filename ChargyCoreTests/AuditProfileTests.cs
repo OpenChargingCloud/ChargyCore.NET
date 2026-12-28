@@ -70,7 +70,7 @@ public class AuditProfileTests : AChargyTests
         Assert.That(sources.Keys, Is.EqualTo(sources.Keys.Order(StringComparer.Ordinal)));
         Assert.That((String?) build["sourceTreeSha256"], Is.EqualTo(Sha(build["sources"]!)));
         Assert.That(sources.Keys.Select(path => path.Split('/')[0]).Distinct(), Is.EquivalentTo(new[] {
-            "ChargyCore.NET", "Styx", "Hermod", "COSE.NET", "DCC.NET", "MetrologicalCBOR.NET"
+            "ChargyCore.NET", "Styx", "Hermod", "TOTP.NET", "COSE.NET", "DCC.NET", "MetrologicalCBOR.NET"
         }));
         // Nothing generated: the commit an assembly is stamped with would change the digest without a change of the code.
         Assert.That(sources.Keys.Where(path => path.Contains("/obj/") || path.Contains("/bin/")), Is.Empty);

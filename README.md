@@ -347,6 +347,7 @@ and MetrologicalCBOR revisions.
 git clone https://github.com/Vanaheimr/Styx.git
 git clone https://github.com/Vanaheimr/COSE.NET.git
 git clone https://github.com/Vanaheimr/Hermod.git
+git clone https://github.com/Vanaheimr/TOTP.NET.git
 git clone https://github.com/Vanaheimr/MetrologicalCBOR.NET.git
 git clone https://github.com/Vanaheimr/DCC.NET.git
 git clone https://github.com/OpenChargingCloud/ChargyCore.NET.git
@@ -448,8 +449,8 @@ does rewrite the repository's other files — 199 of them the last time the leg 
 count; all 265 fixtures come through untouched.
 
 A [nightly workflow](.github/workflows/nightly.yml) runs the same suite again when nobody
-pushed, because Styx, COSE.NET and Hermod are not pinned — they are sibling checkouts of master, so a
-breaking change there is a red night with nothing in this repository having moved. It also
+pushed, because Styx, COSE.NET, Hermod and TOTP.NET are not pinned — they are sibling
+checkouts of master, so a breaking change there is a red night with nothing in this repository having moved. It also
 compares all 265 fixtures with `ChargyCore.TS` byte for byte, which is the one half of the
 parity contract neither test suite can check on its own: each only ever sees its own copy.
 

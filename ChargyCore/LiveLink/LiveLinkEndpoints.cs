@@ -18,6 +18,7 @@
 #region Usings
 
 using org.GraphDefined.Vanaheimr.Hermod;
+using org.GraphDefined.Vanaheimr.TOTP;
 
 // Hermod's TOTP configuration and Chargy's live link TOTP configuration share
 // the name, and deliberately: they describe the same thing from two sides.

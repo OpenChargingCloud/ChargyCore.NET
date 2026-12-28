@@ -4,10 +4,10 @@ name: Nightly
 # nobody pushed, because two things this repository depends on can move without
 # a commit here:
 #
-#  * Styx, COSE.NET and Hermod. None is pinned — no submodule, no package
-#    version, just a sibling checkout of master — so a breaking change over there turns this
-#    red on a day when nothing in ChargyCore.NET moved at all. That is the whole
-#    reason this file exists.
+#  * Styx, COSE.NET, Hermod and TOTP.NET. None is pinned — no submodule, no
+#    package version, just a sibling checkout of master — so a breaking change
+#    over there turns this red on a day when nothing in ChargyCore.NET moved at
+#    all. That is the whole reason this file exists.
 #  * The fixtures of ChargyCore.TS, which are shared with this port byte for
 #    byte. See the second job.
 #
@@ -70,6 +70,12 @@ jobs:
         with:
           repository: Vanaheimr/Hermod
           path: Hermod
+
+      # Hermod's sibling: Hermod.csproj references ../../TOTP.NET.
+      - uses: actions/checkout@v7
+        with:
+          repository: Vanaheimr/TOTP.NET
+          path: TOTP.NET
 
       - uses: actions/checkout@v7
         with:

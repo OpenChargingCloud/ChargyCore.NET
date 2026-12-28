@@ -28,7 +28,8 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
   (`ValidationRules.EnergyBalance`). Whom to trust is up to the caller
   (`EV.DCCTrustPolicy`): without one, certificates are reported as declared and read,
   but nothing is trusted; `DCCTrustPolicy.Disabled` turns the evaluation off.
-  Builds need sibling DCC.NET and MetrologicalCBOR.NET checkouts.
+  Builds need sibling DCC.NET and MetrologicalCBOR.NET checkouts, and TOTP.NET, which
+  Hermod moved its one-time passwords to.
 - **Verification reports v5 to v7**: v5 and v6 are read, replayed and archived in
   evidence packages (`EvidencePackageOptions.DCCTrust`), v6 is written whenever
   certificates are involved. v7, the audit profile, is written on request
