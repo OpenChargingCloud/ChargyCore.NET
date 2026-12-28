@@ -311,14 +311,15 @@ namespace cloud.charging.open.chargy.tests.Formats
         /// same, so the session delivered nothing — which is exactly what a
         /// snapshot taken at the start of one should say.
         ///
-        /// Note that neither ChargyCore.TS nor this port raises a warning about it.
-        /// A record that verifies and delivers zero energy is reported as verified,
-        /// and telling those two things apart is left to the caller.
+        /// The meter signs in the list name that the document is not from the end,
+        /// so the session gets a warning. An exported record cannot talk its way out
+        /// of it: the list name is read again from the signed data.
         /// </summary>
         /// <param name="Fixture">A fixture path relative to "TestData".</param>
-        [TestCase("ISA_EDL40/isa-edl-40p-begin-fail.xml")]
-        [TestCase("ISA_EDL40/isa-edl-40p-update-fail.xml")]
-        public async Task AnIncompleteTransactionStillCarriesAValidSignature(String Fixture)
+        /// <param name="LastDocument">What the signed list name says.</param>
+        [TestCase("ISA_EDL40/isa-edl-40p-begin-fail.xml",  "START")]
+        [TestCase("ISA_EDL40/isa-edl-40p-update-fail.xml", "UPDATE")]
+        public async Task AnIncompleteTransactionStillCarriesAValidSignature(String Fixture, String LastDocument)
         {
 
             var result = await VerifyFixtures([ Fixture ]);
@@ -333,8 +334,52 @@ namespace cloud.charging.open.chargy.tests.Formats
                 Assert.That(chargingSession.VerificationResult?.Status,  Is.EqualTo(SessionVerificationResult.ValidSignature));
                 Assert.That(values,                                      Has.Count.EqualTo(2));
                 Assert.That(values[^1].Value - values[0].Value,          Is.EqualTo(0m));
+                Assert.That(NotCompletedWarnings(result),                Is.EqualTo(new[] { LastDocument }));
+                Assert.That(chargingSession.Dimensions?.Completeness,    Is.EqualTo("not-evaluated"));
 
             });
+
+            var exported  = ((ChargeTransparencyRecord) result).ToJSON().ToString(Newtonsoft.Json.Formatting.None);
+            var stated    = $"\"listNameContext\":\"{LastDocument}\"";
+
+            Assert.That(exported, Does.Contain(stated));
+
+            var again     = await Verify([ new FileInfo("isa.json", System.Text.Encoding.UTF8.GetBytes(exported.Replace(stated, "\"listNameContext\":\"STOP\""))) ]);
+
+            Assert.That(NotCompletedWarnings(again), Is.EqualTo(new[] { LastDocument }));
+
+        }
+
+        private static String?[] NotCompletedWarnings(Object Result)
+
+            => [.. ((ChargeTransparencyRecord) Result).ChargingSessions.Single().VerificationResult!.Warnings.
+                       Where (warning => warning.Code == "Verification_TransactionNotCompleted").
+                       Select(warning => warning.Details) ];
+
+        #endregion
+
+        #region ATransactionWithItsEnd_GetsNoWarning()
+
+        /// <summary>
+        /// One document from the end is enough, also next to one from the start of
+        /// the same meter. A session with an invalid signature is not called unfinished.
+        /// </summary>
+        [Test]
+        public async Task ATransactionWithItsEnd_GetsNoWarning()
+        {
+
+            var end       = ReadTextFixture("ISA_EDL40/isa-edl-40p-ok.xml");
+            var begin     = Regex.Match(ReadTextFixture("ISA_EDL40/isa-edl-40p-begin-fail.xml"), "<value [\\s\\S]*</value>").Value;
+            var both      = await Verify([ new FileInfo("isa.xml", System.Text.Encoding.UTF8.GetBytes(end.Replace("<value ", begin + "<value "))) ]);
+
+            Assert.Multiple(() => {
+                Assert.That(((ChargeTransparencyRecord) both).ChargingSessions.Single().VerificationResult?.Status,  Is.EqualTo(SessionVerificationResult.ValidSignature));
+                Assert.That(((ChargeTransparencyRecord) both).ChargingSessions.Single().Measurements[0].Values,      Has.Count.EqualTo(4));
+                Assert.That(NotCompletedWarnings(both),  Is.Empty);
+            });
+
+            Assert.That(NotCompletedWarnings(await VerifyFixtures([ "ISA_EDL40/isa-edl-40p-ok.xml"        ])),  Is.Empty);
+            Assert.That(NotCompletedWarnings(await VerifyFixtures([ "ISA_EDL40/isa-edl-40p-data-fail.xml" ])),  Is.Empty);
 
         }
 

@@ -2008,6 +2008,27 @@ drop when the users differ.
 
 1276 tests pass.
 
+### `abfdc36`…`1c8ce4e` — unfinished ISA transactions, and authorized 192 bit keys
+
+Baseline moves to `1c8ce4e`. Written for both implementations at the same time. `i18n.json`
+has one new message. `8f4c752` only moves the revision of this port in upstream's CI.
+
+* **ISA-EDL40.** `SessionDimensions.UnfinishedISATransaction` reads the list name from the
+  signed data (bytes 268 to 273). Valid signatures without one from the end give the warning
+  `Verification_TransactionNotCompleted`. `Completeness` stays `not-evaluated`, because it is
+  part of the reports and earlier ones have to be reproducible. An unknown list name gives no
+  warning, although `ListNameContext` shows it as `START`.
+* **Authorized meter keys.** `OCMFKeyProfiles` knows the SubjectPublicKeyInfo of secp192k1
+  and secp192r1, and `PublishedMeterEvidence` accepts them.
+
+**`documentation/` matches upstream again.** It had not been carried since v0.22.2: seven
+files were outdated, among them `AUDIT.md`, which still called the 192 bit curves rejected in
+OCMF, and thirteen were missing. They are upstream's files and describe upstream's sources, so
+links to `src/`, `scripts/` or `package.json` lead nowhere here. `Port-c96b5c0.md` is the one
+file of this port.
+
+1279 tests pass.
+
 ---
 
 ## 7c. Known limitations of this port
@@ -2098,16 +2119,10 @@ a deviation has to be maintained forever, an upstream fix does not.
 
 ### Still to settle (not blocking)
 
-* **A record that verifies and delivers nothing is reported simply as verified.**
-  The ISA fixtures `isa-edl-40p-begin-fail` and `isa-edl-40p-update-fail` are a
-  `Transaction.Begin` and a `Transaction.Update` snapshot: their start and stop
-  readings are identical, so the session delivered 0 kWh, and their signatures are
-  perfectly valid. The SAFE reference software calls both "Ungültig" because they are
-  not completed transactions. Neither ChargyCore.TS nor this port says anything about
-  it — a caller has to compare the readings itself. Raising a warning would be a
-  behaviour change and belongs upstream first, so it is recorded rather than
-  implemented. `AnIncompleteTransactionStillCarriesAValidSignature` pins the current
-  answer either way.
+* ~~**An unfinished ISA transaction is reported simply as verified.**~~ — **done**, in both
+  implementations. The fixtures `isa-edl-40p-begin-fail` and `isa-edl-40p-update-fail`, which
+  the SAFE reference software calls "Ungültig", keep their valid signatures and get a
+  warning, see §7b.
 
 * ~~**Only the first group of OCMF documents is returned.**~~ — **done**, upstream first
   (`e601b37`). Every session of a file is shown, see §7b.

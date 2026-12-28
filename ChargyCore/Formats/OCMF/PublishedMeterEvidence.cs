@@ -279,7 +279,7 @@ public static class PublishedMeterEvidence
             Require(holders.Count >= anchor.Minimum, "operator-quorum");
             Require(witnesses.Count >= policy.RequiredWitnesses, "witness-quorum");
             String[] encodings = ["SubjectPublicKeyInfo","DER","base64"];
-            var algorithm = OCMFKeyProfiles.Names.Concat(["ECDSA-secp256r1","ECDSA-secp384r1","ECDSA-secp521r1",
+            var algorithm = OCMFKeyProfiles.Names.Concat(["ECDSA-secp192k1","ECDSA-secp192r1","ECDSA-secp256r1","ECDSA-secp384r1","ECDSA-secp521r1",
                 "EdDSA-Ed25519","EdDSA-Ed448","ML-DSA-44","ML-DSA-65","ML-DSA-87"])
                 .Single(name => OCMFKeyProfiles.Resolve(name,keyText,encodings) is not null);
             Require(keyAlgorithm is null || keyAlgorithm == algorithm, "meter-key-algorithm");

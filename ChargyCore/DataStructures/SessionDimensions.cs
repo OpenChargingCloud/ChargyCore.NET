@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using cloud.charging.open.chargy.Audit;
 using Newtonsoft.Json.Linq;
 using cloud.charging.open.chargy.EV;
+using cloud.charging.open.chargy.Formats.EDL40;
 using cloud.charging.open.chargy.Formats.OCMF;
 using S = cloud.charging.open.chargy.SessionVerificationResult;
 using R = cloud.charging.open.chargy.VerificationResult;
@@ -131,5 +132,36 @@ public sealed record SessionDimensions(
                                                            name.StartsWith("ECDSA-secp224", StringComparison.Ordinal)).
                                         Distinct  (StringComparer.Ordinal).
                                         Order     (StringComparer.Ordinal)];
+    }
+
+    /// <summary>
+    /// An ISA-EDL40 meter signs in the list name whether a document is from the
+    /// start, the course or the end of a transaction. States what the last document
+    /// of a validly signed session is, when none of them is from the end. A list name
+    /// Chargy does not know says nothing about the transaction.
+    /// </summary>
+    internal static String? UnfinishedISATransaction(ChargingSession session)
+    {
+        var names = new HashSet<String>(StringComparer.Ordinal);
+
+        foreach (var value in session.Measurements.SelectMany(measurement => measurement.Values))
+        {
+            // The signed data of a valid reading is the one read again from the original.
+            if (value.Result is not { Status: R.ValidSignature } result                     ||
+                !ReplayFacts.Material.TryGetValue(result, out var material)                 ||
+                material.Profile != nameof(EDL40Variant.ISA_EDL_40_P)                       ||
+                ((value as EDL40MeasurementValue)?.Document.SignedData ??
+                 value.FormatProperties?["edl40Document"]?.Value<String>("signedData")) is not { Length: 640 } signedData)
+            {
+                return null;
+            }
+
+            names.Add(signedData[(2 * 268)..(2 * 274)]);
+        }
+
+        var started = names.Remove("8180816200ff");
+        var updated = names.Remove("8180816201ff");
+
+        return names.Count > 0 ? null : updated ? "UPDATE" : started ? "START" : null;
     }
 }

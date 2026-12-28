@@ -42,8 +42,8 @@ namespace cloud.charging.open.chargy.tests
 
             var i18n = I18NDictionary.Default();
 
-            Assert.That(i18n.Count,  Is.EqualTo(323),
-                        "i18n.json of ChargyCore.TS abfdc36 holds 323 message keys.");
+            Assert.That(i18n.Count,  Is.EqualTo(324),
+                        "i18n.json of ChargyCore.TS holds 324 message keys.");
 
         }
 

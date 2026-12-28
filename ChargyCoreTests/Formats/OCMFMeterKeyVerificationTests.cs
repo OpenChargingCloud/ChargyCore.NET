@@ -253,6 +253,60 @@ namespace cloud.charging.open.chargy.tests.Formats
 
         #endregion
 
+        #region Authorized keys on 192 bit curves
+
+        /// <summary>
+        /// Meters in the field sign on these curves. An authorized key names its
+        /// curve, and a key of the other one, which is as long, is never taken for it.
+        /// </summary>
+        [TestCase("secp192k1", "secp192r1")]
+        [TestCase("secp192r1", "secp192k1")]
+        public async Task ChecksASessionWithAnAuthorizedKeyOnA192BitCurve(String Curve, String OtherCurve)
+        {
+
+            var keyPair   = OCMFTestSigner.NewKeyPair(Curve);
+            var key       = OCMFTestSigner.PublicKeyHEX(keyPair);
+            var other     = OCMFTestSigner.PublicKeyHEX(OCMFTestSigner.NewKeyPair(OtherCurve));
+            var container = ChargyLib.ParseJSON(text);
+
+            container["publicKey"] = Convert.ToBase64String(Convert.FromHexString(key));
+
+            foreach (var name in new[] { "ocmfBegin", "ocmfEnd" })
+            {
+                var payload     = container[name]!.Value<String>()!.Split('|')[1];
+                container[name] = $"OCMF|{payload}|{{\"SA\":\"ECDSA-{Curve}-SHA256\",\"SD\":\"{OCMFTestSigner.Sign(keyPair, payload)}\"}}";
+            }
+
+            var signed = container.ToString(Formatting.None);
+
+            async Task<BoundOCMFResult> Check(String Algorithm, String Value, String Text)
+                => MeterKeyVerification.VerifyOCMFSessionWithMeterKey(
+                       await Session(Text),
+                       binding with { Key = binding.Key with { Algorithm = Algorithm, Value = Value, Encodings = [ "SubjectPublicKeyInfo", "DER", "hex" ] } },
+                       () => at
+                   );
+
+            var verified  = await Check("ECDSA-" + Curve,      key,    signed);
+            var tampered  = await Check("ECDSA-" + Curve,      key,    ReplaceFirst(signed, "1011", "1012"));
+            var foreign   = await Check("ECDSA-" + Curve,      OCMFTestSigner.PublicKeyHEX(OCMFTestSigner.NewKeyPair(Curve)), signed);
+            var confused  = await Check("ECDSA-" + Curve,      other,  signed);
+            var renamed   = await Check("ECDSA-" + OtherCurve, key,    signed);
+
+            Assert.Multiple(() => {
+                Assert.That(verified.Status,  Is.EqualTo(MeterKeyVerificationStatus.Verified),          verified.Detail);
+                Assert.That(tampered.Status,  Is.EqualTo(MeterKeyVerificationStatus.InvalidSignature),  tampered.Detail);
+                Assert.That(foreign. Status,  Is.EqualTo(MeterKeyVerificationStatus.KeyConflict),       foreign. Detail);
+                Assert.That(foreign. SignaturesValid,  Is.False);
+                Assert.That(confused.Status,  Is.EqualTo(MeterKeyVerificationStatus.Unsupported),       confused.Detail);
+                Assert.That(renamed. Status,  Is.EqualTo(MeterKeyVerificationStatus.Unsupported),       renamed. Detail);
+                // A bare point does not name its curve.
+                Assert.That(OCMFKeyProfiles.Resolve("ECDSA-" + Curve, key[^98..], []),  Is.Null);
+            });
+
+        }
+
+        #endregion
+
         #region Historical original-document handoff
 
         private static readonly String             archiveText  = ReadTextFixture(HistoricalFixture);
