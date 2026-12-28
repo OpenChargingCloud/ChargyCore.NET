@@ -36,6 +36,15 @@ namespace cloud.charging.open.chargy
 
         private readonly List<MeasurementValue> values = [];
 
+        /// <summary>
+        /// The properties every measurement has, whatever its data format.
+        /// </summary>
+        private static readonly HashSet<String> commonProperties = [
+            "@context", "energyMeterId", "name", "obis", "phenomena", "unit", "unitEncoded",
+            "currentType", "valueType", "scale", "alreadyScaled", "verifyChain", "signatureInfos",
+            "values", "verificationResult"
+        ];
+
         #endregion
 
         #region Properties
@@ -128,6 +137,34 @@ namespace cloud.charging.open.chargy
         /// The result of verifying this measurement.
         /// </summary>
         public CryptoResult?                    VerificationResult    { get; set; }
+
+        /// <summary>
+        /// What a measurement read from JSON states besides the properties every
+        /// measurement has: the fields of its data format, e.g. the signing adapter
+        /// of an Alfen measurement. They are part of what was signed, so a record
+        /// that an application wrote out is verified again from them. Null for a
+        /// measurement a format parser produced, which keeps the same in typed form.
+        /// </summary>
+        public JObject?                         FormatProperties      { get; private set; }
+
+        /// <summary>
+        /// The JSON this measurement was read from, exactly as it was written.
+        /// </summary>
+        internal JObject?                       SourceJSON            { get; private set; }
+
+        /// <summary>
+        /// Whether the JSON this measurement was read from lists readings that are
+        /// none. They are not among the <see cref="Values"/>, and therefore were
+        /// not verified.
+        /// </summary>
+        internal Boolean                        HasUnreadableValues   { get; private set; }
+
+        /// <summary>
+        /// This measurement as a record shows it, for the comparison with the signed
+        /// data: exactly as it was written, or as it would be written.
+        /// </summary>
+        internal JObject                        Shown
+            => SourceJSON ?? ToJSON(WithValues: false);
 
         #endregion
 
@@ -252,12 +289,11 @@ namespace cloud.charging.open.chargy
 
             Measurement = null;
 
-            var energyMeterId = JSON["energyMeterId"]?.Value<String>();
-            var name          = JSON["name"]?.         Value<String>();
-            var obis          = JSON["obis"]?.         Value<String>();
-
-            if (energyMeterId is null)
-                return false;
+            // A measurement that names no meter is still shown, so it must not be
+            // skipped here: whether it needs one is a question of its data format.
+            var energyMeterId = LenientJSON.Text(JSON["energyMeterId"]) ?? "";
+            var name          = LenientJSON.Text(JSON["name"]);
+            var obis          = LenientJSON.Text(JSON["obis"]);
 
             SignatureInfos? signatureInfos = null;
 
@@ -268,13 +304,13 @@ namespace cloud.charging.open.chargy
                                   energyMeterId,
                                   name,
                                   obis,
-                                  JSON["scale"]?.Value<Int32>() ?? 0,
+                                  LenientJSON.ToInt32 (JSON["scale"]) ?? 0,
                                   null,
                                   PublicKey.ParseContext(JSON["@context"]),
-                                  JSON["unit"]?.        Value<String>(),
-                                  JSON["unitEncoded"]?. Value<UInt16>(),
-                                  JSON["currentType"]?. Value<String>(),
-                                  JSON["valueType"]?.   Value<String>(),
+                                  LenientJSON.Text    (JSON["unit"]),
+                                  LenientJSON.ToUInt16(JSON["unitEncoded"]),
+                                  LenientJSON.Text    (JSON["currentType"]),
+                                  LenientJSON.Text    (JSON["valueType"]),
                                   JSON["verifyChain"]?. Value<Boolean>(),
                                   signatureInfos,
                                   JSON["phenomena"] is JArray phenomenaArray
@@ -287,9 +323,26 @@ namespace cloud.charging.open.chargy
                               );
 
             if (JSON["values"] is JArray valueArray)
+            {
+
                 foreach (var valueJSON in valueArray.OfType<JObject>())
                     if (MeasurementValue.TryParse(valueJSON, out var value))
                         measurement.AddValue(value!);
+
+                measurement.HasUnreadableValues = measurement.Values.Count != valueArray.Count;
+
+            }
+
+            var formatProperties = new JObject(
+                                       JSON.Properties().
+                                            Where (property => !commonProperties.Contains(property.Name)).
+                                            Select(property => new JProperty(property.Name, property.Value.DeepClone()))
+                                   );
+
+            if (formatProperties.HasValues)
+                measurement.FormatProperties = formatProperties;
+
+            measurement.SourceJSON = JSON;
 
             Measurement = measurement;
 
@@ -305,6 +358,14 @@ namespace cloud.charging.open.chargy
         /// Return a JSON representation of this measurement.
         /// </summary>
         public JObject ToJSON()
+
+            => ToJSON(WithValues: true);
+
+        /// <summary>
+        /// Return a JSON representation of this measurement, with or without its readings.
+        /// </summary>
+        /// <param name="WithValues">Whether to include the readings.</param>
+        private JObject ToJSON(Boolean WithValues)
         {
 
             var json = new JObject();
@@ -315,7 +376,8 @@ namespace cloud.charging.open.chargy
             else if (Context.Count > 1)
                 json.Add(new JProperty("@context",        new JArray(Context)));
 
-            json.Add(new JProperty("energyMeterId",       EnergyMeterId));
+            if (EnergyMeterId.Length > 0)
+                json.Add(new JProperty("energyMeterId",   EnergyMeterId));
 
             if (Name           is not null)
                 json.Add(new JProperty("name",            Name));
@@ -349,12 +411,38 @@ namespace cloud.charging.open.chargy
             if (SignatureInfos is not null)
                 json.Add(new JProperty("signatureInfos",  SignatureInfos.ToJSON()));
 
-            json.Add(new JProperty("values",              new JArray(values.Select(value => value.ToJSON()))));
+            AddFormatProperties(json);
+
+            if (WithValues)
+                json.Add(new JProperty("values",          new JArray(values.Select(value => value.ToJSON()))));
 
             if (VerificationResult is not null)
                 json.Add(new JProperty("verificationResult", VerificationResult.ToJSON()));
 
             return json;
+
+        }
+
+        #endregion
+
+        #region (protected) AddFormatProperties(JSON)
+
+        /// <summary>
+        /// Add what this measurement says in the terms of its data format to its
+        /// JSON representation, so that a record written out can be verified again
+        /// when it is read back in. A measurement read from JSON writes back what it
+        /// was read with.
+        /// </summary>
+        /// <param name="JSON">The JSON representation of this measurement.</param>
+        protected virtual void AddFormatProperties(JObject JSON)
+        {
+
+            if (FormatProperties is null)
+                return;
+
+            foreach (var property in FormatProperties.Properties())
+                if (!JSON.ContainsKey(property.Name))
+                    JSON.Add(new JProperty(property.Name, property.Value.DeepClone()));
 
         }
 

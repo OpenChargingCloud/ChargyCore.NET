@@ -182,6 +182,44 @@ public partial class DCCVerificationTests : AChargyTests
 
     }
 
+    /// <summary>
+    /// ChargyCore.TS combined these with tens of thousands of digits and took minutes. This port rounds every
+    /// variance and root to the 50 digits of the profile, so the certificate costs no more than any other.
+    /// </summary>
+    [Test]
+    public async Task AbsoluteUncertaintiesOfReferenceAndMeasuredValues_AreCombinedWithinABoundedPrecision()
+    {
+
+        static String Uncertainty(String value)
+            => $"<si:measurementUncertaintyUnivariateXMLList><si:expandedMUXMLList><si:valueExpandedMUXMLList>{value}</si:valueExpandedMUXMLList>" +
+                "<si:coverageFactorXMLList>2</si:coverageFactorXMLList><si:coverageProbabilityXMLList>0.95</si:coverageProbabilityXMLList>" +
+                "</si:expandedMUXMLList></si:measurementUncertaintyUnivariateXMLList>";
+
+        var pairs       = 0;
+        var certificate = Regex.Replace(Text(V2G+"/v2g-station-meter-dcc.xml"),
+                                        "(<dcc:quantity refType=\"basic_(reference|measured)Value\">.*?</si:unitXMLList>)",
+                                        match => { pairs++; return match.Value + Uncertainty(match.Groups[2].Value == "reference" ? "0.02" : "0.03"); });
+
+        var watch       = System.Diagnostics.Stopwatch.StartNew();
+        var session     = await ImportSession([ File(V2G+"/session.json"), new FileInfo("v2g-station-meter-dcc.xml", Encoding.UTF8.GetBytes(certificate), "application/xml") ]);
+        watch.Stop();
+
+        TestContext.Out.WriteLine($"{pairs} quantities: {watch.ElapsedMilliseconds} ms");
+
+        // sqrt(0.02^2 + 0.03^2) kWh at the load point of 10 kWh
+        var station     = session.EVVerificationResult!.DCCVerification!.StationMeters["DE-V2G-METER-7703"];
+
+        Assert.Multiple(() => {
+            Assert.That(pairs,                                                Is.EqualTo(4));
+            Assert.That(watch.Elapsed,                                        Is.LessThan(TimeSpan.FromSeconds(10)));
+            Assert.That(station.ChargeCalibration?.   RelativePercent,        Is.EqualTo("0.360555 %"));
+            Assert.That(station.ChargeCalibration?.   SystematicBiasPercent,  Is.EqualTo("1.4 %"));
+            Assert.That(station.DischargeCalibration?.RelativePercent,        Is.EqualTo("0.360555 %"));
+            Assert.That(station.DischargeCalibration?.SystematicBiasPercent,  Is.EqualTo("-1.4 %"));
+        });
+
+    }
+
     #endregion
 
     #region Trust

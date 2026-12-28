@@ -173,6 +173,11 @@ namespace cloud.charging.open.chargy.Formats.EMH
 
             Span<Byte> buffer = stackalloc Byte[SignedDataLength];
 
+            // ChargyCore.TS writes the status word of these meters as "infoStatus".
+            var statusMeter = MeasurementValue.FormatProperties?.ContainsKey("infoStatus") == true
+                                  ? LenientJSON.Text(MeasurementValue.FormatProperties["infoStatus"])
+                                  : MeasurementValue.StatusMeter;
+
             // A reading the buffer cannot hold — a fraction, a negative value or
             // one beyond 64 bits — or a timestamp that is none was never signed by
             // a meter, so it is an invalid measurement rather than an invalid
@@ -182,7 +187,7 @@ namespace cloud.charging.open.chargy.Formats.EMH
 
                 result.EnergyMeterId                = ChargyLib.SetHex        (buffer, measurement.EnergyMeterId,                                    0);
                 result.Timestamp                    = ChargyLib.SetTimestamp32(buffer, MeasurementValue.Timestamp,                                   10);
-                result.InfoStatus                   = ChargyLib.SetHex        (buffer, MeasurementValue.StatusMeter ?? "",                           14, false);
+                result.InfoStatus                   = ChargyLib.SetHex        (buffer, statusMeter ?? "",                                            14, false);
                 result.SecondsIndex                 = ChargyLib.SetUInt32     (buffer, (UInt32) (MeasurementValue.SecondsIndex ?? 0),                15, true);
                 result.PaginationId                 = ChargyLib.SetHex        (buffer, MeasurementValue.PaginationId ?? "",                          19, true);
                 // The OBIS code is part of what the meter signed, so a measurement
@@ -295,6 +300,29 @@ namespace cloud.charging.open.chargy.Formats.EMH
 
                 if (verificationKey.Verify(result.SHA256Value, signature.R, signature.S))
                 {
+
+                    // The signature covers bytes. The reading shown must be the one these
+                    // bytes state, also in a record read again as CTR JSON.
+                    var shown = measurement.Shown;
+
+                    // The unit code of this format is a number, as in its descriptor.
+                    if (SignedReadings.TextOf(shown["unitEncoded"]) is not null ||
+                        !SignedReadings.ShowsSignedUnit(shown) ||
+                        !SignedReadings.IsUnitOfCode((MeasurementValue.Shown["emhUnit"] as JObject)?["unit"],
+                                                     SignedReadings.IntegerOf(shown["unitEncoded"]) ?? 0))
+                    {
+                        AddVerificationError(result, "Verification_UnitDescriptorMismatch");
+                        result.Status = VerificationResult.InvalidMeasurement;
+                        return result;
+                    }
+
+                    if (!ShowsSignedFields(MeasurementValue.Shown, shown, chargingSession))
+                    {
+                        AddVerificationError(result, "Verification_SignatureMismatch");
+                        result.Status = VerificationResult.InvalidMeasurement;
+                        return result;
+                    }
+
                     Audit.ReplayFacts.RememberSignature(result, "EMHCrypt01", "ECDSA-secp192r1-SHA256", result.PublicKey ?? "", buffer.ToArray());
                     result.Status = VerificationResult.ValidSignature;
                     return result;
@@ -320,6 +348,48 @@ namespace cloud.charging.open.chargy.Formats.EMH
 
         #endregion
 
+
+        #region (private, static) ShowsSignedFields(Reading, Measurement, ChargingSession)
+
+        /// <summary>
+        /// Whether the signed fields hold the reading shown unchanged and completely.
+        /// </summary>
+        /// <param name="Reading">The reading shown, whose signature holds.</param>
+        /// <param name="Measurement">The measurement shown.</param>
+        /// <param name="ChargingSession">The charging session of the reading.</param>
+        private static Boolean ShowsSignedFields(JObject          Reading,
+                                                 JObject          Measurement,
+                                                 ChargingSession  ChargingSession)
+        {
+
+            var authorization = ChargingSession.Shown["authorizationStart"] as JObject;
+
+            // This library writes the status word as "statusMeter" and ChargyCore.TS
+            // as "infoStatus". A record that states both must not contradict itself.
+            var statusMeter   = Reading["infoStatus"] ?? Reading["statusMeter"];
+
+            return SignedReadings.IsSignedMeter(Measurement,
+                                                ChargingSession.Shown,
+                                                SignedReadings.TextOf(Measurement["energyMeterId"]) ?? "") &&
+
+                   SignedReadings.FitsHex     (Measurement["energyMeterId"],  10) &&
+                   SignedReadings.FitsTime32  (Reading    ["timestamp"])          &&
+                   SignedReadings.FitsHex     (statusMeter,                    1) &&
+                  (SignedReadings.IsAbsent    (Reading    ["statusMeter"])        ||
+                   JToken.DeepEquals          (Reading    ["statusMeter"], statusMeter)) &&
+                   SignedReadings.FitsUnsigned(Reading    ["secondsIndex"],   32) &&
+                   SignedReadings.FitsHex     (Reading    ["paginationId"],    4) &&
+                   SignedReadings.IsWholeOBIS (Measurement["obis"])               &&
+                   SignedReadings.FitsHex     (Reading    ["logBookIndex"],    2) &&
+                  (ChargingSession.JSONLDContext is [ EDLXMLSessionContext ]      ||
+                   SignedReadings.IsAbsent    (authorization?["@id"])             ||
+                   SignedReadings.FitsText    (authorization?["@id"],        128)) &&
+                  (authorization?["timestamp"] is null                            ||
+                   SignedReadings.FitsTime32  (authorization["timestamp"]));
+
+        }
+
+        #endregion
 
         #region (static) LooksLikeAPoint(PublicKeyHEX)
 

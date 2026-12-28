@@ -127,7 +127,7 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         {
 
             if (TimeSync      is not null)
-                JSON.Add(new JProperty("timeSync",         TimeSync));
+                JSON.Add(new JProperty("timeSync",         TimeSyncText(TimeSync)));
 
             if (Transaction   is not null)
                 JSON.Add(new JProperty("transaction",      Transaction));
@@ -152,6 +152,25 @@ namespace cloud.charging.open.chargy.Formats.OCMF
             base.AddFormatProperties(JSON);
 
         }
+
+        #endregion
+
+        #region (internal, static) TimeSyncText(TimeSync)
+
+        /// <summary>
+        /// The label ChargyCore.TS gives the clock status of an OCMF reading,
+        /// including its historical spelling "syncronized".
+        /// </summary>
+        /// <param name="TimeSync">The clock status an OCMF document states.</param>
+        internal static String TimeSyncText(String TimeSync)
+
+            => TimeSync switch {
+                   "U"  => "unknown",
+                   "I"  => "informative",
+                   "S"  => "syncronized",
+                   "R"  => "relative",
+                   _    => TimeSync
+               };
 
         #endregion
 

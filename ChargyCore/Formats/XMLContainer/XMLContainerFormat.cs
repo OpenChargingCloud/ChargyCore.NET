@@ -240,6 +240,8 @@ namespace cloud.charging.open.chargy.Formats.XMLContainer
                             new JProperty("timestamp",     timestamp),
                             new JProperty("value",         BinaryPrimitives.ReadUInt64LittleEndian(bytes.AsSpan(31)).ToString(CultureInfo.InvariantCulture)),
                             new JProperty("statusMeter",   Hex(14, 15)),
+                            // ChargyCore.TS reads the status word under this name.
+                            new JProperty("infoStatus",    Hex(14, 15)),
                             new JProperty("secondsIndex",  BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(15))),
                             new JProperty("paginationId",  paginationId),
                             new JProperty("logBookIndex",  Hex(39, 41)),

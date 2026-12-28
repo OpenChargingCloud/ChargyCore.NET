@@ -62,6 +62,12 @@ namespace cloud.charging.open.chargy.Formats.EDL40
         /// </summary>
         public const String OBIS                = "1-0:1.8.0*255";
 
+        /// <summary>
+        /// The scale an EDL40 measurement states: its values are given in kWh, which
+        /// is the signed scale applied to Wh.
+        /// </summary>
+        public const Int32  Scale               = -3;
+
         private readonly I18NDictionary i18n = I18N;
 
         #endregion
@@ -209,7 +215,7 @@ namespace cloud.charging.open.chargy.Formats.EDL40
                                   OBIS,
                                   // The readings are handed on in kWh, so the scale
                                   // that turned watt hours into them is recorded here.
-                                  -3,
+                                  Scale,
                                   serverId,
                                   publicKey,
                                   first.Variant,

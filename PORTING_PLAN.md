@@ -2029,6 +2029,43 @@ file of this port.
 
 1279 tests pass.
 
+### `1c8ce4e`… — readings shown must be the signed ones
+
+A security fix, written for all implementations at the same time. The upstream commit does
+not exist yet, so the baseline stays at `1c8ce4e`; add it here when it does.
+
+A charge transparency record read as JSON carries the signed data and what is shown, and
+several shown fields were not compared. `Formats/SignedReadings.cs` is upstream's
+`SignedReadings.ts`: whether a signed field holds the shown value unchanged and completely.
+Every verifier asks it after the signature was verified, so files that were invalid before
+keep their result.
+
+* **As it was written.** The typed properties are too late for that: they had already cut or
+  refused a value. `Measurement`, `MeasurementValue` and `ChargingSession` therefore keep the
+  JSON they were read from (`Shown`), and `LenientJSON` reads what a signed field would take
+  of an odd value instead of throwing.
+* **Only here:** Mennekes records were never verified again from record JSON, nor were Alfen
+  and EDL container records. They are now, as upstream does. Entries without a timestamp or
+  value were skipped, which left the session valid and moved the later entries to a wrong
+  index. The end reading of a Mennekes session was verified with its own scale, although the
+  scale of the first one is shown. The status word of an EMH or OCMF reading, which this port
+  also writes as `statusMeter`, is compared as well.
+* **DCC.** Upstream computed the variances of absolute uncertainties with tens of thousands of
+  digits. This port rounds each step to 50 digits (`DCCMetrologicalProfile.Precision`); the
+  certificate that took upstream minutes takes half a second here. Only the test was added.
+
+**Both implementations compared directly**: every fixture exported by either and read by the
+other gives the same result, and every original fixture gives the same result as before this
+change. Of 13066 exports with one field changed each, 52 are valid only here: the same number
+written as text, or a field that is absent, `null` or not shown as a reading. 382 are valid only
+upstream: this port still throws, as before, on a wrong type outside the shown reading, e.g. an
+object as `EVSEId` or in a signature, and refuses BSM numbers written as text and what §8 lists.
+
+`TamperedRecordsTests` and `SignedReadingsTests` are upstream's tests, with cases for the
+differences above. The unit conflict test that upstream had to change had no counterpart here.
+
+1846 tests pass.
+
 ---
 
 ## 7c. Known limitations of this port
@@ -2098,8 +2135,10 @@ short and reviewable, because every entry weakens the golden-file parity contrac
 | BSM reading without `RCR` | Scale 0 here, the phenomenon's scale upstream | A BSM snapshot without `RCR` does not verify, so the plausibility of its energy is moot |
 | Meters of a record | Also the station meters below operators and pools are indexed; upstream also indexes operator-level EVSEs | Both look in every place their own record model has; no fixture declares a meter where only one of them looks |
 | Merge instants | `DateTimeOffset.TryParse` with `AssumeUniversal`, after replacing the first `,` | Upstream uses `Date.parse`. Both read ISO 8601 alike, a bare date-time as UTC; they may disagree on non-ISO text, which no format writes |
-| Alfen verification of a measurement that is not Alfen's | `InvalidMeasurement` with an error | Upstream reads whatever fields the plain object has. A typed model knows it is the wrong measurement |
-| Alfen records as CTR JSON | The adapter identification is not written, and readings travel as JSON numbers | Upstream's record is the JSON. A re-imported Alfen record does not verify here, while upstream's does — found by the negative-delta test of `0946b61`, which takes another route here (§7b). Pre-existing, not introduced by this sync |
+| Alfen verification of a measurement without a signing adapter | `InvalidMeasurement` with an error | Upstream reads whatever fields the plain object has. Without the three adapter fields it is no Alfen measurement |
+| ~~Alfen records as CTR JSON~~ **resolved**, §7b "readings shown must be the signed ones" | The adapter identification is not written, and readings travel as JSON numbers | Upstream's record is the JSON. A re-imported Alfen record does not verify here, while upstream's does — found by the negative-delta test of `0946b61`, which takes another route here (§7b). Pre-existing, not introduced by this sync |
+| Counters of a record JSON written as text | Accepted for EDL40, OCMF and Mennekes | This port wrote the pagination of an EDL40 reading as text, and its records have to stay readable. The value shown is the same. Upstream refuses them |
+| `statusMeter` beside the signed status of an EMH or OCMF reading | Must not contradict it | Only this port writes and shows the field. Upstream ignores it |
 | CTR-EV finding details | Same codes and severities, own wording | The codes are the contract; the sentences are for people, and are written the way the rest of this port writes them. No golden report contains a CTR-EV finding. |
 | CTR-EV quantities beyond 28 significant digits | Read only without an uncertainty | Styx's `MetrologicalValue` holds a `System.Decimal`, decision 5. A plain magnitude that does not fit is read exactly from its text (only its unit goes through Styx), so a 30-digit energy register still balances, as upstream's EVExtensionsM1 energy register test requires (`EVExtensionsM1Tests.ChecksTheEnergyRegister`). |
 | CTR-EV records merged from several files | The merged record lists no `electricVehicles` | The vehicles of a CTR-EV record are read from the JSON as it arrived (`ChargeTransparencyRecord.ElectricVehicles`), not modelled as entities, so the merge of several records, which works on entities, cannot carry them. Every session keeps its EV evidence and the verification that was done on its own record before the merge; upstream additionally lists the vehicles. `EVDualCTRMerge.ReconcileDualCTRs` is the way to join a station's and a vehicle's record of one session. |

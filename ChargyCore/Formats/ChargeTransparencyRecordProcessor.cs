@@ -158,6 +158,28 @@ namespace cloud.charging.open.chargy.Formats
 
                 var verificationResult = Verify(chargingSession, LookupMeter);
 
+                #region Entries of the record that are no readings
+
+                // They were skipped when the record was read, so nothing verified them,
+                // but they still stand between the readings of the JSON that is shown.
+                if (verificationResult.Status == SessionVerificationResult.ValidSignature &&
+                    chargingSession.HasUnreadableMeasurements)
+                {
+
+                    verificationResult.Status = SessionVerificationResult.InvalidMeasurement;
+
+                    verificationResult.AddError(
+                        new Error(
+                            I18N.GetMultilanguageText("Verification_SignatureMismatch"),
+                            SeverityLevel.High,
+                            "Verification_SignatureMismatch"
+                        )
+                    );
+
+                }
+
+                #endregion
+
                 #region Valid signatures on curves that are too short today
 
                 // On the session, not the record: the result of the check is the same,
@@ -278,7 +300,7 @@ namespace cloud.charging.open.chargy.Formats
             for (var index = 0; index < session.Measurements.Count; index++)
             {
                 session.VerifiedBy.Add(VerifierSource.EnergyQuantities);
-                var measurement = (session.SourceJSON?["measurements"] as JArray)?.ElementAtOrDefault(index) as JObject
+                var measurement = session.Measurements[index].SourceJSON
                                   ?? session.Measurements[index].ToJSON();
                 if (EnergyQuantities.StationEnergyDirection(measurement) is not { } direction)
                     continue;

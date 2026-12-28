@@ -18,6 +18,9 @@
 #region Usings
 
 using System.Security.Cryptography;
+using System.Text;
+
+using Newtonsoft.Json.Linq;
 
 using cloud.charging.open.chargy.Crypto;
 
@@ -151,6 +154,26 @@ namespace cloud.charging.open.chargy.Formats.ChargePoint
 
                 #endregion
 
+                #region Compare the readings with the signed text
+
+                // The signature covers the original text of the session only. The
+                // readings beside it are what is shown, so they must be the ones this
+                // text states.
+                if (sessionResult == SessionVerificationResult.ValidSignature &&
+                    !MarkUnsignedReadings(ChargingSession, plainText))
+                {
+
+                    // Nothing of this session may be replayed as verified.
+                    Audit.ReplayFacts.Material.Remove(ChargingSession);
+
+                    var mismatch = new SessionCryptoResult(SessionVerificationResult.InvalidMeasurement);
+                    AddVerificationError(mismatch, "Verification_SignatureMismatch");
+                    return mismatch;
+
+                }
+
+                #endregion
+
                 return new SessionCryptoResult(
                            sessionResult,
                            Certainty: 0.5
@@ -193,6 +216,80 @@ namespace cloud.charging.open.chargy.Formats.ChargePoint
 
         #endregion
 
+
+        #region (private) MarkUnsignedReadings(ChargingSession, PlainText)
+
+        /// <summary>
+        /// Compare all readings of a session with those of its signed text and mark
+        /// the others as an invalid measurement.
+        /// </summary>
+        /// <param name="ChargingSession">The charging session being verified.</param>
+        /// <param name="PlainText">The exact bytes that were signed.</param>
+        /// <returns>Whether the signed text states every reading.</returns>
+        private Boolean MarkUnsignedReadings(ChargingSession  ChargingSession,
+                                             Byte[]           PlainText)
+        {
+
+            Measurement? signed = null;
+
+            try
+            {
+                signed = (new ChargePointFormat(I18N).TryParseJSON(ChargyLib.ParseJSON(Encoding.UTF8.GetString(PlainText))) as ChargeTransparencyRecord)?.
+                             ChargingSessions.FirstOrDefault()?.
+                             Measurements.    FirstOrDefault();
+            }
+            catch (Exception)
+            {
+                // A signed text that is no ChargePoint session states no reading.
+            }
+
+            static Boolean IsSameInstant(String Shown, String Signed)
+                => Shown == Signed ||
+                   SignedReadings.InstantOf(Shown) is DateTimeOffset shown &&
+                   shown == SignedReadings.InstantOf(Signed);
+
+            var allSigned = true;
+
+            foreach (var measurement in ChargingSession.Measurements)
+            {
+
+                var shown       = measurement.Shown;
+
+                var sameSeries  = signed is not null                                                                    &&
+                                  SignedReadings.TextOf       (shown["obis"])  == signed.OBIS                           &&
+                                  SignedReadings.TextOf       (shown["unit"])  == signed.Unit                           &&
+                                  SignedReadings.IsInteger    (shown["scale"],    signed.Scale)                         &&
+                                  SignedReadings.IsSignedMeter(shown, ChargingSession.Shown, signed.EnergyMeterId)      &&
+                                 !SignedReadings.ReplacesSignedUnit(shown)                                              &&
+                                  measurement.Values.Count == signed.Values.Count;
+
+                for (var index = 0; index < measurement.Values.Count; index++)
+                {
+
+                    var measurementValue = measurement.Values[index];
+
+                    if (sameSeries &&
+                        measurementValue.Value == signed!.Values[index].Value &&
+                        IsSameInstant(measurementValue.Timestamp, signed.Values[index].Timestamp))
+                    {
+                        continue;
+                    }
+
+                    var result = new CryptoResult(VerificationResult.InvalidMeasurement);
+                    AddVerificationError(result, "Verification_SignatureMismatch");
+
+                    measurementValue.Result  = result;
+                    allSigned                = false;
+
+                }
+
+            }
+
+            return allSigned;
+
+        }
+
+        #endregion
 
         #region (private) VerifyDocument(ChargingSession, PlainText, Signature, PublicKeys)
 

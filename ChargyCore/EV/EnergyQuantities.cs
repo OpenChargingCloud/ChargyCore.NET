@@ -146,6 +146,12 @@ namespace cloud.charging.open.chargy.EV
 
         private static EnergyResult Failure(String issue) => new(null, issue);
 
+        /// <summary>
+        /// The energy unit a text names, e.g. "Wh" for "WATT_HOUR", or null when it names none.
+        /// </summary>
+        /// <param name="Unit">A unit, e.g. "kWh".</param>
+        internal static String? EnergyUnitOf(String Unit) => Resolve(Unit, null).Symbol;
+
         private static (String? Symbol, String? Issue) Resolve(String? unit, Double? encoded)
         {
             var family = encoded switch { 30 => "Wh", 22 or 25 => "J", _ => null };
@@ -326,7 +332,7 @@ namespace cloud.charging.open.chargy.EV
             var encoded = EVJSON.IsNullish(phenomenon?["unitEncoded"]) ? descriptor["unitEncoded"] : phenomenon!["unitEncoded"];
             if ((unit is not null && unit.Type != JTokenType.String) || (encoded is not null && !EVJSON.IsNumber(encoded)))
                 return Failure("ENERGY_UNIT_UNKNOWN");
-            var (symbol, issue) = Resolve(EVJSON.Str(unit), encoded?.Value<Double>());
+            var (symbol, issue) = Resolve(EVJSON.Str(unit), encoded is null ? null : EVJSON.Number(encoded));
             if (issue is not null)
                 return Failure(issue);
             if (emh && encoded is not null && symbol is not ("Wh" or "J"))

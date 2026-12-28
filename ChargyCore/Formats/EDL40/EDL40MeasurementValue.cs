@@ -63,6 +63,26 @@ namespace cloud.charging.open.chargy.Formats.EDL40
         #endregion
 
 
+        #region (override) ToJSON()
+
+        /// <summary>
+        /// Return a JSON representation of this reading. Its pagination counter is a
+        /// number, as ChargyCore.TS writes and compares it.
+        /// </summary>
+        public override JObject ToJSON()
+        {
+
+            var json = base.ToJSON();
+
+            if (UInt32.TryParse(PaginationId, out var paginationId))
+                json["paginationId"] = paginationId;
+
+            return json;
+
+        }
+
+        #endregion
+
         #region (protected, override) AddFormatProperties(JSON)
 
         /// <summary>

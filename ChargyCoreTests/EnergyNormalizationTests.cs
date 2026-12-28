@@ -46,6 +46,24 @@ public class EnergyNormalizationTests : AChargyTests
         Assert.That(EnergyQuantities.StationDeltaEnergy(new(), register).Issue, Is.EqualTo("ENERGY_INVALID_SCALE"));
     }
 
+    // The signature holds, but it signs Wh. A reading shown with another unit is not the signed one.
+    [Test]
+    public async Task ReportsAUnitThatContradictsTheSignedDLMSCodeAndDoesNotCallTheReadingValid()
+    {
+        var data    = System.Text.Encoding.UTF8.GetBytes(ReadTextFixture("chargeIT/chargeIT-Testdata-02.chargy").Replace("WATT_HOUR", "J"));
+        var report  = await Audit.VerificationReport.Create([new FileInfo("contradiction.chargy", data)], ValidationRules.Default);
+        var session = report.ToJSON()["sessions"]![0]!;
+        var reading = session["measurements"]![0]!["readings"]![0]!;
+        Assert.Multiple(() => {
+            Assert.That((String?) session["dimensions"]!["verifierStatus"],         Is.EqualTo("InvalidSignature"));
+            Assert.That((String?) session["dimensions"]!["signature"],              Is.EqualTo("not-evaluated"));
+            Assert.That((String?) session["dimensions"]!["totalEnergyPlausibility"], Is.EqualTo("not-evaluated"));
+            Assert.That(JToken.DeepEquals(session["dimensions"]!["readings"], new JObject { ["valid"] = 0, ["invalid"] = 0, ["notEvaluated"] = 2 }), $"{session["dimensions"]}");
+            Assert.That(reading["energy"]?.Type,                                    Is.EqualTo(JTokenType.Null));
+            Assert.That(reading["errorCodes"]!.Values<String>(),                    Is.EqualTo(new[] { "Verification_UnitDescriptorMismatch", "ENERGY_UNIT_CONFLICT" }));
+        });
+    }
+
     [TestCase("1-b:1.8.0", "charge")]
     [TestCase("0100020800FF", "discharge")]
     [TestCase("0:2.8.0", "discharge")]

@@ -151,6 +151,8 @@ namespace cloud.charging.open.chargy.Formats.PCDF
                 rawJSON.Value<String>() is not String raw ||
                 raw.Length == 0)
             {
+                // Nothing was verified, whatever the record states about its document.
+                stored["validationStatus"] = VerificationResult.Unvalidated.AsText();
                 return new CryptoResult(VerificationResult.Unvalidated);
             }
 
@@ -162,6 +164,7 @@ namespace cloud.charging.open.chargy.Formats.PCDF
             }
             catch (Exception exception) when (exception is PCDFParseException or PCDFValidationException or FormatException)
             {
+                stored["validationStatus"] = VerificationResult.InvalidSignature.AsText();
                 return new CryptoResult(VerificationResult.InvalidSignature);
             }
 
@@ -172,9 +175,16 @@ namespace cloud.charging.open.chargy.Formats.PCDF
                                    ? GetEnergyMeter(measurement.EnergyMeterId)?.PublicKeys ?? []
                                    : [];
 
-            var sameReading  = measurement?.OBIS           == PCDFDocument.Prefix                    &&
-                               measurement.Unit            == document.ReadingUnit                   &&
-                               measurement.AlreadyScaled   == true                                   &&
+            var shown        = measurement?.Shown;
+
+            var sameReading  = shown is not null                                                     &&
+                               SignedReadings.TextOf   (shown["obis"]) == PCDFDocument.Prefix        &&
+                               SignedReadings.TextOf   (shown["unit"]) == document.ReadingUnit       &&
+                               SignedReadings.IsBoolean(shown["alreadyScaled"], true)                &&
+                              (SignedReadings.IsAbsent (shown["scale"]) ||
+                               SignedReadings.IsInteger(shown["scale"], PCDFDocument.Scale))         &&
+                              !SignedReadings.StatesPhenomena(shown)                                 &&
+                               SignedReadings.IsSignedMeter(shown, measurement!.ChargingSession?.Shown ?? [], document.HardwareSerial) &&
                                MeasurementValue.Timestamp  == document.StopTime                      &&
                                MeasurementValue.StatusMeter == (document.StopPresent ? "G" : "E")    &&
                                MeasurementValue.Value      == document.ReadingValue                  &&

@@ -197,6 +197,9 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
                    LogBookIndex:  LogBookIndex
                );
 
+            // ChargyCore.TS reads the status word of this meter under this name.
+            measurementValue.SetFormatProperty("infoStatus", Status);
+
             // The original chargeIT descriptor of this reading. Its code and scale
             // must equal those of the measurement, which are signed and displayed
             // (ChargyCore.TS cd39980); a record read back checks them.

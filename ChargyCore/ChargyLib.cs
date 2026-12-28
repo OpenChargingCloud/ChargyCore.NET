@@ -1251,7 +1251,7 @@ namespace cloud.charging.open.chargy
         /// An OBIS number of the form "A-B:C.D.E*F", where only C and D are mandatory.
         /// </summary>
         [GeneratedRegex(@"((\d+)\-)?((\d+):)?((\d+)\.)(\d+)(\.(\d+))?(\*(\d+))?")]
-        private static partial Regex OBISRegex();
+        internal static partial Regex OBISRegex();
 
         /// <summary>A total active energy register: [1-B:|0:]C.8.0[*F] with C = 1 or 2.</summary>
         [GeneratedRegex(@"\A(?:1-(?:[0-9]+|b):|0:)?([12])\.8\.0(?:\*[0-9]+)?\z")]

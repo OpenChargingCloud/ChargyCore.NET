@@ -180,9 +180,12 @@ namespace cloud.charging.open.chargy
 
             ChargingStation = null;
 
+            // An EDL container names no charging station. Its record states an empty
+            // identification, and dropping the station would drop the energy meter
+            // with the public key as well.
             var id = JSON["@id"]?.Value<String>();
 
-            if (String.IsNullOrWhiteSpace(id))
+            if (id is null)
                 return false;
 
             Manufacturer?    manufacturer    = null;

@@ -162,13 +162,21 @@ namespace cloud.charging.open.chargy.Formats.EDL40
         private static CryptoResult VerifyAgainstSignedData(MeasurementValue MeasurementValue)
         {
 
-            if (MeasurementValue.FormatProperties?["edl40Document"] is not JObject stored                       ||
+            var stored = MeasurementValue.FormatProperties?["edl40Document"] as JObject;
+
+            if (stored is null                                                                                  ||
                 stored["raw"]       is not JValue { Type: JTokenType.String } rawJSON                           ||
                 stored["publicKey"] is not JValue { Type: JTokenType.String } publicKeyJSON                     ||
                 rawJSON.      Value<String>() is not String raw       || raw.      Length == 0                  ||
                 publicKeyJSON.Value<String>() is not String publicKey)
             {
+
+                // Nothing was verified, whatever the record states about its document.
+                if (stored is not null)
+                    stored["validationStatus"] = VerificationResult.Unvalidated.AsText();
+
                 return new CryptoResult(VerificationResult.Unvalidated);
+
             }
 
             AEDL40SignatureData  signatureData;
@@ -181,6 +189,7 @@ namespace cloud.charging.open.chargy.Formats.EDL40
             }
             catch (Exception)
             {
+                stored["validationStatus"] = VerificationResult.InvalidSignature.AsText();
                 return new CryptoResult(VerificationResult.InvalidSignature);
             }
 
@@ -191,9 +200,29 @@ namespace cloud.charging.open.chargy.Formats.EDL40
 
             var measurement      = MeasurementValue.Measurement;
 
-            var sameMeasurement  = measurement?.OBIS          == EDL40Format.OBIS &&
-                                   measurement.Unit           == "kWh"            &&
-                                   measurement.AlreadyScaled  == true;
+            // A record read as JSON may lack the measurement's meter or key, or state another.
+            var shown            = measurement?.Shown;
+            var shownServer      = shown?["serverId"];
+            var shownKey         = shown?["publicKey"];
+
+            var sameMeasurement  = shown is not null                                                                      &&
+                                   SignedReadings.TextOf   (shown["obis"]) == EDL40Format.OBIS                            &&
+                                   SignedReadings.TextOf   (shown["unit"]) == "kWh"                                       &&
+                                   SignedReadings.IsBoolean(shown["alreadyScaled"], true)                                 &&
+
+                                   // The value is given in kWh; these state the signed scale.
+                                  (SignedReadings.IsAbsent (shown["unitEncoded"]) ||
+                                   SignedReadings.IsInteger(shown["unitEncoded"], 30))                                    &&
+                                  (SignedReadings.IsAbsent (shown["scale"]) ||
+                                   SignedReadings.IsInteger(shown["scale"], EDL40Format.Scale))                           &&
+                                  !SignedReadings.StatesPhenomena(shown)                                                  &&
+
+                                   SignedReadings.IsSignedMeter(shown, measurement!.ChargingSession?.Shown ?? [], document.ServerId) &&
+                                  (shownServer is null ||
+                                   SignedReadings.TextOf(shownServer) == document.ServerId)                               &&
+                                  (shownKey    is null ||
+                                   SignedReadings.TextOf(shownKey) is String shownKeyText &&
+                                   SignedReadings.WithoutWhitespace(shownKeyText) == SignedReadings.WithoutWhitespace(document.PublicKey));
 
             var signedReading    = EDL40Format.ToMeasurementValues([ signatureData ], [ document ]).
                                        Any(signed => signed.Timestamp    == MeasurementValue.Timestamp   &&

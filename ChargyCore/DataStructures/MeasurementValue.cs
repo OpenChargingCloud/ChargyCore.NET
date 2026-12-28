@@ -156,6 +156,18 @@ namespace cloud.charging.open.chargy
         public JObject?                  FormatProperties         { get; private set; }
 
         /// <summary>
+        /// The JSON this measurement value was read from, exactly as it was written.
+        /// </summary>
+        internal JObject?                SourceJSON               { get; private set; }
+
+        /// <summary>
+        /// This measurement value as a record shows it, for the comparison with the
+        /// signed data: exactly as it was written, or as it would be written.
+        /// </summary>
+        internal JObject                 Shown
+            => SourceJSON ?? ToJSON();
+
+        /// <summary>
         /// Everything that made the verification of this value fail.
         /// </summary>
         public IReadOnlyList<Error>      Errors
@@ -232,7 +244,7 @@ namespace cloud.charging.open.chargy
 
             MeasurementValue = null;
 
-            var timestamp = JSON["timestamp"]?.Value<String>();
+            var timestamp = LenientJSON.Text(JSON["timestamp"]);
 
             if (String.IsNullOrWhiteSpace(timestamp))
                 return false;
@@ -251,19 +263,17 @@ namespace cloud.charging.open.chargy
                                    timestamp,
                                    value,
                                    signatures,
-                                   // Numeric on the wire, see DisplayPrefix.
-                                   JSON["value_displayPrefix"]?.Type == JTokenType.Integer &&
-                                   Enum.IsDefined((DisplayPrefix) JSON["value_displayPrefix"]!.Value<Int32>())
-                                       ? (DisplayPrefix) JSON["value_displayPrefix"]!.Value<Int32>()
-                                       : null,
-                                   JSON["value_displayPrecision"]?.Value<UInt16>(),
-                                   JSON["statusMeter"]?.  Value<String>(),
-                                   JSON["secondsIndex"]?. Value<Int64>(),
+                                   LenientJSON.ToDisplayPrefix(JSON["value_displayPrefix"]),
+                                   LenientJSON.ToUInt16       (JSON["value_displayPrecision"]),
+                                   LenientJSON.Text   (JSON["statusMeter"]),
+                                   LenientJSON.ToInt64(JSON["secondsIndex"]),
                                    // Some formats number their pages, others label them.
                                    JSON["paginationId"]?. ToString(),
-                                   JSON["logBookIndex"]?. Value<String>(),
-                                   JSON["statusAdapter"]?.Value<String>()
-                               );
+                                   LenientJSON.Text   (JSON["logBookIndex"]),
+                                   LenientJSON.Text   (JSON["statusAdapter"])
+                               ) {
+                                   SourceJSON = JSON
+                               };
 
             // A charge transparency record may carry the result a reading was
             // given when the record was written, e.g. the station readings of a
@@ -304,6 +314,11 @@ namespace cloud.charging.open.chargy
             if (JSON is null)
                 return false;
 
+            // No meter signs a value beyond 64 bits, and a decimal does not hold every one of them.
+            if (JSON is JValue { Value: System.Numerics.BigInteger } ||
+                JSON is JValue { Value: Double number } && !(Math.Abs(number) < 1e28))
+                return false;
+
             if (JSON.Type == JTokenType.Integer ||
                 JSON.Type == JTokenType.Float)
             {
@@ -323,6 +338,18 @@ namespace cloud.charging.open.chargy
 
         #endregion
 
+        #region (private, static) IsExactAsDouble(Value)
+
+        /// <summary>
+        /// Whether a value survives being written and read as a JSON number.
+        /// </summary>
+        /// <param name="Value">A measured value.</param>
+        private static Boolean IsExactAsDouble(Decimal Value)
+
+            => new JValue((Double) Value).AsDecimal() == Value;
+
+        #endregion
+
         #region ToJSON()
 
         /// <summary>
@@ -333,7 +360,12 @@ namespace cloud.charging.open.chargy
 
             var json = new JObject(
                            new JProperty("timestamp",               Timestamp),
-                           new JProperty("value",                   Value)
+
+                           // A JSON number is read as a double. A value with more digits than
+                           // that keeps is written as text, or it would not verify again.
+                           new JProperty("value",                   IsExactAsDouble(Value)
+                                                                        ? Value
+                                                                        : Value.ToString(CultureInfo.InvariantCulture))
                        );
 
             if (ValueDisplayPrefix.HasValue)

@@ -60,6 +60,12 @@ namespace cloud.charging.open.chargy.Formats.PCDF
         public const String Prefix = "128.8.0";
 
         /// <summary>
+        /// The scale a PCDF measurement states: its value is given in kWh with three
+        /// decimal places.
+        /// </summary>
+        public const Int32 Scale = -3;
+
+        /// <summary>
         /// The fields, in the order they have to appear.
         ///
         /// The order is not a convention: the signature covers the payload as

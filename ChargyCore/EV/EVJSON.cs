@@ -100,6 +100,17 @@ namespace cloud.charging.open.chargy.EV
             => JSON?.Type is JTokenType.Integer or JTokenType.Float;
 
         /// <summary>
+        /// A JSON number as JavaScript reads it. Newtonsoft.Json keeps an integer
+        /// beyond 64 bits as a BigInteger, which it does not convert.
+        /// </summary>
+        /// <param name="JSON">A JSON number.</param>
+        public static Double Number(JToken JSON)
+
+            => JSON is JValue { Value: System.Numerics.BigInteger number }
+                   ? (Double) number
+                   : JSON.Value<Double>();
+
+        /// <summary>
         /// Whether a property is present (JavaScript: !== undefined), even when null.
         /// </summary>
         public static Boolean Has(JObject? JSON, String Name)
@@ -165,7 +176,7 @@ namespace cloud.charging.open.chargy.EV
                 return Left is null && Right is null;
 
             if (IsNumber(Left) && IsNumber(Right))
-                return Left.Value<Double>() == Right.Value<Double>();
+                return Number(Left) == Number(Right);
 
             if (Left.Type != Right.Type)
                 return false;

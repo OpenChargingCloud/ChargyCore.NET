@@ -19,6 +19,8 @@
 
 using System.Security.Cryptography;
 
+using Newtonsoft.Json.Linq;
+
 using org.GraphDefined.Vanaheimr.Illias;
 
 using cloud.charging.open.chargy.Crypto;
@@ -111,7 +113,18 @@ namespace cloud.charging.open.chargy.Formats.Alfen
 
             #region Reassemble the exact bytes the adapter signed
 
-            if (MeasurementValue.Measurement is not AlfenMeasurement measurement)
+            // The import keeps the signing adapter in typed form, and a record read
+            // again as CTR JSON under the names it was written with.
+            var measurement        = MeasurementValue.Measurement;
+            var adapter            = measurement as AlfenMeasurement;
+            var adapterId          = adapter?.AdapterId         ?? SignedReadings.TextOf(measurement?.FormatProperties?["adapterId"]);
+            var adapterFWVersion   = adapter?.AdapterFWVersion  ?? SignedReadings.TextOf(measurement?.FormatProperties?["adapterFWVersion"]);
+            var adapterFWChecksum  = adapter?.AdapterFWChecksum ?? SignedReadings.TextOf(measurement?.FormatProperties?["adapterFWChecksum"]);
+
+            if (measurement       is null ||
+                adapterId         is null ||
+                adapterFWVersion  is null ||
+                adapterFWChecksum is null)
             {
                 AddVerificationError(result, "Verification_UnexpectedError", "Not an Alfen measurement!");
                 result.Status = VerificationResult.InvalidMeasurement;
@@ -128,9 +141,9 @@ namespace cloud.charging.open.chargy.Formats.Alfen
             try
             {
 
-                ChargyLib.SetHex        (buffer, measurement.AdapterId,                                    0);
-                ChargyLib.SetText       (buffer, measurement.AdapterFWVersion,                            10);
-                ChargyLib.SetHex        (buffer, measurement.AdapterFWChecksum,                           14);
+                ChargyLib.SetHex        (buffer, adapterId,                                                0);
+                ChargyLib.SetText       (buffer, adapterFWVersion,                                        10);
+                ChargyLib.SetHex        (buffer, adapterFWChecksum,                                       14);
                 ChargyLib.SetHex        (buffer, measurement.EnergyMeterId,                               16);
                 ChargyLib.SetHex        (buffer, MeasurementValue.StatusMeter   ?? "",                    26, true);
                 ChargyLib.SetHex        (buffer, MeasurementValue.StatusAdapter ?? "",                    28, true);
@@ -151,8 +164,8 @@ namespace cloud.charging.open.chargy.Formats.Alfen
                 // a reading, not a wrapped-around unsigned one.
                 ChargyLib.SetInt64D     (buffer, MeasurementValue.Value,                                  46, true);
                 ChargyLib.SetText       (buffer, chargingSession?.AuthorizationStart?.Id ?? "",           54);
-                ChargyLib.SetUInt32     (buffer, ParseUInt32(chargingSession?.InternalSessionId),         74, true);
-                ChargyLib.SetUInt32     (buffer, ParseUInt32(MeasurementValue.PaginationId),              78, true);
+                ChargyLib.SetUInt32     (buffer, SignedReadings.LowUInt32(chargingSession?.InternalSessionId), 74, true);
+                ChargyLib.SetUInt32     (buffer, SignedReadings.LowUInt32(MeasurementValue.PaginationId),  78, true);
 
             }
             catch (Exception exception)
@@ -233,15 +246,32 @@ namespace cloud.charging.open.chargy.Formats.Alfen
 
                 var hash = HashOf(curve, buffer);
 
-                result.Status = verificationKey.Verify(hash, signature.R, signature.S)
-                                    ? VerificationResult.ValidSignature
-                                    : VerificationResult.InvalidSignature;
-
-                if (result.Status != VerificationResult.ValidSignature)
+                if (!verificationKey.Verify(hash, signature.R, signature.S))
+                {
                     AddVerificationError(result, "Verification_SignatureMismatch");
+                    result.Status = VerificationResult.InvalidSignature;
+                }
+
+                // The signature covers bytes. The reading shown must be the one these
+                // bytes state, also in a record read again as CTR JSON.
+                else if (!SignedReadings.ShowsSignedUnit(measurement.Shown))
+                {
+                    AddVerificationError(result, "Verification_UnitDescriptorMismatch");
+                    result.Status = VerificationResult.InvalidMeasurement;
+                }
+
+                else if (!ShowsSignedFields(MeasurementValue, measurement))
+                {
+                    AddVerificationError(result, "Verification_SignatureMismatch");
+                    result.Status = VerificationResult.InvalidMeasurement;
+                }
+
                 else
+                {
+                    result.Status = VerificationResult.ValidSignature;
                     Audit.ReplayFacts.RememberSignature(result, "Alfen", Audit.ReplayFacts.ECDSAProfile(publicKey.Algorithm?.Name ?? ""),
                                                         publicKeyBytes, buffer.ToArray());
+                }
 
                 return result;
 
@@ -282,17 +312,41 @@ namespace cloud.charging.open.chargy.Formats.Alfen
 
         #endregion
 
-        #region (private, static) ParseUInt32(Text)
+        #region (private, static) ShowsSignedFields(MeasurementValue, Measurement)
 
         /// <summary>
-        /// Parse a number that a data format keeps as text.
+        /// Whether the signed fields hold the reading shown unchanged and completely.
         /// </summary>
-        /// <param name="Text">A number as text.</param>
-        private static UInt32 ParseUInt32(String? Text)
+        /// <param name="MeasurementValue">A reading whose signature holds.</param>
+        /// <param name="Measurement">The measurement of the reading.</param>
+        private static Boolean ShowsSignedFields(MeasurementValue  MeasurementValue,
+                                                 Measurement       Measurement)
+        {
 
-            => UInt32.TryParse(Text, out var value)
-                   ? value
-                   : 0;
+            var reading        = MeasurementValue.Shown;
+            var measurement    = Measurement.Shown;
+            var session        = Measurement.ChargingSession?.Shown;
+            var authorization  = (session?["authorizationStart"] as JObject)?["@id"];
+
+            return SignedReadings.IsSignedMeter(measurement,
+                                                session ?? [],
+                                                SignedReadings.TextOf(measurement["energyMeterId"]) ?? "") &&
+
+                   SignedReadings.FitsHex     (measurement["adapterId"],             10) &&
+                   SignedReadings.FitsText    (measurement["adapterFWVersion"],       4) &&
+                   SignedReadings.FitsHex     (measurement["adapterFWChecksum"],      2) &&
+                   SignedReadings.FitsHex     (measurement["energyMeterId"],         10) &&
+                   SignedReadings.FitsHex     (reading    ["statusMeter"],            2) &&
+                   SignedReadings.FitsHex     (reading    ["statusAdapter"],          2) &&
+                   SignedReadings.FitsUnsigned(reading    ["secondsIndex"],          32) &&
+                   SignedReadings.FitsTime32  (reading    ["timestamp"])                 &&
+                   SignedReadings.IsWholeOBIS (measurement["obis"])                      &&
+                  (SignedReadings.IsAbsent    (authorization)                            ||
+                   SignedReadings.FitsText    (authorization,                        20)) &&
+                   SignedReadings.FitsUnsigned(session?   ["internalSessionId"],     32) &&
+                   SignedReadings.FitsUnsigned(reading    ["paginationId"],          32);
+
+        }
 
         #endregion
 

@@ -15,6 +15,12 @@
  * limitations under the License.
  */
 
+#region Usings
+
+using Newtonsoft.Json.Linq;
+
+#endregion
+
 namespace cloud.charging.open.chargy.Formats.Mennekes
 {
 
@@ -66,6 +72,27 @@ namespace cloud.charging.open.chargy.Formats.Mennekes
         /// The charging process the readings came from.
         /// </summary>
         public MennekesChargingProcess  ChargingProcess    { get; } = ChargingProcess;
+
+        #endregion
+
+        #region (protected, override) AddFormatProperties(JSON)
+
+        /// <summary>
+        /// The signed fields of the charging process, under the names ChargyCore.TS
+        /// gives them, so that a record written out can be verified again.
+        /// </summary>
+        /// <param name="JSON">The JSON representation of this measurement.</param>
+        protected override void AddFormatProperties(JObject JSON)
+        {
+
+            JSON.Add(new JProperty("serverId",                ChargingProcess.MeterId));
+            JSON.Add(new JProperty("publicKey",               ChargingProcess.PublicKey));
+            JSON.Add(new JProperty("customerIdent",           ChargingProcess.CustomerIdent));
+            JSON.Add(new JProperty("timestampCustomerIdent",  ChargingProcess.TimestampCustomerIdent));
+
+            base.AddFormatProperties(JSON);
+
+        }
 
         #endregion
 

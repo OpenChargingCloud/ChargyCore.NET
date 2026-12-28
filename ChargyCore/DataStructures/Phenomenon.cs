@@ -114,18 +114,15 @@ namespace cloud.charging.open.chargy
         public static Phenomenon Parse(JObject JSON)
 
             => new (
-                   JSON["name"]?.             Value<String>(),
-                   JSON["value"]?.            Value<String>(),
-                   JSON["obis"]?.             Value<String>(),
-                   JSON["unit"]?.             Value<String>(),
-                   JSON["unitEncoded"]?.      Value<UInt16>(),
-                   JSON["valueType"]?.        Value<String>(),
-                   JSON["scale"]?.            Value<Int32>(),
-                   JSON["formatPrefix"]?.Type == JTokenType.Integer &&
-                   Enum.IsDefined((DisplayPrefix) JSON["formatPrefix"]!.Value<Int32>())
-                       ? (DisplayPrefix) JSON["formatPrefix"]!.Value<Int32>()
-                       : null,
-                   JSON["formatPrecision"]?.  Value<UInt16>()
+                   LenientJSON.Text    (JSON["name"]),
+                   LenientJSON.Text    (JSON["value"]),
+                   LenientJSON.Text    (JSON["obis"]),
+                   LenientJSON.Text    (JSON["unit"]),
+                   LenientJSON.ToUInt16(JSON["unitEncoded"]),
+                   LenientJSON.Text    (JSON["valueType"]),
+                   LenientJSON.ToInt32 (JSON["scale"]),
+                   LenientJSON.ToDisplayPrefix(JSON["formatPrefix"]),
+                   LenientJSON.ToUInt16(JSON["formatPrecision"])
                );
 
         #endregion

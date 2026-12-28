@@ -188,7 +188,7 @@ namespace cloud.charging.open.chargy.Formats.PCDF
                                   meterId,
                                   "ENERGY_TOTAL",
                                   PCDFDocument.Prefix,
-                                  -3,
+                                  PCDFDocument.Scale,
                                   Values:          [
                                                        new PCDFMeasurementValue(
                                                            Document.StopTime,

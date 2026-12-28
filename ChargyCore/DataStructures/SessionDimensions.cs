@@ -45,9 +45,8 @@ public sealed record SessionDimensions(
             if (ocmf && !single && completeness != "incomplete")
             {
                 // The series as the record shows it. Whether that is what was signed, is the verdict on the signature.
-                var shown = (session.SourceJSON?["measurements"] as JArray)?.ElementAtOrDefault(i)?["values"] as JArray;
-                var tx = values.Select((v, j) => (v as OCMFMeasurementValue ?? v.ReverifiedOCMF)?.Transaction
-                                                     ?? (shown?.ElementAtOrDefault(j) as JObject)?["transaction"]?.Value<String>()).ToArray();
+                var tx = values.Select(v => (v as OCMFMeasurementValue ?? v.ReverifiedOCMF)?.Transaction
+                                                     ?? LenientJSON.Text(v.SourceJSON?["transaction"])).ToArray();
                 if (tx.Length < 2)
                     completeness = "incomplete";
                 else if (tx.All(t => t is null))

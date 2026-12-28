@@ -426,7 +426,7 @@ namespace cloud.charging.open.chargy.Formats.BSM
                                       OBIS:            null,
                                       Scale:           common.Scale ?? 0,
                                       Values:          snapshots.Select(snapshot => snapshot.ToMeasurementValue()),
-                                      Unit:            common.Unit,
+                                      Unit:            UnitNameOf(common.Unit),
                                       UnitEncoded:     (UInt16?) common.UnitEncoded,
                                       ValueType:       common.ValueType,
                                       SignatureInfos:  new SignatureInfos(

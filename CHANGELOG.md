@@ -15,6 +15,45 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
 
 ## [Unreleased]
 
+### Security
+
+- **Edited charge transparency records no longer show changed readings as
+  validly signed.** The signatures cover the original meter data, but a record
+  read as JSON also states what an application shows. Some of these fields were
+  not compared with the signed data, so a record could be edited and stayed
+  `ValidSignature`. Among them were the unit (`Wh` shown as `kWh`), the scale, the
+  time, the meter id, the OBIS code and, for ChargePoint, the value itself. A
+  number that exceeds its signed width, such as a counter 2^32 higher, was cut to
+  the signed one. After a signature was verified, the shown value, time, unit,
+  scale, OBIS code, status, counters and meter id must now be the signed ones.
+  Otherwise the reading is `InvalidMeasurement`, with the error
+  `Verification_UnitDescriptorMismatch` or `Verification_SignatureMismatch` where
+  the format reports one, and the session is not valid. This applies to Alfen,
+  BSM, chargeIT/EMH, ChargePoint, EDL40, GDF, Mennekes, OCMF and PCDF. The results
+  for original files do not change.
+- **An OCMF session is no longer valid when a reading was not verified.** A
+  reading without its signed document took over the result of the reading before,
+  so a last value with an invented amount was accepted. The session is now
+  `Unvalidated`.
+- **Entries that are no readings make a session invalid.** A measurement or reading
+  that cannot be read, e.g. one without a timestamp, was skipped, and the session
+  stayed valid, although reports and the energy calculation take the entries from
+  the JSON.
+- **A Mennekes session is verified with the scale it shows.** The last reading could
+  be signed with another scale than the first one, whose scale was shown for both.
+- An OCMF public key whose shown value differs from the coordinates beside it is now
+  an `InvalidPublicKey`. OCMF, EDL40 and PCDF documents that were not verified no
+  longer keep the status the record claims.
+- A measurement or reading with a value of the wrong type, e.g. an object as the unit
+  or a scale of 2^32, no longer ends the import with an exception. It is refused like
+  any other value that is not the signed one.
+
+Not compared are the statements of the operator: begin and end of the session,
+EVSE and location, names, tariffs and, in most formats, who authorized the
+session. Not every format reveals a reading that is missing or listed twice.
+EMH, GDF and Mennekes meters sign their local time without its offset, and
+Mennekes meters only the lowest byte of the meter status.
+
 ### Added
 
 - **Digital calibration certificates** (PTB DCC 3.4.0, upstream v0.26.0 and v0.27.0):
@@ -227,6 +266,12 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
   one that document signs (time, value, meter status, pagination, OBIS code and unit),
   or it is `InvalidMeasurement`. A reading without its original document stays
   `Unvalidated`. BSM checks the snapshot signature over the fields the reading states.
+  The same applies to Alfen, EMH (also from an EDL container) and Mennekes, whose
+  signed fields are now written as well. A value with more digits than a JSON number
+  keeps is written as text. The unit of a BSM measurement (`Wh`), the pagination of an
+  EDL40 reading (a number), the clock status of an OCMF reading (`unknown`, not `U`)
+  and the status of an EMH reading (`infoStatus`) are written as upstream writes them,
+  so ChargyCore.TS verifies these records, too. Records written before stay readable.
 - **A BSM reading's displayed value must be the signed RCR.** The signature covers RCR,
   not the separate value that is shown; the import already compared them, and
   `BSMCrypt01` now does as well. A different value is `InvalidMeasurement`.
@@ -251,9 +296,9 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
 
 Deliberate, and listed with their reasons under "Deviations from ChargyCore.TS" in
 [PORTING_PLAN.md](PORTING_PLAN.md). Every record that verifies upstream verifies
-here as well, short of an SML file nested deeper than any meter writes one and an
-Alfen record exported as record JSON and imported again, and the verdicts that differ
-are on records upstream declines to judge at all.
+here as well, short of an SML file nested deeper than any meter writes one, and the
+verdicts that differ are on records upstream declines to judge at all, or on record
+JSON no implementation writes.
 
 - A public key with explicit curve parameters is read here and refused upstream.
 - A calibration laboratory key pinned with a `laboratoryCode` counts only for the
@@ -270,9 +315,10 @@ are on records upstream declines to judge at all.
   nothing yields no entry.
 - Energy is computed in `decimal`: 28 significant digits, and a threshold beyond that
   range saturates instead of becoming infinite.
-- The record JSON of an Alfen record carries neither the adapter identification nor
-  readings beyond 2^53 exactly, so such a record does not verify after a round trip
-  through its JSON. Upstream's record is its JSON, and does.
+- In record JSON, a counter written as text instead of a number is accepted for EDL40,
+  OCMF and Mennekes, because this library wrote the one of EDL40 that way. The
+  additional `statusMeter` of an EMH or OCMF reading must not contradict the signed
+  status.
 - CTR-EV findings carry upstream's codes and severities, but their details are worded
   here. A CTR-EV quantity with an uncertainty and more than 28 significant digits is
   not read, because Styx keeps metrological values as `System.Decimal`; a plain one is

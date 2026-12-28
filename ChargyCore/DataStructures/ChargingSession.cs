@@ -235,6 +235,41 @@ namespace cloud.charging.open.chargy
         public JObject?                     SourceJSON                    { get; set; }
 
         /// <summary>
+        /// Whether the JSON this charging session was read from lists measurements
+        /// or readings that are none. They were not verified, but whoever reads the
+        /// JSON would count them.
+        /// </summary>
+        internal Boolean                    HasUnreadableMeasurements     { get; private set; }
+
+        /// <summary>
+        /// This charging session as a record shows it, for the comparison with the
+        /// signed data: exactly as it was written, or as it would be written.
+        /// </summary>
+        internal JObject                    Shown
+        {
+            get
+            {
+
+                if (SourceJSON is not null)
+                    return SourceJSON;
+
+                var json = new JObject();
+
+                if (EnergyMeterId      is not null)
+                    json.Add(new JProperty("meterId",             EnergyMeterId));
+
+                if (InternalSessionId  is not null)
+                    json.Add(new JProperty("internalSessionId",   InternalSessionId));
+
+                if (AuthorizationStart is not null)
+                    json.Add(new JProperty("authorizationStart",  AuthorizationStart.ToJSON()));
+
+                return json;
+
+            }
+        }
+
+        /// <summary>
         /// The CTR-EV verification of this charging session, published as
         /// "evVerificationResult"; null without CTR-EV evidence.
         /// </summary>
@@ -581,7 +616,7 @@ namespace cloud.charging.open.chargy
                                       JSON["chargingStationId"]?.        Value<String>(),
                                       JSON["EVSEId"]?.                   Value<String>(),
                                       JSON["ConnectorId"]?.              Value<String>(),
-                                      JSON["meterId"]?.                  Value<String>(),
+                                      LenientJSON.Text(JSON["meterId"]),
                                       JSON["internalSessionId"]?.        Value<String>(),
                                       null,
                                       publicKey,
@@ -593,9 +628,16 @@ namespace cloud.charging.open.chargy
             chargingSession.TariffId = JSON["tariffId"]?.Value<String>();
 
             if (JSON["measurements"] is JArray measurementArray)
+            {
+
                 foreach (var measurementJSON in measurementArray.OfType<JObject>())
                     if (Measurement.TryParse(measurementJSON, out var measurement))
                         chargingSession.AddMeasurement(measurement!);
+
+                chargingSession.HasUnreadableMeasurements = chargingSession.Measurements.Count != measurementArray.Count ||
+                                                            chargingSession.Measurements.Any(measurement => measurement.HasUnreadableValues);
+
+            }
 
             foreach (var tariff in EntityLists.ParseChargingTariffs(JSON["chargingTariffs"]))
                 chargingSession.AddChargingTariff(tariff);

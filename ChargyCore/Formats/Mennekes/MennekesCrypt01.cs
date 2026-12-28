@@ -19,6 +19,8 @@
 
 using System.Security.Cryptography;
 
+using Newtonsoft.Json.Linq;
+
 using cloud.charging.open.chargy.Crypto;
 
 #endregion
@@ -145,11 +147,10 @@ namespace cloud.charging.open.chargy.Formats.Mennekes
 
             #region A reading only means something inside the charging process it came from
 
-            if (MeasurementValue is not MennekesMeasurementValue measurementValue ||
-                MeasurementValue.Measurement is not MennekesChargyMeasurement measurement)
-            {
+            var measurement = MeasurementValue.Measurement;
+
+            if (measurement?.ChargingSession is null)
                 return new CryptoResult(VerificationResult.InvalidMeasurement);
-            }
 
             MeasurementValue.Result = result;
 
@@ -190,7 +191,10 @@ namespace cloud.charging.open.chargy.Formats.Mennekes
 
                 #region Reassemble the exact bytes the meter signed, and hash them
 
-                var signedData = measurement.ChargingProcess.BuildSignedData(measurementValue.Reading);
+                // Always from the fields shown, whether the reading was imported in
+                // this run or read again as CTR JSON. The signed scale is the one of
+                // the measurement: it is what the reading is shown with.
+                var signedData = SignedDataOf(measurement, MeasurementValue);
 
                 var hash       = Convert.ToHexStringLower(
                                      SHA256.HashData(signedData).AsSpan(0, HashTruncation)
@@ -207,12 +211,34 @@ namespace cloud.charging.open.chargy.Formats.Mennekes
                     return result;
                 }
 
-                var signature = measurementValue.Reading.SignatureRS;
+                if (MeasurementValue.Signatures.Count == 0 ||
+                    MeasurementValue.Signatures[0] is not SignatureRS signature)
+                {
+                    AddVerificationError(result, "Verification_SignatureMissing");
+                    return result;
+                }
 
                 if (verificationKey.Verify(hash, signature.R, signature.S))
                 {
+
+                    // The signature covers bytes. The reading shown must be the one these
+                    // bytes state, also in a record read again as CTR JSON.
+                    if (!ShowsSignedDescriptor(measurement.Shown))
+                    {
+                        AddVerificationError(result, "Verification_UnitDescriptorMismatch");
+                        result.Status = VerificationResult.InvalidMeasurement;
+                        return result;
+                    }
+
+                    if (!ShowsSignedFields(MeasurementValue, measurement.Shown, measurement.ChargingSession.Shown))
+                    {
+                        AddVerificationError(result, "Verification_SignatureMismatch");
+                        result.Status = VerificationResult.InvalidMeasurement;
+                        return result;
+                    }
+
                     Audit.ReplayFacts.RememberSignature(result, "Mennekes", "ECDSA-secp192r1-SHA256", "04" + publicKey, signedData,
-                                                        new(measurement.ChargingProcess.MeterId, null));
+                                                        new(SignedReadings.TextOf(measurement.Shown["serverId"]) ?? "", null));
                     result.Status = VerificationResult.ValidSignature;
                     return result;
                 }
@@ -234,6 +260,139 @@ namespace cloud.charging.open.chargy.Formats.Mennekes
         #endregion
 
 
+        #region (private, static) SignedDataOf(Measurement, MeasurementValue)
+
+        /// <summary>
+        /// The 320 bytes the meter signed for a reading, rebuilt from what a record
+        /// states about it. A number is taken as its signed field takes it; whether
+        /// anything was cut off is checked once the signature holds.
+        /// </summary>
+        /// <param name="Measurement">The measurement of the reading.</param>
+        /// <param name="MeasurementValue">A signed energy meter reading.</param>
+        /// <exception cref="MennekesValidationException">When a field is missing or cannot be read.</exception>
+        private static Byte[] SignedDataOf(Measurement       Measurement,
+                                           MeasurementValue  MeasurementValue)
+        {
+
+            static String Text(JObject JSON, String Name)
+                => SignedReadings.TextOf(JSON[Name])
+                       ?? throw new MennekesValidationException($"Missing Mennekes text: {Name}");
+
+            static Int64 Number(JObject JSON, String Name)
+                => LenientJSON.ToInt64(JSON[Name])
+                       ?? throw new MennekesValidationException($"Missing Mennekes number: {Name}");
+
+            var measurement  = Measurement.     Shown;
+            var reading      = MeasurementValue.Shown;
+
+            if (!Decimal.IsInteger(MeasurementValue.Value) ||
+                MeasurementValue.Value is < Int64.MinValue or > Int64.MaxValue)
+            {
+                throw new MennekesValidationException("Invalid Mennekes meter value!");
+            }
+
+            var signedReading = new MennekesMeasurement {
+                                    TimestampCustomerIdent  = SignedReadings.IsAbsent(reading["timestampCustomerIdent"])
+                                                                  ? null
+                                                                  : Text(reading, "timestampCustomerIdent"),
+                                    Timestamp               = MeasurementValue.Timestamp,
+                                    Signature               = Text  (reading, "originalSignature"),
+                                    EventCounter            = Number(reading, "eventCounter"),
+                                    MeterStatus             = Number(reading, "meterStatusNumber"),
+                                    Value                   = (Int64) MeasurementValue.Value,
+                                    Scaler                  = Measurement.Scale,
+                                    Pagination              = Number(reading, "paginationId"),
+                                    SecondIndex             = MeasurementValue.SecondsIndex ?? 0
+                                };
+
+            return new MennekesChargingProcess {
+                       MeterId                 = ChargyLib.CleanHex(Text(measurement, "serverId")),
+                       PublicKey               = SignedReadings.TextOf(measurement["publicKey"]) ?? "",
+                       CustomerIdent           = Text(measurement, "customerIdent"),
+                       TimestampCustomerIdent  = signedReading.TimestampCustomerIdent ?? Text(measurement, "timestampCustomerIdent"),
+                       MeasurementStart        = signedReading,
+                       MeasurementEnd          = signedReading
+                   }.BuildSignedData(signedReading);
+
+        }
+
+        #endregion
+
+        #region (private, static) ShowsSignedDescriptor(Measurement)
+
+        /// <summary>
+        /// Whether unit, scale and OBIS code shown are the signed ones. The format
+        /// fixes the OBIS code and the unit, so the record states them without any
+        /// effect on the signed bytes.
+        /// </summary>
+        /// <param name="Measurement">The measurement shown.</param>
+        private static Boolean ShowsSignedDescriptor(JObject Measurement)
+
+            => SignedReadings.TextOf(Measurement["obis"]) == MennekesChargingProcess.OBIS  &&
+
+              (SignedReadings.IsAbsent  (Measurement["unit"]) ||
+               SignedReadings.TextOf    (Measurement["unit"]) == "Wh")                     &&
+
+              (SignedReadings.IsAbsent  (Measurement["unitEncoded"]) ||
+               SignedReadings.IsInteger (Measurement["unitEncoded"], 30))                  &&
+
+               SignedReadings.FitsSigned(Measurement["scale"], 8)                          &&
+              !SignedReadings.ReplacesSignedUnit(Measurement);
+
+        #endregion
+
+        #region (private, static) ShowsSignedFields(MeasurementValue, Measurement, Session)
+
+        /// <summary>
+        /// The largest integer a JSON number holds in every implementation.
+        /// </summary>
+        private const Int64 maxSafeInteger = 9007199254740991;
+
+        /// <summary>
+        /// Whether the signed fields hold the reading shown unchanged and completely.
+        /// </summary>
+        /// <param name="MeasurementValue">A reading whose signature holds.</param>
+        /// <param name="Measurement">The measurement shown.</param>
+        /// <param name="Session">The charging session shown.</param>
+        private static Boolean ShowsSignedFields(MeasurementValue  MeasurementValue,
+                                                 JObject           Measurement,
+                                                 JObject           Session)
+        {
+
+            var reading   = MeasurementValue.Shown;
+            var serverId  = SignedReadings.TextOf(Measurement["serverId"]) ?? "";
+
+            // The two bytes a 50 byte signature carries for the event counter.
+            var logBytes  = ChargyLib.CleanHex(SignedReadings.TextOf(reading["originalSignature"]) ?? "")[96..];
+
+            static Boolean IsAbsentOrSame(JToken? Shown, JToken? Signed)
+                => SignedReadings.IsAbsent(Shown) ||
+                   LenientJSON.Text(Shown) == LenientJSON.Text(Signed);
+
+            return SignedReadings.IsSignedMeter(Measurement, Session, serverId)                          &&
+                   SignedReadings.FitsHex      (SignedReadings.WithoutWhitespace(serverId), 10)          &&
+                   SignedReadings.FitsTime32   (reading["timestamp"])                                    &&
+                   SignedReadings.FitsTime32   (SignedReadings.IsAbsent(reading["timestampCustomerIdent"])
+                                                    ? Measurement["timestampCustomerIdent"]
+                                                    : reading    ["timestampCustomerIdent"])             &&
+                  (SignedReadings.IsAbsent     (reading["secondsIndex"]) ||
+                   SignedReadings.FitsUnsigned (reading["secondsIndex"], 32))                            &&
+                   SignedReadings.FitsUnsigned (reading["paginationId"], 32)                             &&
+                   SignedReadings.FitsUnsigned (reading["eventCounter"], 16)                             &&
+                  (logBytes.Length == 0 ||
+                   SignedReadings.IsInteger    (reading["eventCounter"], Convert.ToInt64(logBytes, 16))) &&
+                   MeasurementValue.Value is >= 0 and <= maxSafeInteger                                  &&
+
+                   // Stations state a meter status of up to 32 bits, but only its lowest
+                   // byte is signed. The other bits cannot be checked, not even in the
+                   // original file.
+                   IsAbsentOrSame(reading["statusMeter"],  reading["meterStatusNumber"])                 &&
+                   IsAbsentOrSame(reading["logBookIndex"], reading["eventCounter"]);
+
+        }
+
+        #endregion
+
         #region (private) CheckLawConformity(Measurement)
 
         /// <summary>
@@ -252,19 +411,15 @@ namespace cloud.charging.open.chargy.Formats.Mennekes
 
             var errors = new List<Error>();
 
-            if (Measurement.Values[0]  is not MennekesMeasurementValue start ||
-                Measurement.Values[^1] is not MennekesMeasurementValue end)
-            {
-                errors.Add(new Error(I18N.GetMultilanguageText("Mennekes EDL40 requires at least two measurement values.")));
-                return errors;
-            }
+            var start = Measurement.Values[0];
+            var end   = Measurement.Values[^1];
 
             // The meter counts events; a different count means something happened
             // between the two readings that this process does not account for.
-            if (start.Reading.EventCounter != end.Reading.EventCounter)
+            if (LenientJSON.Integer(start.Shown["eventCounter"]) != LenientJSON.Integer(end.Shown["eventCounter"]))
                 errors.Add(new Error(I18N.GetMultilanguageText("Event counter mismatch.")));
 
-            if (start.Reading.Pagination >= end.Reading.Pagination)
+            if (SignedReadings.LowUInt32(start.PaginationId) >= SignedReadings.LowUInt32(end.PaginationId))
                 errors.Add(new Error(I18N.GetMultilanguageText("Pagination must increase from start to end.")));
 
             if (start.Value > end.Value)

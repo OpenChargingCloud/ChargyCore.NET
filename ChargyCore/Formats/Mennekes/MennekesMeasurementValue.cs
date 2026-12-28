@@ -15,6 +15,12 @@
  * limitations under the License.
  */
 
+#region Usings
+
+using Newtonsoft.Json.Linq;
+
+#endregion
+
 namespace cloud.charging.open.chargy.Formats.Mennekes
 {
 
@@ -48,6 +54,29 @@ namespace cloud.charging.open.chargy.Formats.Mennekes
         /// and back out on the way to the buffer is a field that can differ.
         /// </summary>
         public MennekesMeasurement  Reading    { get; } = Reading;
+
+        #endregion
+
+        #region (protected, override) AddFormatProperties(JSON)
+
+        /// <summary>
+        /// The signed fields of this reading, under the names ChargyCore.TS gives
+        /// them, so that a record written out can be verified again.
+        /// </summary>
+        /// <param name="JSON">The JSON representation of this reading.</param>
+        protected override void AddFormatProperties(JObject JSON)
+        {
+
+            JSON.Add(new JProperty("eventCounter",                Reading.EventCounter));
+            JSON.Add(new JProperty("meterStatusNumber",           Reading.MeterStatus));
+            JSON.Add(new JProperty("originalSignature",           Reading.Signature));
+
+            if (Reading.TimestampCustomerIdent is not null)
+                JSON.Add(new JProperty("timestampCustomerIdent",  Reading.TimestampCustomerIdent));
+
+            base.AddFormatProperties(JSON);
+
+        }
 
         #endregion
 

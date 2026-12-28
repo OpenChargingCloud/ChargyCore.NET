@@ -279,14 +279,14 @@ public sealed partial class VerificationReport
         var measurements = new JArray();
         foreach (var (i, m) in session.Measurements.Index())
         {
-            var json = (session.SourceJSON?["measurements"] as JArray)?.ElementAtOrDefault(i) as JObject ?? m.ToJSON();
+            var json = m.SourceJSON ?? m.ToJSON();
             var register = dim.Registers.SingleOrDefault(r => r.Index == i);
             var readings = new JArray();
             for (var j = 0; j < m.Values.Count; j++)
             {
                 var reading = m.Values[j];
                 var energy = register is null ? null : EnergyQuantities.StationReadingEnergy(
-                    new JObject { ["@context"] = context }, json, (JObject)json["values"]![j]!);
+                    new JObject { ["@context"] = context }, json, reading.Shown);
                 var errors = new JArray(reading.Result?.Errors.Select(e => e.Code).OfType<String>() ?? []);
                 if (energy?.Issue is { } issue) errors.Add(issue);
                 JObject? ocmf = null;

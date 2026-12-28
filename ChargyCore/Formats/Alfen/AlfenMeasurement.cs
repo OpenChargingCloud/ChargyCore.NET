@@ -15,6 +15,12 @@
  * limitations under the License.
  */
 
+#region Usings
+
+using Newtonsoft.Json.Linq;
+
+#endregion
+
 namespace cloud.charging.open.chargy.Formats.Alfen
 {
 
@@ -77,6 +83,26 @@ namespace cloud.charging.open.chargy.Formats.Alfen
         /// The firmware checksum of the signing adapter.
         /// </summary>
         public String  AdapterFWChecksum    { get; } = AdapterFWChecksum;
+
+        #endregion
+
+        #region (protected, override) AddFormatProperties(JSON)
+
+        /// <summary>
+        /// The signing adapter of this measurement, under the names ChargyCore.TS
+        /// gives its fields, so that a record written out can be verified again.
+        /// </summary>
+        /// <param name="JSON">The JSON representation of this measurement.</param>
+        protected override void AddFormatProperties(JObject JSON)
+        {
+
+            JSON.Add(new JProperty("adapterId",          AdapterId));
+            JSON.Add(new JProperty("adapterFWVersion",   AdapterFWVersion));
+            JSON.Add(new JProperty("adapterFWChecksum",  AdapterFWChecksum));
+
+            base.AddFormatProperties(JSON);
+
+        }
 
         #endregion
 

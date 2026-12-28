@@ -461,6 +461,56 @@ namespace cloud.charging.open.chargy.tests.Formats
 
         #endregion
 
+        #region GDFRefusesWhatContradictsTheSignedBytes(Change)
+
+        [TestCase("the unit")]
+        [TestCase("a phenomenon")]
+        [TestCase("a dropped scale")]
+        [TestCase("a time 2^32 s later")]
+        [TestCase("an authorization 2^32 s later")]
+        [TestCase("another meter of the session")]
+        public void GDFRefusesWhatContradictsTheSignedBytes(String Change)
+        {
+
+            var (method, session)  = GDF();
+            var json               = session.ToJSON();
+            var measurement        = (JObject) json["measurements"]![0]!;
+
+            measurement["unit"]    = "Wh";
+
+            ChargingSession Reread()
+            {
+                Assert.That(ChargingSession.TryParse(json, out var reread), Is.True);
+                return reread!;
+            }
+
+            Assert.That(method.VerifyChargingSession(Reread()).Status, Is.EqualTo(SessionVerificationResult.ValidSignature));
+
+            static void Later(JToken Target)
+                => Target["timestamp"] = ChargyLib.ParseUTC(Target["timestamp"]!.Value<String>()!).AddSeconds(4294967296).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
+
+            switch (Change)
+            {
+                case "the unit":                       measurement["unit"]           = "kWh";                                                        break;
+                case "a phenomenon":                   measurement["phenomena"]      = new JArray(new JObject(new JProperty("unit", "kWh"),
+                                                                                                              new JProperty("scale", 3)));          break;
+                case "a dropped scale":                measurement["alreadyScaled"]  = true;                                                         break;
+                case "a time 2^32 s later":            Later(measurement["values"]![0]!);                                                            break;
+                case "an authorization 2^32 s later":  Later(json["authorizationStart"]!);                                                           break;
+                case "another meter of the session":   json["meterId"]               = "METER12346";                                                 break;
+            }
+
+            var changed = Reread();
+
+            Assert.Multiple(() => {
+                Assert.That(method.VerifyChargingSession(changed).Status,      Is.EqualTo(SessionVerificationResult.InvalidSignature));
+                Assert.That(changed.Measurements[0].Values[0].Result?.Status,  Is.Not.EqualTo(VerificationResult.ValidSignature));
+            });
+
+        }
+
+        #endregion
+
         #region GDFReportsMissingKeysAndIncompleteSessionsSeparately()
 
         [Test]

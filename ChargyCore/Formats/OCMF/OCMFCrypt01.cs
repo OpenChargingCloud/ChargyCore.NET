@@ -22,6 +22,9 @@ using System.Globalization;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
+using Org.BouncyCastle.Asn1.X509;
+using Org.BouncyCastle.Asn1.X9;
+
 using org.GraphDefined.Vanaheimr.Illias;
 
 using cloud.charging.open.chargy.Crypto;
@@ -89,6 +92,8 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                 foreach (var measurementValue in measurement.Values)
                 {
 
+                    // A reading without a result was not verified. It must not take over
+                    // the result of the reading before.
                     measurementStatus = measurementValue.Result?.Status switch {
 
                                         VerificationResult.EnergyMeterNotFound       => SessionVerificationResult.EnergyMeterNotFound,
@@ -101,7 +106,7 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                                         VerificationResult.InvalidMeasurement        => SessionVerificationResult.InvalidMeasurement,
                                         VerificationResult.ValidSignature            => SessionVerificationResult.ValidSignature,
 
-                                        _                                            => measurementStatus
+                                        _                                            => SessionVerificationResult.Unvalidated
 
                                     };
 
@@ -177,14 +182,55 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         private CryptoResult VerifyAgainstOriginalDocument(MeasurementValue MeasurementValue)
         {
 
-            if (MeasurementValue.FormatProperties?["ocmfDocument"] is not JObject stored    ||
-                Text(stored, "raw")       is not String raw       || raw.Length == 0        ||
-                (Text(stored, "publicKey") ?? (stored["publicKey"] is JObject key ? Text(key, "value") : null)) is not String publicKey)
+            var stored = MeasurementValue.FormatProperties?["ocmfDocument"] as JObject;
+
+            if (stored is null                                                        ||
+                Text(stored, "raw") is not String raw || raw.Length == 0              ||
+                IsAbsent(stored["publicKey"]))
             {
+
+                // Nothing was verified, whatever the record states about its document.
+                if (stored is not null)
+                    stored["validationStatus"] = VerificationResult.Unvalidated.AsText();
+
                 return new CryptoResult(VerificationResult.Unvalidated);
+
             }
 
             var publicKeyEncoding  = Text(stored, "publicKeyEncoding");
+            var publicKey          = Text(stored, "publicKey");
+
+            // ChargyCore.TS writes the key together with its coordinates, and those
+            // are what it verifies the signature with. The text beside them is what is
+            // shown, so it must be the same key.
+            if (stored["publicKey"] is JObject key)
+            {
+
+                var x           = Text(key, "x");
+                var y           = Text(key, "y");
+                var coordinates = x + y;
+
+                if (coordinates.Length > 0 &&
+                   (String.IsNullOrEmpty(x) || String.IsNullOrEmpty(y) || !IsPublicKeyOf(key["value"], coordinates)))
+                {
+                    stored["validationStatus"] = VerificationResult.InvalidPublicKey.AsText();
+                    return new CryptoResult(VerificationResult.InvalidPublicKey);
+                }
+
+                publicKey = Text(key, "value");
+
+                if (String.IsNullOrEmpty(publicKey) && coordinates.Length > 0)
+                    (publicKey, publicKeyEncoding) = (SubjectPublicKeyInfoOf(Text(key, "algorithm"), coordinates), "hex");
+
+            }
+
+            // A key that is neither a text nor coordinates verifies nothing.
+            if (publicKey is null)
+            {
+                stored["validationStatus"] = VerificationResult.InvalidSignature.AsText();
+                return new CryptoResult(VerificationResult.InvalidSignature);
+            }
+
             var cacheKey           = new JArray(raw, publicKey, publicKeyEncoding ?? "").ToString(Formatting.None);
 
             if (!rereadDocuments.TryGetValue(cacheKey, out var reread))
@@ -194,20 +240,33 @@ namespace cloud.charging.open.chargy.Formats.OCMF
             }
 
             if (reread is not ChargeTransparencyRecord record)
+            {
+                stored["validationStatus"] = VerificationResult.InvalidSignature.AsText();
                 return new CryptoResult(VerificationResult.InvalidSignature);
+            }
 
-            var measurement  = MeasurementValue.Measurement;
-            var shown        = MeasurementValue.ToJSON();
+            var measurement  = MeasurementValue.Measurement?.Shown;
+            var shown        = MeasurementValue.Shown;
             var candidates   = record.ChargingSessions.SelectMany(session => session.Measurements).ToArray();
 
             foreach (var signedMeasurement in candidates)
             {
 
-                if (measurement              is null                   ||
-                    measurement.OBIS         != signedMeasurement.OBIS ||
-                    measurement.Unit         != signedMeasurement.Unit ||
-                    measurement.CurrentType  != signedMeasurement.CurrentType)
+                if (measurement is null                                                        ||
+                    !IsText(measurement["obis"],           signedMeasurement.OBIS)             ||
+                    !IsText(measurement["unit"],           signedMeasurement.Unit)             ||
+                    !IsText(measurement["currentType"],    signedMeasurement.CurrentType)      ||
+                    !IsText(measurement["energyMeterId"],  signedMeasurement.EnergyMeterId)    ||
+                    !SignedReadings.IsSignedMeter(measurement,
+                                                  MeasurementValue.Measurement!.ChargingSession?.Shown ?? [],
+                                                  signedMeasurement.EnergyMeterId)             ||
+
+                    // The value is given in the signed unit.
+                    !IsAbsent(measurement["scale"]) && !SignedReadings.IsInteger(measurement["scale"], 0) ||
+                    SignedReadings.StatesPhenomena(measurement))
+                {
                     continue;
+                }
 
                 foreach (var signed in signedMeasurement.Values.OfType<OCMFMeasurementValue>())
                 {
@@ -222,9 +281,16 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
             }
 
-            var documentStatus = candidates.SelectMany(signedMeasurement => signedMeasurement.Values).
+            var verified       = candidates.SelectMany(signedMeasurement => signedMeasurement.Values).
                                             OfType<OCMFMeasurementValue>().
-                                            FirstOrDefault(signed => signed.Document.Raw == raw)?.Result?.Status;
+                                            FirstOrDefault(signed => signed.Document.Raw == raw);
+            var documentStatus = verified?.Result?.Status;
+
+            // Its payload is shown as well, so it must be the one read and verified now.
+            if (verified is not null)
+                MeasurementValue.SetFormatProperty("ocmfDocument", verified.Document.ToJSON());
+            else
+                stored["validationStatus"] = VerificationResult.Unvalidated.AsText();
 
             // A document that verifies, but does not sign the reading shown.
             return new CryptoResult(
@@ -237,13 +303,88 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
         #endregion
 
+        #region (private, static) SubjectPublicKeyInfoOf(CurveName, Coordinates)
+
+        /// <summary>
+        /// The form an OCMF public key is verified in, from the coordinates alone,
+        /// or null when they are none.
+        /// </summary>
+        /// <param name="CurveName">The name of the elliptic curve.</param>
+        /// <param name="Coordinates">The coordinates x and y, hexadecimal.</param>
+        private static String? SubjectPublicKeyInfoOf(String?  CurveName,
+                                                      String   Coordinates)
+        {
+
+            if (CurveName is null                                       ||
+                ECNamedCurveTable.GetOid(CurveName) is not { } curveOID ||
+                Coordinates.Length % 2 != 0                             ||
+                !Coordinates.All(Char.IsAsciiHexDigit))
+            {
+                return null;
+            }
+
+            return Convert.ToHexStringLower(
+                       new SubjectPublicKeyInfo(
+                           new AlgorithmIdentifier(X9ObjectIdentifiers.IdECPublicKey, curveOID),
+                           Convert.FromHexString("04" + Coordinates)
+                       ).GetDerEncoded()
+                   );
+
+        }
+
+        #endregion
+
+        #region (private, static) IsPublicKeyOf(PublicKey, Coordinates)
+
+        /// <summary>
+        /// Whether an encoded key — a SubjectPublicKeyInfo or a raw point — ends with
+        /// the coordinates beside it. A record may state the coordinates alone.
+        /// </summary>
+        /// <param name="PublicKey">The key shown.</param>
+        /// <param name="Coordinates">Its coordinates x and y, hexadecimal.</param>
+        private static Boolean IsPublicKeyOf(JToken? PublicKey, String Coordinates)
+        {
+
+            if (IsAbsent(PublicKey))
+                return true;
+
+            if (PublicKey is not JValue { Type: JTokenType.String })
+                return false;
+
+            var text = SignedReadings.WithoutWhitespace(PublicKey.Value<String>()!);
+
+            if (text.Length == 0)
+                return true;
+
+            var decoders = new Func<String, String>[] {
+                               hex    => hex.All(Char.IsAsciiHexDigit) ? hex : "",
+                               base32 => Convert.ToHexString(base32.FromBASE32()),
+                               base64 => Convert.ToHexString(Convert.FromBase64String(base64))
+                           };
+
+            return decoders.Any(decode => {
+                       try
+                       {
+                           return decode(text).EndsWith(Coordinates, StringComparison.OrdinalIgnoreCase);
+                       }
+                       catch (Exception)
+                       {
+                           return false;
+                       }
+                   });
+
+        }
+
+        #endregion
+
         #region (private, static) SameSignedReading(Shown, Signed)
 
-        // CTR JSON uses the historical TypeScript labels, including "syncronized".
-        private static bool SameClock(JObject shown, JObject signed)
-            => Same(shown,signed,"timeSync") ||
-               (Text(signed,"timeSync"),Text(shown,"timeSync")) is
-                   ("S","syncronized") or ("I","informative") or ("U","unknown") or ("R","relative");
+        // Earlier versions of this library wrote the letter of the OCMF document.
+        private static Boolean SameClock(JObject Shown, JObject Signed)
+
+            => Same(Shown, Signed, "timeSync") ||
+               Text(Shown, "timeSync") is "U" or "I" or "S" or "R" &&
+               OCMFMeasurementValue.TimeSyncText(Text(Shown, "timeSync")!) == Text(Signed, "timeSync");
 
         /// <summary>
         /// Whether a reading shown is the reading an OCMF document signs: every
@@ -261,6 +402,9 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                SameNumber (Shown, Signed, "errorIndex")      &&
                Same       (Shown, Signed, "errorFlags")      &&
                Same       (Shown, Signed, "status")          &&
+               // Only this library writes the status a second time, so it may be absent.
+              (IsAbsent(Shown["statusMeter"]) ||
+               Same       (Shown, Signed, "statusMeter"))    &&
                SameNumber (Shown, Signed, "value")           &&
                SameNumber (Shown, Signed, "cumulatedLoss");
 
@@ -291,6 +435,12 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                    leftValue == rightValue;
 
         }
+
+        private static Boolean IsText(JToken? JSON, String? Expected)
+
+            => IsAbsent(JSON)
+                   ? Expected is null
+                   : SignedReadings.TextOf(JSON) is String text && text == Expected;
 
         private static Boolean IsAbsent(JToken? JSON)
 

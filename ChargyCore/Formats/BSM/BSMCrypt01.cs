@@ -20,6 +20,8 @@
 using System.Security.Cryptography;
 using System.Text;
 
+using Newtonsoft.Json.Linq;
+
 using cloud.charging.open.chargy.Crypto;
 
 #endregion
@@ -201,10 +203,17 @@ namespace cloud.charging.open.chargy.Formats.BSM
                 return result;
             }
 
-            // The value shown is not part of the signed data: it must be the signed
-            // RCR. The import checks this too; checking it here as well keeps any
-            // other way a snapshot is built from showing an unsigned value.
-            if (signatureValid && snapshot.Value != snapshot.RCR)
+            // The unit, value and time shown are not part of the signed data: they
+            // must be those of the signed snapshot. The import checks this too, but a
+            // record read again as CTR JSON is only checked here.
+            if (signatureValid && !ShowsSignedUnits(MeasurementValue))
+            {
+                AddVerificationError(result, "Verification_UnitDescriptorMismatch");
+                result.Status = VerificationResult.InvalidMeasurement;
+                return result;
+            }
+
+            if (signatureValid && !ShowsSignedFields(snapshot))
             {
                 AddVerificationError(result, "Verification_SignatureMismatch");
                 result.Status = VerificationResult.InvalidMeasurement;
@@ -229,6 +238,139 @@ namespace cloud.charging.open.chargy.Formats.BSM
 
         #endregion
 
+
+        #region (private, static) ShowsSignedUnits (MeasurementValue)
+
+        /// <summary>
+        /// The registers a record can show, with the unit the BSM snapshot model fixes.
+        /// </summary>
+        private static readonly Dictionary<String, (String Unit, Byte Code, String Scale)> registers = new() {
+            { "value",     ("Wh", BSMSnapshot.NumericUnitCodes["RCR"],       "RCR_SF"     ) },
+            { "RCR",       ("Wh", BSMSnapshot.NumericUnitCodes["RCR"],       "RCR_SF"     ) },
+            { "TotWhImp",  ("Wh", BSMSnapshot.NumericUnitCodes["TotWhImp"],  "TotWhImp_SF") },
+            { "W",         ("W",  BSMSnapshot.NumericUnitCodes["W"],         "W_SF"       ) }
+        };
+
+        /// <summary>
+        /// Whether the units and scales shown are the signed ones. The applications
+        /// show the first phenomenon and scale the reading with it, but the
+        /// signature covers the scale factors of the snapshot and units the BSM
+        /// model fixes.
+        /// </summary>
+        /// <param name="MeasurementValue">A snapshot whose signature holds.</param>
+        private static Boolean ShowsSignedUnits(MeasurementValue MeasurementValue)
+        {
+
+            if (MeasurementValue.Measurement is null)
+                return false;
+
+            static Boolean IsAbsent(JToken? JSON)
+                => SignedReadings.IsAbsent(JSON) || SignedReadings.TextOf(JSON) == "";
+
+            static Boolean IsAbsentOrText(JToken? JSON, String Text)
+                => IsAbsent(JSON) || SignedReadings.TextOf(JSON) == Text;
+
+            static Boolean IsAbsentOrInteger(JToken? JSON, Int64 Number)
+                => IsAbsent(JSON) || SignedReadings.IsInteger(JSON, Number);
+
+            // Both energy registers count the imported energy.
+            static Boolean IsAbsentOrImport(JToken? JSON)
+                => IsAbsent(JSON) || ChargyLib.ObisEnergyDirection(SignedReadings.TextOf(JSON)) == "charge";
+
+            var reading      = MeasurementValue.Shown;
+            var measurement  = MeasurementValue.Measurement.Shown;
+
+            if (!SignedReadings.IsAbsent (measurement["alreadyScaled"]) &&
+                !SignedReadings.IsBoolean(measurement["alreadyScaled"], false)                      ||
+
+                !SignedReadings.FitsSigned(reading["RCR_SF"],      8)                               ||
+                !SignedReadings.FitsSigned(reading["TotWhImp_SF"], 8)                               ||
+                !SignedReadings.FitsSigned(reading["W_SF"],        8)                               ||
+
+                !IsAbsentOrText   (reading["RCR_Unit"],       "Wh")                                 ||
+                !IsAbsentOrText   (reading["TotWhImp_Unit"],  "Wh")                                 ||
+                !IsAbsentOrText   (reading["W_Unit"],         "W")                                  ||
+
+                // An application may copy the first phenomenon to the measurement.
+                !IsAbsentOrImport (measurement["obis"])                                             ||
+                !IsAbsentOrText   (measurement["unit"],         "Wh")                               ||
+                !IsAbsentOrInteger(measurement["unitEncoded"],  registers["RCR"].Code)              ||
+                !IsAbsent         (measurement["scale"]) &&
+                !SignedReadings.IsInteger(measurement["scale"], SignedReadings.IntegerOf(reading["RCR_SF"])!.Value))
+            {
+                return false;
+            }
+
+            if (SignedReadings.IsAbsent(measurement["phenomena"]))
+                return true;
+
+            if (measurement["phenomena"] is not JArray phenomena)
+                return false;
+
+            for (var index = 0; index < phenomena.Count; index++)
+            {
+
+                if (phenomena[index] is not JObject phenomenon                       ||
+                    SignedReadings.TextOf(phenomenon["value"]) is not String name    ||
+                    !registers.TryGetValue(name, out var register)                   ||
+                    (index == 0) != (name == "value")                                ||
+
+                    SignedReadings.TextOf(phenomenon["unit"]) != register.Unit       ||
+                    !IsAbsentOrInteger(phenomenon["unitEncoded"], register.Code)     ||
+                    name != "W" && !IsAbsentOrImport(phenomenon["obis"])             ||
+
+                    // The energy shown has one scale in all snapshots. That of the other
+                    // registers can change, and the import states one of them.
+                    SignedReadings.IntegerOf(phenomenon["scale"]) is not { } scale   ||
+                    !(name == "value"
+                          ? SignedReadings.IsInteger(reading[register.Scale], scale)
+                          : MeasurementValue.Measurement.Values.Any(value => SignedReadings.IsInteger(value.Shown[register.Scale], scale))))
+                {
+                    return false;
+                }
+
+            }
+
+            return true;
+
+        }
+
+        #endregion
+
+        #region (private, static) ShowsSignedFields(Snapshot)
+
+        /// <summary>
+        /// Whether the signed fields hold the reading shown unchanged and completely.
+        /// </summary>
+        /// <param name="Snapshot">The snapshot whose signature holds.</param>
+        private static Boolean ShowsSignedFields(BSMMeasurementValue Snapshot)
+        {
+
+            if (Snapshot.Measurement is not Measurement measurement)
+                return false;
+
+            var reading = Snapshot.Shown;
+
+            // MA1 is the signed meter id, the measurement only repeats it.
+            return SignedReadings.IsSignedMeter(measurement.Shown,
+                                                measurement.ChargingSession?.Shown ?? [],
+                                                Snapshot.MA1)                                            &&
+
+                   Snapshot.Value == Snapshot.RCR                                                        &&
+
+                   SignedReadings.InstantOf(Snapshot.Timestamp) is DateTimeOffset instant                &&
+                   instant.UtcTicks == DateTimeOffset.UnixEpoch.UtcTicks +
+                                       (Int128) Snapshot.Epoch * TimeSpan.TicksPerSecond                 &&
+
+                   new[] { "Typ", "RCR", "TotWhImp", "RCnt", "OS", "Epoch", "EpochSetCnt", "EpochSetOS", "DI", "DO", "Evt" }.
+                       All(name => SignedReadings.FitsUnsigned(reading[name], 32))                       &&
+
+                   SignedReadings.FitsSigned(reading["W"],   32)                                         &&
+                   SignedReadings.FitsSigned(reading["TZO"], 32);
+
+        }
+
+        #endregion
 
         #region (static) BuildSignedData(Snapshot)
 

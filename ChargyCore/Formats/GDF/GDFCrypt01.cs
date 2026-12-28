@@ -21,6 +21,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 
+using Newtonsoft.Json.Linq;
+
 using cloud.charging.open.chargy.Crypto;
 
 #endregion
@@ -235,6 +237,27 @@ namespace cloud.charging.open.chargy.Formats.GDF
 
                 if (verificationKey.Verify(hash, signature.R, signature.S))
                 {
+
+                    // The unit text and fields beside the signed ones are no part of the
+                    // signed bytes, but they are what is shown.
+                    if (!SignedReadings.ShowsSignedUnit(measurement.Shown))
+                    {
+                        AddVerificationError(result, "Verification_UnitDescriptorMismatch");
+                        result.Status = VerificationResult.InvalidMeasurement;
+                        return result;
+                    }
+
+                    if (!SignedReadings.IsSignedMeter(measurement.Shown,
+                                                      chargingSession.Shown,
+                                                      SignedReadings.TextOf(measurement.Shown["energyMeterId"]) ?? "") ||
+                        !SignedReadings.FitsTime32(MeasurementValue.Shown["timestamp"]) ||
+                        !SignedReadings.FitsTime32((chargingSession.Shown["authorizationStart"] as JObject)?["timestamp"]))
+                    {
+                        AddVerificationError(result, "Verification_SignatureMismatch");
+                        result.Status = VerificationResult.InvalidMeasurement;
+                        return result;
+                    }
+
                     Audit.ReplayFacts.RememberSignature(result, "GDFCrypt01", "ECDSA-secp256r1-SHA256",
                                                         energyMeter.PublicKeys[0].Value.ToLowerInvariant(), buffer.ToArray());
                     result.Status = VerificationResult.ValidSignature;
