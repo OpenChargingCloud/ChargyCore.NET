@@ -1746,7 +1746,7 @@ verification service. Ported:
   schemas accept exactly `@open-charging-cloud/chargy-core` and `ChargyCore.NET`
   (ChargyCore.TS `6232250`, after 0.24.1, released with its next version; schemas copied byte for byte); `Open` checks the
   identity against the report's `software`, name and version.
-  ✅ `ApplicationIdentityTests.AcceptsChargyCoreTSAndChargyCoreNETAsTheImplementation…`,
+  ✅ `ApplicationIdentityTests.AcceptsTheOtherImplementationsAsTheOneThatProduced…`,
   upstream's new test seen from this side.
 
 ✅ `LongTerm/ApplicationIdentityTests` (upstream's `ApplicationIdentity.tests.ts`, the
@@ -2068,6 +2068,26 @@ differences above. The unit conflict test that upstream had to change had no cou
 
 1846 tests pass.
 
+### `1d8c462` in part — reports of ChargyCore.RS
+
+Only the part about the Rust port, taken from the upstream branch
+`chore/improvements-before-0.28.0`, so the baseline does not move. `ChargyCore.RS` is the
+third name in `VerificationReport.Implementations`. The ten schemas, the fixture
+`VerificationReport/chargycore-rs-v7.json` and the two documents about it are copied byte for
+byte. The rules for Rust sources and crates are in the v7 schema, which this port reads, so
+nothing else changes. Apart from `software` this port computes the same report as
+ChargyCore.RS did. ✅ `AuditProfileTests.RustSourcesAndCrates_AreAcceptedOnlyFromChargyCoreRS`.
+
+Still to port from that commit:
+
+* the texts for 74 error messages in `i18n.json`,
+* the corrected field names in errors of chargeIT containers and OCPI objects,
+* ids of conformity and calibration certificates, which no longer have to be URLs.
+
+Splitting `OCMF.ts` and `DCCVerification.ts` into smaller files has no counterpart here.
+
+1848 tests pass.
+
 ---
 
 ## 7c. Known limitations of this port
@@ -2118,7 +2138,7 @@ defines no context, so every fixture continues to sign and verify with none.
 | 9 | The OCMF secp192 curves | **Verified, as in ChargyCore.TS since `abfdc36`.** Stations in the field sign with `ECDSA-secp192k1-SHA256` and `ECDSA-secp192r1-SHA256`, so both implementations verify them and add the warning `Verification_OutdatedCryptography` to the session. This decision changed twice: the port first verified them because BouncyCastle carries the curves, then stopped because ChargyCore.TS answered `UnknownSignatureFormat`, and an EV driver has to get the same answer whichever Chargy they use. That rule still holds and is why upstream was changed first |
 | 10 | The OCMF brainpool curves | **The same decision, reversed the same way.** `ECDSA-brainpool256r1-SHA256`, `ECDSA-brainpool384r1-SHA256` and `ECDSA-brainpool384r1-SHA384` are recognised and reported as `UnknownSignatureFormat`, as in ChargyCore.TS. `ECCurveVerifier` still reads both spellings of the curve — OCMF writes `brainpool256r1`, RFC 5639 `brainpoolP256r1` — for the formats and live link keys that use it; only the OCMF algorithm table no longer names it. `EveryECDSAAlgorithm_IsVerifiedExactlyWhereChargyCoreTSVerifiesIt` states the rule, so the next curve added to either side cannot quietly drift apart |
 | 11 | The public keys of a live link that are not hexadecimal, and COSE keys in particular | **Read where they can be, reported where they cannot — never dropped.** A DER `SubjectPublicKeyInfo` stays the canonical form of a key, because it names its curve by object identifier and every curve has one. A COSE key can only name a curve of the IANA "COSE Elliptic Curves" registry: P-256, P-384, P-521, X25519, X448, Ed25519, Ed448, secp256k1 (RFC 8812) and brainpoolP256r1 to brainpoolP512r1. **secp192r1, secp192k1 and secp224k1 are not in it** — exactly the curves of the EMH, GDF, Alfen and legacy ChargePoint meters and of the OCMF secp192 algorithms. That gap is in the registry, not in an implementation: Styx's `COSECurve` covers the registry completely, and `TheGapIsInTheRegistry` pins that no COSE key on those curves can be written. A private-use `crv` (below −65536) would only move the problem, since nobody but its author can read it, so it is refused rather than offered. `LiveLinkPublicKey` reads the `encodings` pipeline of a key: `hex`, `base64`, `base64url` and `PEM` text; a `SubjectPublicKeyInfo` or raw key as it is (an EdDSA or ML-DSA `SubjectPublicKeyInfo` unwrapped to the raw octets its verifier takes); a `COSE_Key` through Styx's `COSEKey`, an EC2 key becoming the `SubjectPublicKeyInfo` of its curve and an OKP or AKP key its raw octets; an `ECPoint` wrapped with the curve its `algorithm` names. A hexadecimal key reaches the verifier byte for byte as before. A key that cannot be read used to be skipped without a word, and the readings it signed then failed against the remaining keys as if their signatures did not match. It is now kept with its reason: such a reading takes that key's verdict — `UnknownPublicKeyFormat`, or `InvalidPublicKey` for a value that does not decode — together with the reason, unless it failed for a reason of its own that no key would have changed, and the record carries one error per unreadable key. A COSE key whose curve is missing, unregistered or private-use says so with its own message, `Verification_COSEKeyCurveNotExpressible`, under `UnknownPublicKeyFormat`: no new `VerificationResult` member, because those names are the wire format of the golden reports. Key ids are unaffected: `keyIdGeneration` hashes the `SubjectPublicKeyInfo` whatever form a key is stored in, so an id is defined for every curve. The format README under `ChargyCoreTests/TestData/ChargeTransparencyLive/` lists `["COSE_Key", "CBOR", "base64url"]` without this restriction, but it is one of the fixtures shared with ChargyCore.TS byte for byte, so the note went upstream first: ChargyCore.TS `29d1d01` carries it, together with the same reading of live link keys, and it arrived here with the sync of that commit, §7b |
-| 12 | How this port names itself | **`ChargyCore.NET`, with its own version — decided by the user, 2026-12-18.** `software.name` of its reports, the implementation component of the application identity in its evidence packages, and `implementation` (also listed as a component of `application`) of its endorsements. It used to borrow upstream's `@open-charging-cloud/chargy-core` with a `-dotnet` version, because the report schema allowed no other name; upstream now accepts both names and no others (`verificationImplementations`). The version is this port's own SemVer, `VerificationReport.SoftwareVersion`: `0.1.0` until the first release, then raised with each release like any package version. It does not encode the upstream version it follows; that is the baseline line in CHANGELOG.md and the §7b register. Reports of the two implementations never match byte for byte; they compare by `findingsMatch` |
+| 12 | How this port names itself | **`ChargyCore.NET`, with its own version — decided by the user, 2026-12-18.** `software.name` of its reports, the implementation component of the application identity in its evidence packages, and `implementation` (also listed as a component of `application`) of its endorsements. It used to borrow upstream's `@open-charging-cloud/chargy-core` with a `-dotnet` version, because the report schema allowed no other name; upstream now accepts both names, since `1d8c462` also `ChargyCore.RS`, and no others (`verificationImplementations`). The version is this port's own SemVer, `VerificationReport.SoftwareVersion`: `0.1.0` until the first release, then raised with each release like any package version. It does not encode the upstream version it follows; that is the baseline line in CHANGELOG.md and the §7b register. Reports of different implementations never match byte for byte; they compare by `findingsMatch` |
 
 ### Deviations from ChargyCore.TS
 

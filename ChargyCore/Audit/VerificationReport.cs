@@ -114,6 +114,8 @@ public sealed partial class VerificationReport
     public const String ChargyCoreTSName = "@open-charging-cloud/chargy-core";
     /// <summary>The name this port records in <c>software.name</c> of its reports, package identities and endorsements.</summary>
     public const String SoftwareName = "ChargyCore.NET";
+    /// <summary>The name of ChargyCore.RS, the independent Rust port, in <c>software.name</c> of its reports.</summary>
+    public const String ChargyCoreRSName = "ChargyCore.RS";
     /// <summary>
     /// The version of this port, its own SemVer and not upstream's (PORTING_PLAN.md §8). Which upstream version it
     /// follows is stated in CHANGELOG.md.
@@ -123,7 +125,7 @@ public sealed partial class VerificationReport
     /// The implementations that may name themselves in <c>software.name</c> of a report, as ChargyCore.TS
     /// <c>verificationImplementations</c>. Reports of different implementations compare by findings, which ignore software.
     /// </summary>
-    public static readonly IReadOnlyList<String> Implementations = [ChargyCoreTSName, SoftwareName];
+    public static readonly IReadOnlyList<String> Implementations = [ChargyCoreTSName, SoftwareName, ChargyCoreRSName];
 
     /// <summary>Report schema version.</summary>
     public Int32 Version { get; }
