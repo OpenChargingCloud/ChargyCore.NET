@@ -26,6 +26,8 @@ using cloud.charging.open.chargy.IO;
 using cloud.charging.open.chargy.Formats.Alfen;
 using cloud.charging.open.chargy.Formats.BSM;
 
+using static cloud.charging.open.chargy.Formats.ChargeIT.ChargeITContainerMembers;
+
 #endregion
 
 namespace cloud.charging.open.chargy.Formats.ChargeIT
@@ -188,6 +190,12 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
                 if (!AllAgreeOnTheirContext(signedMeterValues, meterValueContext))
                     checks.Missing("InconsistentJSONContextInformation");
 
+                // Meter values that name no format are chargeIT's own. Each of them
+                // is checked, and one that cannot be read refuses the container.
+                else if (meterValueContext is null)
+                    for (var i = 0; i < signedMeterValues.Count; i++)
+                        ChargeITMeterValue.Check(signedMeterValues[i], i + 1, checks);
+
                 #endregion
 
                 if (checks.HasErrors)
@@ -288,7 +296,9 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
                             if (Text(addressJSON, "street")  is null)  checks.Missing("MissingOrInvalidAddressStreetName");
                             if (Text(addressJSON, "zipCode") is null)  checks.Missing("MissingOrInvalidAddressZIPCode");
                             if (Text(addressJSON, "town")    is null)  checks.Missing("MissingOrInvalidAddressCityName");
-                            if (Text(addressJSON, "country") is null)  checks.Missing("MissingOrInvalidAddressCountryName");
+                            // A missing country defaults to "".
+                            if (!IsOptionalString(addressJSON["country"]))
+                                checks.Missing("MissingOrInvalidAddressCountryName");
                         }
 
                     }
@@ -304,6 +314,17 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
                 if (chargingStationInfo is null)
                     checks.Missing("MissingOrInvalidChargingStationInfo", 5);
 
+                else
+                    CheckChargingStation(chargingStationInfo, key => checks.Missing(key));
+
+                #endregion
+
+                #region ..., the meter, the connector and the costs, when it describes them
+
+                CheckEnergyMeter(JSON["meterInfo"]     as JObject, key => checks.Missing(key));
+                CheckConnector  (JSON["connectorInfo"] as JObject, key => checks.Missing(key));
+                CheckCosts      (JSON["totalCosts"]    as JObject, key => checks.Missing(key));
+
                 #endregion
 
                 #region ..., and the signed meter values it carries
@@ -316,14 +337,23 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
                     return checks.Failed();
                 }
 
-                var meterValueContext = MeterValueContextOf(signedMeterValues);
+                // Here a meter value names its format in one of two members.
+                static String? FormatOf(JToken Value)
+                    => Text(Value as JObject, "@context")?.Trim() ??
+                       Text(Value as JObject, "format")?.  Trim();
 
-                if (!AllAgreeOnTheirContext(signedMeterValues, meterValueContext))
+                var meterValueContext = FormatOf(signedMeterValues[0]);
+
+                if (signedMeterValues.Any(value => FormatOf(value) != meterValueContext))
                     return new SessionCryptoResult(
                                SessionVerificationResult.InvalidSessionFormat,
                                i18n.GetMultilanguageText("Inconsistent signed meter value format!"),
                                Certainty: 1
                            );
+
+                // Only the older container carries meter values that name no format.
+                if (meterValueContext is null)
+                    return checks.Failed();
 
                 #endregion
 
@@ -525,15 +555,22 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
 
             var meterValues = new List<ChargeITMeterValue>();
 
-            foreach (var element in SignedMeterValues)
-                if (element is JObject meterValueJSON &&
-                    ChargeITMeterValue.TryParse(meterValueJSON, out var meterValue))
+            for (var i = 0; i < SignedMeterValues.Count; i++)
+            {
+
+                // All members are there and have the right type, so what remains is
+                // a value that is no number. Verifying the session without this
+                // reading would hide it.
+                if (SignedMeterValues[i] is not JObject meterValueJSON ||
+                    !ChargeITMeterValue.TryParse(meterValueJSON, out var meterValue))
                 {
-                    meterValues.Add(meterValue!);
+                    Checks.MissingIn(i + 1, "MissingOrInvalid_SignedMeterValue_MeasuredValue_ValueP");
+                    return Checks.Failed();
                 }
 
-            if (meterValues.Count == 0)
-                return Checks.Failed();
+                meterValues.Add(meterValue!);
+
+            }
 
             var first  = meterValues[0];
             var last   = meterValues[^1];

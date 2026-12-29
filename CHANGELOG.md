@@ -39,6 +39,10 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
   that cannot be read, e.g. one without a timestamp, was skipped, and the session
   stayed valid, although reports and the energy calculation take the entries from
   the JSON.
+- **A chargeIT file with an unreadable reading is refused.** In the older container
+  format such a reading was left out and the others were verified, so a session could
+  be valid although the file held more than was shown. The error now names the reading
+  and the missing or invalid field.
 - **A Mennekes session is verified with the scale it shows.** The last reading could
   be signed with another scale than the first one, whose scale was shown for both.
 - An OCMF public key whose shown value differs from the coordinates beside it is now
@@ -297,6 +301,15 @@ Mennekes meters only the lowest byte of the meter status.
 
 - **Every assembly records the commit it was built from** as `GitRepository` and
   `GitCommit` assembly metadata, marked `-dirty` when the working tree was not clean.
+
+### Fixed
+
+- Every error message has a German and an English text. Many were English only,
+  e.g. `Invalid charging station manufacturer!`.
+- The newer chargeIT container is checked like an `ocpi-2.1` container: charging
+  station, meter, connector and costs. A missing country is no longer an error. Errors
+  about the meter or the connector name the right field.
+- The ids of conformity and calibration certificates no longer have to be URLs.
 
 ### Deviating from ChargyCore.TS
 

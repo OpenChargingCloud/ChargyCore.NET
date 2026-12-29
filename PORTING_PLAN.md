@@ -2031,10 +2031,9 @@ file of this port.
 
 1279 tests pass.
 
-### `1c8ce4e`… — readings shown must be the signed ones
+### `a0795f1` — readings shown must be the signed ones
 
-A security fix, written for all implementations at the same time. The upstream commit does
-not exist yet, so the baseline stays at `1c8ce4e`; add it here when it does.
+A security fix, written for all implementations at the same time.
 
 A charge transparency record read as JSON carries the signed data and what is shown, and
 several shown fields were not compared. `Formats/SignedReadings.cs` is upstream's
@@ -2068,25 +2067,38 @@ differences above. The unit conflict test that upstream had to change had no cou
 
 1846 tests pass.
 
-### `1d8c462` in part — reports of ChargyCore.RS
+### `1d8c462`…`346f420` — ChargyCore.RS, and errors that name the right member
 
-Only the part about the Rust port, taken from the upstream branch
-`chore/improvements-before-0.28.0`, so the baseline does not move. `ChargyCore.RS` is the
-third name in `VerificationReport.Implementations`. The ten schemas, the fixture
-`VerificationReport/chargycore-rs-v7.json` and the two documents about it are copied byte for
-byte. The rules for Rust sources and crates are in the v7 schema, which this port reads, so
-nothing else changes. Apart from `software` this port computes the same report as
-ChargyCore.RS did. ✅ `AuditProfileTests.RustSourcesAndCrates_AreAcceptedOnlyFromChargyCoreRS`.
+Baseline moves to `346f420`, the state before upstream v0.28.0. One fixture is new,
+`VerificationReport/chargycore-rs-v7.json`, and `i18n.json` has 412 keys instead of 324: every
+fixed message now has a German and an English text. Fixture, schemas, texts and documents are
+copied byte for byte.
 
-Still to port from that commit:
+* **ChargyCore.RS** is the third name in `VerificationReport.Implementations`. The rules for
+  Rust sources and crates are in the v7 schema, which this port reads. Apart from `software`
+  this port computes the same report as ChargyCore.RS did.
+  ✅ `AuditProfileTests.RustSourcesAndCrates_AreAcceptedOnlyFromChargyCoreRS`.
+* **The members of the containers.** The newer chargeIT container and `ocpi-2.1` describe the
+  charging station, the meter, the connector and the costs alike, and
+  `ChargeITContainerMembers` checks them for both. An error about the meter or the connector
+  names the member itself; upstream's texts were about "signed meter value 1" before. The ids
+  of conformity and calibration certificates are text and no longer have to be URLs.
+* **Only here: readings of the older chargeIT container were left out.** Upstream always
+  refused a container with a reading it cannot read. This port skipped the reading and
+  verified the others, so the session could be valid although the file held more than was
+  shown. `ChargeITMeterValue.Check` now names what each reading lacks, with its number. A
+  value that is text but no number is refused as well; upstream reads it as `NaN`.
+* **Only here: the newer container was hardly checked.** The optional members and the costs
+  above were not looked at, a missing country was an error, the member `format` of a reading
+  was ignored, and readings without any format were read as those of the older container.
+* Splitting `OCMF.ts` and `DCCVerification.ts` moved code only and has no counterpart here.
+  Upstream's v7 reports now name each of the new files. This port still names the files that
+  were called, and the digest of the source tree covers the rest (`VerifierSource`).
 
-* the texts for 74 error messages in `i18n.json`,
-* the corrected field names in errors of chargeIT containers and OCPI objects,
-* ids of conformity and calibration certificates, which no longer have to be URLs.
+✅ `ChargeITContainerTests` is upstream's `ChargeITContainer.tests.ts`, with the OCPI container
+added to the optional members, and `I18NDictionaryTests` checks the texts of every message.
 
-Splitting `OCMF.ts` and `DCCVerification.ts` into smaller files has no counterpart here.
-
-1848 tests pass.
+1861 tests pass.
 
 ---
 

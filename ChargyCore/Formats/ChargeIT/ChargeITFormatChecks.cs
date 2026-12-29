@@ -86,6 +86,25 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
 
         #endregion
 
+        #region MissingIn     (Reading, MessageKey, UnreachedChecks = 0)
+
+        /// <summary>
+        /// Record that something the format prescribes is not there in one of the
+        /// signed meter values.
+        /// </summary>
+        /// <param name="Reading">Which signed meter value, starting at 1.</param>
+        /// <param name="MessageKey">The i18n key of what is missing.</param>
+        /// <param name="UnreachedChecks">How many further checks this made impossible.</param>
+        public void MissingIn(Int32   Reading,
+                              String  MessageKey,
+                              Int32   UnreachedChecks = 0)
+        {
+            errors.Add(new Error(I18N.GetMultilanguageTextWithParameter(MessageKey, Reading)));
+            unreachedChecks += UnreachedChecks;
+        }
+
+        #endregion
+
         #region AddMeterValues(Count)
 
         /// <summary>

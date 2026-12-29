@@ -23,6 +23,8 @@ using Newtonsoft.Json.Linq;
 
 using org.GraphDefined.Vanaheimr.Illias;
 
+using static cloud.charging.open.chargy.Formats.ChargeIT.ChargeITContainerMembers;
+
 #endregion
 
 namespace cloud.charging.open.chargy.Formats.ChargeIT
@@ -215,12 +217,138 @@ namespace cloud.charging.open.chargy.Formats.ChargeIT
 
         #endregion
 
+        #region (static) Check(JSON, Reading, Checks)
+
+        /// <summary>
+        /// Name everything one signed meter value lacks or states with a wrong type.
+        ///
+        /// A reading that cannot be read must not simply be left out: the session
+        /// would then be verified without it and nobody would learn that the file
+        /// holds more than what is shown.
+        /// </summary>
+        /// <param name="JSON">A signed meter value.</param>
+        /// <param name="Reading">Which signed meter value this is, starting at 1.</param>
+        /// <param name="Checks">The format checks of the container.</param>
+        internal static void Check(JToken                JSON,
+                                   Int32                 Reading,
+                                   ChargeITFormatChecks  Checks)
+        {
+
+            const String Prefix = "MissingOrInvalid_SignedMeterValue_";
+
+            void Strings(JObject Parent, params (String Member, String MessageKey)[] Members)
+            {
+                foreach (var (member, messageKey) in Members)
+                    if (!IsString(Parent[member]))
+                        Checks.MissingIn(Reading, messageKey);
+            }
+
+            void Numbers(JObject Parent, params (String Member, String MessageKey)[] Members)
+            {
+                foreach (var (member, messageKey) in Members)
+                    if (!IsNumber(Parent[member]))
+                        Checks.MissingIn(Reading, messageKey);
+            }
+
+            JObject? Object(JObject Parent, String Member, String MessageKey, Int32 Members)
+            {
+                if (Parent[Member] is JObject child)
+                    return child;
+                Checks.MissingIn(Reading, MessageKey, Members);
+                return null;
+            }
+
+            if (JSON is not JObject reading)
+            {
+                Checks.MissingIn(Reading, "MissingOrInvalidSignedMeterValueP", ChargeITFormatChecks.ChecksPerMeterValue - 1);
+                return;
+            }
+
+            Strings(reading, ("measurementId", Prefix + "MeasurementIdP"));
+            Numbers(reading, ("timestamp",     Prefix + "TimestampP"));
+            Strings(reading, ("transactionId", Prefix + "TransactionIdP"),
+                             ("signature",     Prefix + "SignatureP"));
+
+            if (Object(reading, "meterInfo", Prefix + "MeterInfoP", 5) is JObject meterInfo)
+            {
+
+                Strings(meterInfo, ("meterId",         Prefix + "MeterInfo_MeterIdP"),
+                                   ("type",            Prefix + "MeterInfo_TypeP"),
+                                   ("firmwareVersion", Prefix + "MeterInfo_FirmwareVersionP"),
+                                   ("publicKey",       Prefix + "MeterInfo_PublicKeyP"),
+                                   ("manufacturer",    Prefix + "MeterInfo_ManufacturerP"));
+
+                if (!IsMissing(meterInfo["publicKeySignatures"]) &&
+                    meterInfo["publicKeySignatures"] is not JArray)
+                {
+                    Checks.MissingIn(Reading, "Invalid_SignedMeterValue_MeterInfo_PublicKeySignaturesP");
+                }
+
+            }
+
+            if (Object(reading, "contract", Prefix + "ContractP", 7) is JObject contract)
+            {
+
+                Strings(contract, ("id",        Prefix + "Contract_IdP"),
+                                  ("type",      Prefix + "Contract_TypeP"));
+                Numbers(contract, ("timestamp", Prefix + "Contract_TimestampP"));
+
+                if (Object(contract, "timestampLocal", Prefix + "Contract_TimestampLocalP", 3) is JObject contractTimestamp)
+                    Numbers(contractTimestamp, ("timestamp",    Prefix + "Contract_TimestampLocal_TimestampP"),
+                                               ("localOffset",  Prefix + "Contract_TimestampLocal_LocalOffsetP"),
+                                               ("seasonOffset", Prefix + "Contract_TimestampLocal_SeasonOffsetP"));
+
+            }
+
+            if (Object(reading, "measuredValue", Prefix + "MeasuredValueP", 9) is JObject measuredValue)
+            {
+
+                Strings(measuredValue, ("value",       Prefix + "MeasuredValue_ValueP"),
+                                       ("unit",        Prefix + "MeasuredValue_UnitP"));
+                Numbers(measuredValue, ("scale",       Prefix + "MeasuredValue_ScaleP"));
+                Strings(measuredValue, ("valueType",   Prefix + "MeasuredValue_ValueTypeP"));
+                Numbers(measuredValue, ("unitEncoded", Prefix + "MeasuredValue_UnitEncodedP"));
+
+                if (Object(measuredValue, "timestampLocal", "MissingOrInvalidMeasuredValueTimestampLocalP", 3) is JObject measuredTimestamp)
+                    Numbers(measuredTimestamp, ("timestamp",    "MissingOrInvalidMeasuredValueTimestampLocalTimestampP"),
+                                               ("localOffset",  "MissingOrInvalidMeasuredValueTimestampLocalOffsetP"),
+                                               ("seasonOffset", "MissingOrInvalidMeasuredValueTimestampSeasonOffsetP"));
+
+            }
+
+            if (Object(reading, "measurand", Prefix + "MeasurandP", 2) is JObject measurand)
+                Strings(measurand, ("id",   Prefix + "Measurand_IdP"),
+                                   ("name", Prefix + "Measurand_NameP"));
+
+            if (Object(reading, "additionalInfo", Prefix + "AdditionalInformationP", 4) is JObject additionalInfo)
+            {
+
+                Strings(additionalInfo, ("status", Prefix + "AdditionalInformation_StatusP"));
+
+                if (Object(additionalInfo, "indexes", Prefix + "AdditionalInformation_IndexesP", 2) is JObject indexes)
+                {
+                    Numbers(indexes, ("timer",   Prefix + "AdditionalInformation_Indexes_TimerP"));
+                    Strings(indexes, ("logBook", Prefix + "AdditionalInformation_Indexes_LogBookP"));
+                }
+
+            }
+
+            if (reading.Property("chargePoint") is not null &&
+                Object(reading, "chargePoint", Prefix + "ChargePointInformationP", 1) is JObject chargePoint)
+            {
+                Strings(chargePoint, ("softwareVersion", Prefix + "ChargePointInformation_SoftwareVersionP"));
+            }
+
+        }
+
+        #endregion
+
         #region (static) TryParse(JSON, out MeterValue)
 
         /// <summary>
         /// Try to read one signed meter value.
         ///
-        /// Every field is mandatory, and a reading missing one is skipped rather
+        /// Every field is mandatory, and a reading missing one is refused rather
         /// than filled in with a default: the fields are what the meter signed, and
         /// a guessed value would produce an invalid signature that looks like
         /// tampering rather than like a missing field.
