@@ -265,38 +265,6 @@ namespace cloud.charging.open.chargy.LiveLink
 
         #endregion
 
-        #region CurrentTOTPHeader(TOTP, Timestamp = null)
-
-        /// <summary>
-        /// The value of the "TOTP" request header for this moment, or null when
-        /// the transport is not protected by a one-time password this library can
-        /// compute.
-        ///
-        /// Hermod's own clients build this themselves from a
-        /// <see cref="HermodTOTPConfig"/>; this exists for the transports that do
-        /// not go through one. The format is Hermod's — a type digit, a space and
-        /// the password — and it is produced by Hermod's own type here, so that a
-        /// charging station reading it never has to care which of the two sent
-        /// the request.
-        /// </summary>
-        /// <param name="TOTP">The one-time password configuration of a transport.</param>
-        /// <param name="Timestamp">The moment to compute the password for; now, when not given.</param>
-        public static String? CurrentTOTPHeader(TOTPConfig?      TOTP,
-                                                DateTimeOffset?  Timestamp = null)
-        {
-
-            if (ToHermodTOTPConfig(TOTP) is not HermodTOTPConfig config)
-                return null;
-
-            return new TOTPHTTPHeader(
-                       TOTPHTTPHeaderType.RAW,
-                       Generate(config, Timestamp).Current
-                   ).ToString();
-
-        }
-
-        #endregion
-
         #region ResolveTOTPPlaceholder(URL, TOTP, Timestamp = null)
 
         /// <summary>

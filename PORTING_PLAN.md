@@ -761,12 +761,13 @@ Two things are worth recording:
   its second — the fallback addresses were decoration. Once an address has answered,
   a failure is a moment with nothing new rather than a wrong address, and polling
   carries on.
-* **Hermod cannot yet stream a server-sent event response**, so that one transport uses
-  the runtime's own HTTP client. A chunked `text/event-stream` response is consumed
-  before the call returns, so a stream that never ends never returns; a close-delimited
-  one comes back with its socket already disposed. Both were found with a probe against
-  a local server and are worth fixing in Hermod — when they are, the three transports
-  become one stack again. The other two transports use Hermod throughout.
+* **All three transports go through Hermod.** The server-sent events did not at first:
+  Hermod's HTTP client read a chunked `text/event-stream` response to its end before it
+  returned, so a stream that never ends never returned, and this transport used the
+  runtime's own HTTP client. Since Hermod hands over an event stream as it arrives,
+  however it is framed, it is one stack: one DNS client, one judgement of the server's
+  certificate, one way to send a one-time password, and no redirect followed to a host
+  the live link does not name.
 
 ### Phase 6 — Polish & release ✅ **done**
 
