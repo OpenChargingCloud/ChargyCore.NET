@@ -96,7 +96,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: Vanaheimr/Hermod
-          ref: 001a323766ad25349e7f84e87ca73d988bc43f68
+          ref: 34bd5dab561debbc02c2f7d474fc5edc1482a6ed
           path: Hermod
 
       # Hermod's sibling: Hermod.csproj references ../../TOTP.NET.

@@ -159,7 +159,8 @@ Mennekes meters only the lowest byte of the meter status.
     document with keys it does not list itself.
     Every host it connects to, the event stream's too, is looked up with the DNS
     client it is given (or one of Hermod's own), never with the resolver of the
-    operating system.
+    operating system. The certificate validator it is given judges the server of an
+    event stream as well, and no transport follows a redirect.
   - **CTR-EV** (upstream `c5cd6df` to `238934d`): a charge transparency record may
     carry the vehicle's own evidence next to the station's, under the additional
     context `ChargeTransparencyRecord.CTREVExtensionContext`. The `EV` namespace

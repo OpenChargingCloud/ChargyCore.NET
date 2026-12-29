@@ -18,11 +18,15 @@
 #region Usings
 
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 
 using org.GraphDefined.Vanaheimr.Hermod;
 using org.GraphDefined.Vanaheimr.Hermod.DNS;
+using org.GraphDefined.Vanaheimr.Hermod.HTTP;
 using org.GraphDefined.Vanaheimr.Hermod.WebSocket;
 
 using cloud.charging.open.chargy.IO;
@@ -146,9 +150,7 @@ namespace cloud.charging.open.chargy.tests.LiveLink
         #region AnEventStreamsHostIsLookedUpWithTheDNSClientOnly()
 
         /// <summary>
-        /// The event stream is the one transport on the runtime's own HTTP client,
-        /// which asks the resolver of the operating system unless it is told
-        /// otherwise. Its host is looked up with the DNS client the live link
+        /// The host of an event stream is looked up with the DNS client the live link
         /// client was given, as on every other transport: .test is a name no
         /// operating system answers, and one the DNS client is asked for as any
         /// other (RFC 6761 §6.2) - unlike .invalid, which is answered "no such
@@ -174,6 +176,73 @@ namespace cloud.charging.open.chargy.tests.LiveLink
 
             Assert.That(dnsClient.Asked.Distinct(), Is.EqualTo(new[] { "livelink.test" }));
             Assert.That(station.RequestHead,        Does.Contain("Host: livelink.test"));
+
+        }
+
+        #endregion
+
+        #region AnEventStreamMayBeSilentForLongerThanTheTimeout()
+
+        /// <summary>
+        /// The timeout is for establishing the stream, not for what comes over it:
+        /// a meter that takes a reading every few minutes is no broken connection.
+        /// </summary>
+        [Test]
+        public async Task AnEventStreamMayBeSilentForLongerThanTheTimeout()
+        {
+
+            using var station = new RawEventStream(Payload, Silence: TimeSpan.FromSeconds(5));
+
+            var updates = await Take(
+                                    Client(Timeout: TimeSpan.FromSeconds(2)).Connect(
+                                        LiveLinkFor(new Transport(TransportType.HTTPSSE, $"http://127.0.0.1:{station.Port}/live"))
+                                    ),
+                                    1
+                                );
+
+            Assert.That(updates, Has.Count.EqualTo(1), "The stream was given up while it was silent.");
+
+            AssertVerified(updates[0]);
+
+        }
+
+        #endregion
+
+        #region AnEventStreamsServerIsJudgedByTheGivenValidator(Trusted)
+
+        /// <summary>
+        /// Whoever says how to judge the certificate of a station's service says so
+        /// for its event stream, too: a certificate only they know is accepted, and
+        /// one they refuse is refused.
+        /// </summary>
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task AnEventStreamsServerIsJudgedByTheGivenValidator(Boolean Trusted)
+        {
+
+            using var station   = new RawEventStream(Payload, UseTLS: true);
+                  var thumbprints = new List<String?>();
+
+            var updates = await Take(
+                                    Client(
+                                        // Refused, the client tries again, and
+                                        // this station takes one connection.
+                                        Timeout:                    Trusted ? null : TimeSpan.FromSeconds(5),
+                                        RemoteCertificateValidator: (sender, certificate, chain, client, policyErrors) => {
+                                                                        thumbprints.Add(certificate?.Thumbprint);
+                                                                        return Trusted
+                                                                                   ? TLSValidationResult.Success()
+                                                                                   : TLSValidationResult.Failed("Not a station I know!");
+                                                                    }
+                                    ).Connect(
+                                        LiveLinkFor(new Transport(TransportType.HTTPSSE, $"https://127.0.0.1:{station.Port}/live"))
+                                    ),
+                                    1
+                                );
+
+            Assert.That(thumbprints, Is.Not.Empty, "The given validator was not asked.");
+            Assert.That(thumbprints, Has.All.EqualTo(station.Thumbprint));
+            Assert.That(updates,     Has.Count.EqualTo(Trusted ? 1 : 0));
 
         }
 
@@ -260,7 +329,7 @@ namespace cloud.charging.open.chargy.tests.LiveLink
 
         #endregion
 
-        #region TheOneTimePasswordTravelsInTheHeader()
+        #region TheOneTimePasswordTravelsInTheHeader(TransportType)
 
         /// <summary>
         /// A transport protected by a one-time password sends the current one
@@ -270,14 +339,17 @@ namespace cloud.charging.open.chargy.tests.LiveLink
         /// password smuggled into it would outlive the ten seconds it is supposed
         /// to be good for.
         /// </summary>
-        [Test]
-        public async Task TheOneTimePasswordTravelsInTheHeader()
+        [TestCase(TransportType.HTTPS)]
+        [TestCase(TransportType.HTTPSSE)]
+        public async Task TheOneTimePasswordTravelsInTheHeader(TransportType TransportType)
         {
 
-            using var service = new LocalHTTPService("application/json", Payload);
+            using var service = TransportType == TransportType.HTTPSSE
+                                    ? new LocalHTTPService(Payload, EventCount: 1)
+                                    : new LocalHTTPService("application/json", Payload);
 
             var totp      = new TOTPConfig("abcdefghijklmnopqrstuvwxyz1234567890", 10);
-            var transport = new Transport(TransportType.HTTPS, service.URL, TOTP: totp);
+            var transport = new Transport(TransportType, service.URL, TOTP: totp);
 
             await Take(
                       Client(PollingInterval: TimeSpan.FromMilliseconds(50)).Connect(LiveLinkFor(transport)),
@@ -313,7 +385,7 @@ namespace cloud.charging.open.chargy.tests.LiveLink
 
         #endregion
 
-        #region TheCustomHeadersOfATransportAreSent()
+        #region TheCustomHeadersOfATransportAreSent(TransportType)
 
         /// <summary>
         /// A transport may state the headers its endpoint expects — an API key, a
@@ -321,14 +393,17 @@ namespace cloud.charging.open.chargy.tests.LiveLink
         /// 0.14.3). A value a provider computes is not sent: nobody here knows
         /// what the provider means, and its description is not a value.
         /// </summary>
-        [Test]
-        public async Task TheCustomHeadersOfATransportAreSent()
+        [TestCase(TransportType.HTTPS)]
+        [TestCase(TransportType.HTTPSSE)]
+        public async Task TheCustomHeadersOfATransportAreSent(TransportType TransportType)
         {
 
-            using var service = new LocalHTTPService("application/json", Payload);
+            using var service = TransportType == TransportType.HTTPSSE
+                                    ? new LocalHTTPService(Payload, EventCount: 1)
+                                    : new LocalHTTPService("application/json", Payload);
 
             var transport = new Transport(
-                                TransportType.HTTPS,
+                                TransportType,
                                 service.URL,
                                 CustomHeaders: [
                                     new ("X-API-Key",  CustomHeaderValue.FromLiteral ("abc123")),
@@ -428,9 +503,10 @@ namespace cloud.charging.open.chargy.tests.LiveLink
         /// <summary>
         /// A live link client with the whole verification pipeline behind it.
         /// </summary>
-        private static ChargeTransparencyLiveLinkClient Client(TimeSpan?    PollingInterval  = null,
-                                                               TimeSpan?    Timeout          = null,
-                                                               IDNSClient?  DNSClient        = null)
+        private static ChargeTransparencyLiveLinkClient Client(TimeSpan?                                                  PollingInterval             = null,
+                                                               TimeSpan?                                                  Timeout                     = null,
+                                                               IDNSClient?                                                DNSClient                   = null,
+                                                               RemoteTLSServerCertificateValidationHandler<IHTTPClient>?  RemoteCertificateValidator  = null)
         {
 
             var i18n = I18NDictionary.Default();
@@ -444,7 +520,8 @@ namespace cloud.charging.open.chargy.tests.LiveLink
                        ),
                        PollingInterval,
                        Timeout ?? TimeSpan.FromSeconds(10),
-                       DNSClient
+                       DNSClient,
+                       RemoteCertificateValidator
                    );
 
         }
@@ -513,6 +590,7 @@ namespace cloud.charging.open.chargy.tests.LiveLink
 
             private readonly TcpListener              listener  = new (System.Net.IPAddress.Loopback, 0);
             private readonly CancellationTokenSource  stopped   = new ();
+            private readonly X509Certificate2?        certificate;
             private readonly TaskCompletionSource<String> head  = new (TaskCreationOptions.RunContinuationsAsynchronously);
 
             public IPPort  Port         { get; }
@@ -520,8 +598,15 @@ namespace cloud.charging.open.chargy.tests.LiveLink
             public String  RequestHead
                 => head.Task.IsCompletedSuccessfully ? head.Task.Result : "";
 
-            public RawEventStream(String Body)
+            public String? Thumbprint
+                => certificate?.Thumbprint;
+
+            public RawEventStream(String     Body,
+                                  TimeSpan?  Silence  = null,
+                                  Boolean    UseTLS   = false)
             {
+
+                certificate = UseTLS ? NewCertificate() : null;
 
                 listener.Start();
                 Port = IPPort.Parse(((IPEndPoint) listener.LocalEndpoint).Port);
@@ -532,7 +617,12 @@ namespace cloud.charging.open.chargy.tests.LiveLink
                     {
 
                         using var connection = await listener.AcceptTcpClientAsync(stopped.Token).ConfigureAwait(false);
-                        using var stream     = connection.GetStream();
+                        using var stream     = certificate is null
+                                                   ? (Stream) connection.GetStream()
+                                                   : new SslStream(connection.GetStream());
+
+                        if (stream is SslStream tls)
+                            await tls.AuthenticateAsServerAsync(certificate!).ConfigureAwait(false);
 
                         var received = new StringBuilder();
                         var buffer   = new Byte[4096];
@@ -548,6 +638,7 @@ namespace cloud.charging.open.chargy.tests.LiveLink
                         head.TrySetResult(received.ToString());
 
                         await stream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\n\r\n"), stopped.Token).ConfigureAwait(false);
+                        await Task.Delay(Silence ?? TimeSpan.Zero, stopped.Token).ConfigureAwait(false);
                         await stream.WriteAsync(Encoding.UTF8.GetBytes($"data: {Body.Replace("\n", "").Replace("\r", "")}\n\n"), stopped.Token).ConfigureAwait(false);
                         await stream.FlushAsync(stopped.Token).ConfigureAwait(false);
 
@@ -563,10 +654,24 @@ namespace cloud.charging.open.chargy.tests.LiveLink
 
             }
 
+            private static X509Certificate2 NewCertificate()
+            {
+
+                using var key    = ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+                using var issued = new CertificateRequest("CN=127.0.0.1", key, HashAlgorithmName.SHA256).
+                                       CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
+
+                // Windows does not take the private key of a certificate just made
+                // for a server's.
+                return X509CertificateLoader.LoadPkcs12(issued.Export(X509ContentType.Pkcs12), null);
+
+            }
+
             public void Dispose()
             {
                 stopped.Cancel();
                 listener.Stop();
+                certificate?.Dispose();
             }
 
         }

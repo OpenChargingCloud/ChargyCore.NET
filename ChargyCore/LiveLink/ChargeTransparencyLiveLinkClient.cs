@@ -225,108 +225,49 @@ namespace cloud.charging.open.chargy.LiveLink
         /// <summary>
         /// Listen to an endpoint that sends events as they happen.
         ///
-        /// This is the one transport that does not go through Hermod, and not by
-        /// preference. Hermod's HTTP client does not yet hand back a live body
-        /// for an event stream: a chunked response is consumed before the call
-        /// returns, so a stream that never ends never returns, and a
-        /// close-delimited one comes back with its socket already disposed.
-        /// Either way a charging session could not be watched, so this uses the
-        /// runtime's own client, which streams both correctly. Reported to
-        /// Hermod; when it can do this, the three transports become one stack
-        /// again.
-        ///
-        /// The one-time password is put into the request here rather than by the
-        /// client, in exactly the header and format Hermod would have used.
-        ///
-        /// The host is looked up as on the other transports: with the DNS client
-        /// given, or else one of Hermod's own, which asks the name servers of the
-        /// network configuration itself - never with the resolver of the operating
-        /// system, which the runtime's client asks unless it is told otherwise.
-        /// Hermod's NameResolution connects it, and so it goes through no proxy.
+        /// The stream is the answer, and it lasts as long as the charging session
+        /// does. Only establishing it is given a deadline.
         /// </summary>
         private async IAsyncEnumerable<LiveLinkUpdate> Stream(Transport                                   Transport,
                                                               String                                      Endpoint,
                                                               [EnumeratorCancellation] CancellationToken  CancellationToken)
         {
 
-            using var ownDNSClient = DNSClient is null
-                                         ? new DNSClient()
-                                         : null;
+            using var connecting = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
+            connecting.CancelAfter(Timeout);
 
-            // The system's validation of the server's certificate, as before.
-            using var httpClient   = new HttpClient(
-                                         NameResolution.HTTPHandler(DNSClient ?? ownDNSClient)
-                                     ) {
-                                       // The stream is the answer, and it lasts as
-                                       // long as the charging session does. Only
-                                       // establishing it is given a deadline.
-                                       Timeout = System.Threading.Timeout.InfiniteTimeSpan
-                                   };
+            // The connection is the stream's, and closed together with it.
+            using var response   = await Request(
+                                             Transport,
+                                             Endpoint,
+                                             HTTPContentType.Text.EVENTSTREAM,
+                                             connecting.Token
+                                         ).ConfigureAwait(false);
 
-            using var request = new HttpRequestMessage(
-                                    HttpMethod.Get,
-                                    LiveLinkEndpoints.ResolveTOTPPlaceholder(Endpoint, Transport.TOTP)
-                                );
-
-            request.Headers.Accept.Add(new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue("text/event-stream"));
-
-            if (LiveLinkEndpoints.CurrentTOTPHeader(Transport.TOTP) is String totp)
-                request.Headers.TryAddWithoutValidation("TOTP", totp);
-
-            foreach (var (name, value) in LiveLinkEndpoints.LiteralHeaders(Transport))
-                request.Headers.TryAddWithoutValidation(name, value);
-
-            HttpResponseMessage? response = null;
-
-            try
+            // Unreachable, or not an event stream: the caller moves on to the
+            // next endpoint.
+            if (response is null                                          ||
+                !response.HTTPStatusCode.IsSuccessful                     ||
+                 response.ContentType != HTTPContentType.Text.EVENTSTREAM ||
+                 response.HTTPBodyStream is not System.IO.Stream events)
             {
-
-                using var connecting = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
-                connecting.CancelAfter(Timeout);
-
-                response = await httpClient.SendAsync(
-                                     request,
-                                     HttpCompletionOption.ResponseHeadersRead,
-                                     connecting.Token
-                                 ).ConfigureAwait(false);
-
-            }
-            catch (Exception)
-            {
-                // Unreachable: the caller moves on to the next endpoint.
-            }
-
-            if (response is null || !response.IsSuccessStatusCode)
-            {
-                response?.Dispose();
                 yield break;
             }
 
-            try
+            await foreach (var serverSentEvent in ServerSentEvents.Read(events, CancellationToken).ConfigureAwait(false))
             {
 
-                var stream = await response.Content.ReadAsStreamAsync(CancellationToken).ConfigureAwait(false);
+                if (serverSentEvent.Data.Length == 0)
+                    continue;
 
-                await foreach (var serverSentEvent in ServerSentEvents.Read(stream, CancellationToken).ConfigureAwait(false))
-                {
+                yield return await Verify(
+                                       Transport,
+                                       Endpoint,
+                                       Encoding.UTF8.GetBytes(serverSentEvent.Data),
+                                       null,
+                                       CancellationToken
+                                   ).ConfigureAwait(false);
 
-                    if (serverSentEvent.Data.Length == 0)
-                        continue;
-
-                    yield return await Verify(
-                                           Transport,
-                                           Endpoint,
-                                           Encoding.UTF8.GetBytes(serverSentEvent.Data),
-                                           null,
-                                           CancellationToken
-                                       ).ConfigureAwait(false);
-
-                }
-
-            }
-            finally
-            {
-                response.Dispose();
             }
 
         }
