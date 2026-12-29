@@ -4,10 +4,11 @@ name: Nightly
 # nobody pushed, because two things this repository depends on can move without
 # a commit here:
 #
-#  * Styx, COSE.NET, Hermod and TOTP.NET. None is pinned — no submodule, no
-#    package version, just a sibling checkout of master — so a breaking change
-#    over there turns this red on a day when nothing in ChargyCore.NET moved at
-#    all. That is the whole reason this file exists.
+#  * Styx, COSE.NET, Hermod and TOTP.NET. ci.yml pins them, this workflow takes
+#    their newest commits, so a breaking change over there turns the night red
+#    and not somebody's pull request. That is the whole reason this file exists.
+#    Every leg prints the commits it used; after a green night they can become
+#    the new pins in ci.yml. DCC.NET and MetrologicalCBOR.NET are pinned here too.
 #  * The fixtures of ChargyCore.TS, which are shared with this port byte for
 #    byte. See the second job.
 #
@@ -90,6 +91,24 @@ jobs:
           ref: b04572d8aa475f2652374073fe26f56a6c785351
           path: MetrologicalCBOR.NET
           persist-credentials: false
+
+      # Before the build, because a red night needs this most: it says which
+      # commits broke it. The lines can be copied into ci.yml.
+      - name: Commits of the sibling repositories
+        shell: bash
+        run: |
+          {
+            echo "## Sibling repositories (${{ matrix.leg }})"
+            echo
+            echo '```yaml'
+            for repository in Styx COSE.NET Hermod TOTP.NET DCC.NET MetrologicalCBOR.NET; do
+              echo "repository: Vanaheimr/$repository"
+              echo "ref: $(git -C "$repository" rev-parse HEAD)"
+            done
+            echo '```'
+          } > siblings.md
+          cat siblings.md
+          cat siblings.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Share the metrological CBOR implementation
         shell: bash

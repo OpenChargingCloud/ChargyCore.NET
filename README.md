@@ -340,8 +340,8 @@ not have to carry an image stack. This mirrors ChargyCore.TS, where the image mo
 optional dependencies and QR code reading simply degrades when they are absent.
 
 Use sibling checkouts for the .NET projects. Styx, COSE and DCC must
-use one MetrologicalCBOR project. The CI workflows pin the tested DCC
-and MetrologicalCBOR revisions.
+use one MetrologicalCBOR project. [`ci.yml`](.github/workflows/ci.yml) pins the
+tested revision of every one of them.
 
 ```bash
 git clone https://github.com/Vanaheimr/Styx.git
@@ -449,8 +449,9 @@ does rewrite the repository's other files — 199 of them the last time the leg 
 count; all 265 fixtures come through untouched.
 
 A [nightly workflow](.github/workflows/nightly.yml) runs the same suite again when nobody
-pushed, because Styx, COSE.NET, Hermod and TOTP.NET are not pinned — they are sibling
-checkouts of master, so a breaking change there is a red night with nothing in this repository having moved. It also
+pushed, with the newest commits of Styx, COSE.NET, Hermod and TOTP.NET. CI pins them, so a
+breaking change there is a red night and not a red pull request. Each night prints the
+commits it used; after a green one they can become the new pins. It also
 compares all 265 fixtures with `ChargyCore.TS` byte for byte, which is the one half of the
 parity contract neither test suite can check on its own: each only ever sees its own copy.
 
