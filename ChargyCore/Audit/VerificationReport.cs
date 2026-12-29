@@ -191,6 +191,29 @@ public sealed partial class VerificationReport
     }));
 
     /// <summary>
+    /// The EV pins of an archived policy. Every member of a pin decides about trust, so an unknown one, or one
+    /// of the wrong type, is refused.
+    /// </summary>
+    internal static IReadOnlyList<DocumentPublicKey> EVPinsFromJSON(JToken archived)
+    {
+        static Exception Invalid() => new InvalidDataException("Invalid archived VEP policy");
+        static String Text(JToken? value) => value?.Type == JTokenType.String ? (String) value! : throw Invalid();
+        static String? Optional(JObject json, String name) => json.TryGetValue(name, out var value) ? Text(value) : null;
+        static String[] Texts(JToken? value) => value is JArray list ? [ .. list.Select(Text) ] : throw Invalid();
+        return (archived as JArray ?? throw Invalid()).Select(entry => {
+            if (entry is not JObject json || json.Properties().Any(p => p.Name is not ("id" or "subject" or "source" or "energyMeterIds" or
+                                                                                       "certificateRole" or "algorithm" or "encodings" or
+                                                                                       "value" or "keyUsage")))
+                throw Invalid();
+            return new DocumentPublicKey(Text(json["algorithm"]), Texts(json["encodings"]), Text(json["value"]), Texts(json["keyUsage"])) {
+                Id = Optional(json, "id"), Subject = Optional(json, "subject"), Source = Optional(json, "source"),
+                CertificateRole = Optional(json, "certificateRole"),
+                EnergyMeterIds = json.TryGetValue("energyMeterIds", out var meters) ? Texts(meters) : null
+            };
+        }).ToArray();
+    }
+
+    /// <summary>
     /// The observer receives the same live sessions, and their proof checks, that the fresh report describes.
     /// The report version follows from what the caller asks for and what the record contains, as in ChargyCore.TS.
     /// A replay names the archived version, so that a report from before v5 does not suddenly mention certificates.

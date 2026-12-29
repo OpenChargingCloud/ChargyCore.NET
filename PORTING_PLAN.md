@@ -1773,6 +1773,7 @@ Where it differs:
 * **`ApprovedPolicySha256`** restores rules, energy balance and direct meter-key
   bindings. An archived policy with EV pins, a meter-key proof verifier or revocations
   cannot be rebuilt by this port and is refused with `NotSupportedException`.
+  *(EV pins and the portable WWCP verifier are restored since; see the end of §7b and §8.)*
 * **The https reference of an application check** is checked against a conservative
   subset of the WHATWG URL serialisation (lowercase ASCII host, no IDNA, canonical IPv4,
   no default port, no dot segments, a restricted character set). Every URL upstream's
@@ -2134,6 +2135,43 @@ this port that its CI compares with. Three documents are copied byte for byte.
 * `VerificationReport.md` names `03f70c2` as the state of this port that is compared.
 * The work plan of 2026-12-16 ticks off what is done for this port.
 
+### Siblings and small gaps
+
+No upstream commit. The siblings move to their newest commits, and three gaps found while
+comparing both implementations are closed.
+
+**Siblings.** COSE.NET `c96aa2b`, DCC.NET `d76b5d4`, MetrologicalCBOR.NET `9ba4418`,
+Hermod `001a323`, TOTP.NET `e22aef5`; Styx was current. No code had to change. What they bring:
+
+* COSE.NET checks the DigestInfo of RSA PKCS#1 v1.5 signatures strictly.
+* DCC.NET reads the deprecated D-SI uncertainties, also as list columns. They now count in the
+  energy balance, which upstream does not do (§8).
+  ✅ `AbsoluteUncertainties…` runs with both notations and expects the same figures.
+* MetrologicalCBOR.NET refuses decimal conversions that are not exact.
+
+**`errors` and `warnings` of an exported record.** This port wrote them and did not read them.
+A record exported and imported again lost its findings, and a report counted fewer than
+upstream's. The ones of the record and of a reading are read now. A BSM reading with stored
+errors does not become valid, as upstream. They are read leniently: an entry that is only a text is kept as its message.
+A warning the file states does not replace the same one found by this import. Upstream counts
+both, so this port does too.
+✅ `CTRJSONReverificationTests`, region "What an earlier import found".
+
+**EV pins of an approved policy.** `ApprovedPolicySha256` restores `evPublicKeys`. They are
+read strictly, and the restored options have to give the archived policy again. A package
+created by ChargyCore.TS with EV pins replays here with its approved digest.
+✅ `DCCReportTests.EvidencePackage_ReplaysWithTheApprovedEVPins`, `ArchivedEVPins_AreReadStrictly`.
+
+**Authorized meter keys on `secp256k1`.** The curve was missing in the list of key profiles, here and upstream (§8).
+✅ `OCMFMeterKeyVerificationTests.ChecksASessionWithAnAuthorizedKeyOnItsOwnCurve`.
+
+**Left as it is:** in a v7 report upstream names the source files for calibration certificates and vehicle
+receipts for every OCMF file. This port names them only when they decided something.
+
+`AGENTS.md` is new: what somebody working on this repository, human or not, has to know first.
+
+1876 tests pass.
+
 ---
 
 ## 7c. Known limitations of this port
@@ -2211,10 +2249,13 @@ short and reviewable, because every entry weakens the golden-file parity contrac
 | CTR-EV quantities beyond 28 significant digits | Read only without an uncertainty | Styx's `MetrologicalValue` holds a `System.Decimal`, decision 5. A plain magnitude that does not fit is read exactly from its text (only its unit goes through Styx), so a 30-digit energy register still balances, as upstream's EVExtensionsM1 energy register test requires (`EVExtensionsM1Tests.ChecksTheEnergyRegister`). |
 | CTR-EV records merged from several files | The merged record lists no `electricVehicles` | The vehicles of a CTR-EV record are read from the JSON as it arrived (`ChargeTransparencyRecord.ElectricVehicles`), not modelled as entities, so the merge of several records, which works on entities, cannot carry them. Every session keeps its EV evidence and the verification that was done on its own record before the merge; upstream additionally lists the vehicles. `EVDualCTRMerge.ReconcileDualCTRs` is the way to join a station's and a vehicle's record of one session. |
 | `Authorization.IdentificationStatusText` | New field, alongside the boolean | OCMF 1.x writes a boolean in `IS`; the 0.1 reference data of the SAFE transparency software wrote `"VERIFIED"`. ChargyCore.TS keeps whichever arrived in one loosely typed field. Reducing the word to `true` would claim the meter said something simpler than it did, and dropping it lost the only thing it said at all. |
-| Replay with `ApprovedPolicySha256` | Rules, energy balance and direct meter-key bindings and a portable WWCP verifier are restored; EV pins or revocations are refused | Upstream rebuilds every option from the archived policy. This port has no reader for the archived form of EV pins, and no revocation list; refusing is safer than replaying with options that differ from the approved ones. §7b, 0.24 |
+| Replay with `ApprovedPolicySha256` | Rules, energy balance and direct meter-key bindings and a portable WWCP verifier and EV pins are restored; revocations are refused | Upstream rebuilds every option from the archived policy. This port has no revocation list; refusing is safer than replaying with options that differ from the approved ones. §7b, 0.24 |
 | `laboratoryCode` of a pinned DCC key | The key counts only for certificates of that laboratory | Upstream 0.27.0 records the code but does not compare it. A caller who names a laboratory means it; without the code both decide alike. `SignaturesPoliciesAndHashesFailClosed`. §7b, 0.27 |
 | Reports v7 | A native `PublicationPolicy` and `DCCTrustPolicy.Disabled` are refused | A v7 report identifies its trust anchors and always states the certificate policy. The first cannot be serialised, the second has no counterpart upstream. `WhatAV7ReportCannotState_IsRefused`. §7b, native v7 |
 | Reason of a rejected WWCP proof | The check that failed, e.g. "trust-anchor" or "attestation-quorum" | Upstream summarises these as "trust-rejected" or "proof-rejected". Status and key trust are equal; only a package with a rejected proof is not replayed by the other side. §7b, native v7 |
+| Authorized meter keys on `secp256k1` | Checked here, `unsupported` in ChargyCore.TS | OCMF signatures on this curve are verified by both, and upstream lets a key be authorized on every other curve it verifies OCMF on. To be proposed upstream. §7b, siblings and small gaps |
+| Deprecated uncertainties of a certificate (`si:expandedUnc`, `si:expandedUncXMLList`) | Evaluated here, ignored in ChargyCore.TS | DCC.NET reads them since `d76b5d4`, DCC.TS 0.5.0 only checks their schema. The same certificate gives 0.360555 % here and 0.15 % there, the bias being equal. Upstream's budget is too small, so a report on such a certificate is not replayed by the other side. §7b, siblings and small gaps |
+| Errors of a BSM record with a wrong order of snapshot types | Kept on the record, so `recordErrorCount` is 1 or more | ChargyCore.TS sets the status `InvalidSessionFormat`, but drops the errors that explain it. The verdict of the session is the same. To be proposed upstream. §7b, siblings and small gaps |
 | https reference of an application check | A conservative subset of the WHATWG URL serialisation | .NET has no WHATWG URL parser. Every URL of upstream's tests is decided alike; an exotic URL that upstream would accept may be refused here, never the other way round. §7b, 0.24 |
 
 No golden file is affected.

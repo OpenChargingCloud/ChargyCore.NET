@@ -22,6 +22,8 @@ using System.Numerics;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
+using org.GraphDefined.Vanaheimr.Illias;
+
 #endregion
 
 namespace cloud.charging.open.chargy
@@ -54,6 +56,20 @@ namespace cloud.charging.open.chargy
                    JValue value   => value.Value<String>(),
                    _              => JSON.ToString(Formatting.None)
                };
+
+        #endregion
+
+        #region ToI18NString(JSON)
+
+        /// <summary>
+        /// A multi-language text. Older records have plain texts instead, which are English.
+        /// </summary>
+        /// <param name="JSON">A JSON value.</param>
+        public static I18NString ToI18NString(JToken? JSON)
+
+            => JSON is JObject texts
+                   ? I18NString.Parse(texts) ?? I18NString.Empty
+                   : I18NString.Create(Text(JSON) ?? "");
 
         #endregion
 

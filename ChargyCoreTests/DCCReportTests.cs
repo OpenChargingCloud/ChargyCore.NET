@@ -4,6 +4,7 @@ using System.Text;
 using Newtonsoft.Json.Linq;
 
 using cloud.charging.open.chargy.Audit;
+using cloud.charging.open.chargy.Crypto;
 using cloud.charging.open.chargy.EV;
 
 using org.GraphDefined.Vanaheimr.DCC;
@@ -187,7 +188,6 @@ public class DCCReportTests : AChargyTests
 
         using var key = ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP384);
         var trust  = new EvidencePackageTrust(EvidenceCose.PublicKey(key), EvidenceCose.PublicKey(key));
-        // Without EV pins: this port cannot restore those from an archived policy (PORTING_PLAN.md).
         var bytes  = await VerificationEvidencePackage.Create(OverbillingFiles, new EvidencePackageOptions {
             Rules = Rules, DCCTrust = Trust(Overbilling), ManifestKey = key, ReportKey = key
         });
@@ -210,6 +210,54 @@ public class DCCReportTests : AChargyTests
         Assert.That(replay.Accepted, replay.Failure+" "+replay.Detail);
 
     }
+
+    [Test]
+    public async Task EvidencePackage_ReplaysWithTheApprovedEVPins()
+    {
+
+        using var key = ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP384);
+        var trust  = new EvidencePackageTrust(EvidenceCose.PublicKey(key), EvidenceCose.PublicKey(key));
+        // One pin with every optional member. Its meters are the ones of the record, so it still counts.
+        var pins   = Pins(Overbilling).Select((pin, i) => i > 0 ? pin : new DocumentPublicKey(pin.Algorithm, pin.Encodings, pin.Value, pin.KeyUsage) {
+                         Id = pin.Id, Subject = pin.Subject, Source = pin.Source, CertificateRole = "oem-measurement", EnergyMeterIds = [ InletMeter ]
+                     }).ToArray();
+        Assert.That(pins, Is.Not.Empty);
+
+        async Task<(Byte[] Bytes, JObject Policy, String Pin)> Package(IReadOnlyList<DocumentPublicKey>? evPublicKeys)
+        {
+            var bytes = await VerificationEvidencePackage.Create(OverbillingFiles, new EvidencePackageOptions {
+                Rules = Rules, DCCTrust = Trust(Overbilling), EVPublicKeys = evPublicKeys, ManifestKey = key, ReportKey = key
+            });
+            var json  = VerificationEvidencePackage.Open(bytes, trust).PolicyJSON;
+            return (bytes, ChargyLib.ParseJSON(json), AuditEncoding.Digest(Encoding.UTF8.GetBytes(json)));
+        }
+
+        var pinned = await Package(pins);
+        var none   = await Package([]);
+        var open   = await Package(null);
+        Assert.That((String?) pinned.Policy["evPublicKeys"]![0]!["energyMeterIds"]![0], Is.EqualTo(InletMeter));
+
+        // No pin at all is something else than pinning nothing: only the first asks the record for its keys.
+        foreach (var package in new[] { pinned, none, open })
+        {
+            var replay = await VerificationEvidencePackage.Reproduce(package.Bytes, trust, new() { ApprovedPolicySha256 = package.Pin });
+            Assert.That(replay.Reproduced, String.Join(' ', replay.Differences));
+        }
+
+        Assert.That(new[] { pinned.Pin, none.Pin, open.Pin }, Is.Unique);
+        await Assert.ThrowsAsync<InvalidDataException>(() => VerificationEvidencePackage.Reproduce(pinned.Bytes, trust, new() { ApprovedPolicySha256 = open.Pin }));
+
+    }
+
+    [TestCase("""{ "algorithm": "ECDSA-secp256r1", "encodings": [ "hex" ], "value": "00", "keyUsage": [], "validUntil": "2020-01-01" }""")]
+    [TestCase("""{ "algorithm": "ECDSA-secp256r1", "encodings": [ "hex" ], "value": "00" }""")]
+    [TestCase("""{ "algorithm": "ECDSA-secp256r1", "encodings": "hex", "value": "00", "keyUsage": [] }""")]
+    [TestCase("""{ "algorithm": "ECDSA-secp256r1", "encodings": [ "hex" ], "value": 0, "keyUsage": [] }""")]
+    [TestCase("""{ "algorithm": "ECDSA-secp256r1", "encodings": [ "hex" ], "value": "00", "keyUsage": [], "energyMeterIds": null }""")]
+    [TestCase("""{ "algorithm": "ECDSA-secp256r1", "encodings": [ "hex" ], "value": "00", "keyUsage": [], "subject": 7 }""")]
+    [TestCase("\"key\"")]
+    public void ArchivedEVPins_AreReadStrictly(String pin)
+        => Assert.Throws<InvalidDataException>(() => Report.EVPinsFromJSON(JArray.Parse("["+pin+"]")));
 
     [Test]
     public async Task EvidencePackage_CarriesABinaryCertificateInItsPolicy()

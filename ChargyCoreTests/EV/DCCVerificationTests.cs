@@ -186,12 +186,18 @@ public partial class DCCVerificationTests : AChargyTests
     /// ChargyCore.TS combined these with tens of thousands of digits and took minutes. This port rounds every
     /// variance and root to the 50 digits of the profile, so the certificate costs no more than any other.
     /// </summary>
-    [Test]
-    public async Task AbsoluteUncertaintiesOfReferenceAndMeasuredValues_AreCombinedWithinABoundedPrecision()
+    /// <param name="deprecated">D-SI 2.3.0 still allows the elements of earlier versions. Certificates that use them are
+    /// not better than others: their uncertainties count as well.</param>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task AbsoluteUncertaintiesOfReferenceAndMeasuredValues_AreCombinedWithinABoundedPrecision(Boolean deprecated)
     {
 
-        static String Uncertainty(String value)
-            => $"<si:measurementUncertaintyUnivariateXMLList><si:expandedMUXMLList><si:valueExpandedMUXMLList>{value}</si:valueExpandedMUXMLList>" +
+        String Uncertainty(String value)
+            => deprecated
+                   ? $"<si:expandedUncXMLList><si:uncertaintyXMLList>{value}</si:uncertaintyXMLList><si:coverageFactorXMLList>2</si:coverageFactorXMLList>" +
+                      "<si:coverageProbabilityXMLList>0.95</si:coverageProbabilityXMLList></si:expandedUncXMLList>"
+                   : $"<si:measurementUncertaintyUnivariateXMLList><si:expandedMUXMLList><si:valueExpandedMUXMLList>{value}</si:valueExpandedMUXMLList>" +
                 "<si:coverageFactorXMLList>2</si:coverageFactorXMLList><si:coverageProbabilityXMLList>0.95</si:coverageProbabilityXMLList>" +
                 "</si:expandedMUXMLList></si:measurementUncertaintyUnivariateXMLList>";
 

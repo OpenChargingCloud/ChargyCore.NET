@@ -493,6 +493,15 @@ namespace cloud.charging.open.chargy
                     if (Contract.         TryParse(contractJSON, out var contract))
                         record.AddContract(contract!);
 
+            // What an earlier import found stays part of the record, e.g. that parts of the
+            // original file were unreadable. It is only ever added to, never taken as a
+            // verdict: the sessions are verified again.
+            foreach (var error   in Error.  ReadAll(JSON["errors"]))
+                record.AddError  (error);
+
+            foreach (var warning in Warning.ReadAll(JSON["warnings"]))
+                record.AddWarning(warning);
+
             record.SourceJSON = JSON;
 
             ChargeTransparencyRecord = record;

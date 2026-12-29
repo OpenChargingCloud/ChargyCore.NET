@@ -71,6 +71,34 @@ namespace cloud.charging.open.chargy
         #endregion
 
 
+        #region (static) ReadAll(JSON)
+
+        /// <summary>
+        /// The errors a charge transparency record states, e.g. one that an application
+        /// verified and wrote out. None is dropped for its form: an entry that is no
+        /// error object keeps its text as the message.
+        /// </summary>
+        /// <param name="JSON">A JSON array of errors.</param>
+        internal static IEnumerable<Error> ReadAll(JToken? JSON)
+        {
+
+            if (JSON is not JArray entries)
+                yield break;
+
+            foreach (var entry in entries)
+                yield return entry is JObject json
+                                 ? new Error(
+                                       LenientJSON.ToI18NString(json["message"]),
+                                       SeverityLevelExtensions.TryParse(LenientJSON.Text(json["level"]) ?? "") ?? SeverityLevel.High,
+                                       LenientJSON.Text(json["code"]),
+                                       LenientJSON.Text(json["details"])
+                                   )
+                                 : new Error(LenientJSON.ToI18NString(entry), SeverityLevel.High);
+
+        }
+
+        #endregion
+
         #region ToJSON()
 
         /// <summary>

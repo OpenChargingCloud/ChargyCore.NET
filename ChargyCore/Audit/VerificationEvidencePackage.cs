@@ -383,22 +383,22 @@ public static class VerificationEvidencePackage
     internal static ReplayRecord? ReplayRecordOf(EvidenceReproduction reproduction)
         => Replays.TryGetValue(reproduction, out var record) ? record : null;
 
-    // An approved policy restores the verification options from the archived policy. This port cannot rebuild
-    // EV pins from their archived form, so such a policy is refused. See PORTING_PLAN.md §7b.
+    // An approved policy restores the verification options from the archived policy. What cannot be restored
+    // exactly is refused: the options have to give the archived policy again.
     private static EvidenceReplayOptions RestoreApprovedPolicy(String json, String pin)
     {
         if (Digest(Encoding.UTF8.GetBytes(json)) != pin) throw new InvalidDataException("VEP policy does not match the independently approved SHA-256");
         var archived = ChargyLib.ParseJSONWithoutDuplicateKeys(json);
         if (archived["validationRules"] is not JObject validation) throw new InvalidDataException("Invalid archived VEP policy");
-        if (archived["evPublicKeys"]?.Type != JTokenType.Null)
-            throw new NotSupportedException("An approved archived policy with EV pins cannot be restored by this port");
+        if (archived["evPublicKeys"] is not { } pins) throw new InvalidDataException("Invalid archived VEP policy");
         var balance = validation["chargingSession"]?["energyBalance"]?.ToObject<BalancePolicy>();
         var options = new EvidenceReplayOptions {
             Rules = ValidationRules.Parse(validation), Balance = balance,
             MeterTrust = archived["meterKeyTrust"] is JObject trust ? MeterTrustPolicy.FromJSON(trust) : null,
+            EVPublicKeys = pins.Type == JTokenType.Null ? null : VerificationReport.EVPinsFromJSON(pins),
             DCCTrust = archived["dccTrust"] is JObject calibration ? DCCTrustPolicy.Parse(calibration) : null
         };
-        if (!SamePolicy(Parse(PolicyBytes(options.Rules, balance, options.MeterTrust, null, options.DCCTrust)), archived))
+        if (!SamePolicy(Parse(PolicyBytes(options.Rules, balance, options.MeterTrust, options.EVPublicKeys, options.DCCTrust)), archived))
             throw new InvalidDataException("Invalid archived VEP policy");
         return options;
     }

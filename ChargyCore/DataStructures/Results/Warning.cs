@@ -62,8 +62,41 @@ namespace cloud.charging.open.chargy
         /// </summary>
         public String?        Details    { get; } = Details;
 
+        /// <summary>
+        /// Whether a file stated this warning, i.e. it is none that this import found.
+        /// </summary>
+        internal Boolean      IsStated   { get; private init; }
+
         #endregion
 
+
+        #region (static) ReadAll(JSON)
+
+        /// <summary>
+        /// The warnings a charge transparency record states, e.g. one that an application
+        /// verified and wrote out. None is dropped for its form: an entry that is no
+        /// warning object keeps its text as the message.
+        /// </summary>
+        /// <param name="JSON">A JSON array of warnings.</param>
+        internal static IEnumerable<Warning> ReadAll(JToken? JSON)
+        {
+
+            if (JSON is not JArray entries)
+                yield break;
+
+            foreach (var entry in entries)
+                yield return entry is JObject json
+                                 ? new Warning(
+                                       LenientJSON.ToI18NString(json["message"]),
+                                       SeverityLevelExtensions.TryParse(LenientJSON.Text(json["level"]) ?? "") ?? SeverityLevel.Low,
+                                       LenientJSON.Text(json["code"]),
+                                       LenientJSON.Text(json["details"])
+                                   ) { IsStated = true }
+                                 : new Warning(LenientJSON.ToI18NString(entry), SeverityLevel.Low) { IsStated = true };
+
+        }
+
+        #endregion
 
         #region ToJSON()
 

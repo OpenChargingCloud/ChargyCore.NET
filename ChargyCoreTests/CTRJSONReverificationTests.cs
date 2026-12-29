@@ -24,6 +24,8 @@ using System.Text.RegularExpressions;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
+using org.GraphDefined.Vanaheimr.Illias;
+
 using cloud.charging.open.chargy.Formats.OCMF;
 
 #endregion
@@ -426,6 +428,117 @@ namespace cloud.charging.open.chargy.tests
             Assert.Multiple(() => {
                 Assert.That(SessionStatus  (again), Is.Not.EqualTo(SessionVerificationResult.ValidSignature));
                 Assert.That(ReadingStatuses(again), Has.Some.EqualTo(VerificationResult.InvalidMeasurement));
+            });
+
+        }
+
+        #endregion
+
+        #region What an earlier import found
+
+        private const String Unreadable = "Parts of the file were unreadable";
+
+        [Test]
+        public async Task ErrorsAndWarningsOfTheRecord_AreKept()
+        {
+
+            var exported = await ExportedOCMF();
+
+            exported["errors"]   = JArray.Parse($$"""
+                [
+                    { "level": "medium", "message": { "en": "{{Unreadable}}", "de": "Teile der Datei waren unlesbar" }, "code": "Some_Code", "details": "line 4" },
+                    { "message": "a plain text" },
+                    "no object at all"
+                ]
+                """);
+            exported["warnings"] = JArray.Parse("""[ { "level": "high", "message": { "en": "Suspicious" } }, { "level": "unknown", "message": { "en": "Odd" } } ]""");
+
+            var again    = await ImportAgain(exported);
+            var twice    = await ImportAgain(Export(again));
+
+            foreach (var record in new[] { again, twice })
+                Assert.Multiple(() => {
+
+                    Assert.That(record.Errors.Select(error => (error.Level, error.Message.FirstText(), error.Code, error.Details)), Is.EqualTo(new[] {
+                        (SeverityLevel.Medium, Unreadable,         "Some_Code", "line 4"),
+                        (SeverityLevel.High,   "a plain text",     null,        null),
+                        (SeverityLevel.High,   "no object at all", (String?) null, (String?) null)
+                    }));
+
+                    Assert.That(record.Errors[0].Message[Languages.de], Is.EqualTo("Teile der Datei waren unlesbar"));
+
+                    Assert.That(record.Warnings.Select(warning => (warning.Level, warning.Message.FirstText())), Is.EqualTo(new[] {
+                        (SeverityLevel.High, "Suspicious"),
+                        (SeverityLevel.Low,  "Odd")
+                    }));
+
+                    // What the file states is no verdict about its sessions.
+                    Assert.That(SessionStatus(record), Is.EqualTo(SessionVerificationResult.ValidSignature));
+
+                });
+
+            var report = await Audit.VerificationReport.Create(
+                                   [ new FileInfo("exported.json", Encoding.UTF8.GetBytes(exported.ToString(Formatting.None))) ],
+                                   ValidationRules.Default
+                               );
+
+            Assert.That((Int32) report.ToJSON()["recordErrorCount"]!,    Is.EqualTo(3));
+            Assert.That((Int32) report.ToJSON()["recordWarningCount"]!,  Is.EqualTo(2));
+
+        }
+
+        /// <summary>
+        /// Both implementations count alike in their reports, or neither could replay the other's.
+        /// </summary>
+        [Test]
+        public async Task AWarningOfTheFile_DoesNotReplaceTheOneOfThisImport()
+        {
+
+            var rules    = ValidationRules.Parse(JObject.Parse("""{ "chargingSession": { "totalEnergy": { "rule": [ ">=", "648.4", "Wh" ], "level": "low" } } }"""));
+
+            async Task<ChargeTransparencyRecord> Import(String Name, Byte[] Data)
+                => (ChargeTransparencyRecord) await new chargy.IO.ContentFormatDetector(
+                                                       I18NDictionary.Default(),
+                                                       chargy.IO.ChargeTransparencyFormats.All(I18NDictionary.Default()),
+                                                       ValidationRules: rules
+                                                   ).DetectAndConvertContentFormat([ new FileInfo(Name, Data) ]);
+
+            var record   = await Import("a.chargy",   ReadBinaryFixture("chargeIT/chargeIT-Testdata-02.chargy"));
+            var again    = await Import("again.json", Encoding.UTF8.GetBytes(Export(record).ToString(Formatting.None)));
+
+            Assert.Multiple(() => {
+                Assert.That(SessionStatus(record),   Is.EqualTo(SessionVerificationResult.InplausibleMeasurement));
+                Assert.That(record.Warnings.Count,   Is.EqualTo(1));
+                Assert.That(again. Warnings.Count,   Is.EqualTo(2));
+            });
+
+        }
+
+        /// <summary>
+        /// One signed snapshot of this file is there twice. Every signature holds,
+        /// so without the stored errors the exported record would look better than the original.
+        /// </summary>
+        [Test]
+        public async Task BSM_ReadingsThatContradictEachOther_DoNotBecomeValid()
+        {
+
+            var original = ChargyLib.ParseJSON(ReadTextFixture("chargeIT/bsm/bsm-ws36a-good.json"));
+
+            foreach (var values in original.Descendants().OfType<JProperty>().Where(property => property.Name == "signedMeterValues").ToArray())
+                ((JArray) values.Value).First!.AddAfterSelf(values.Value.First!.DeepClone());
+
+            var result   = await Verify([ new FileInfo("repeated.json", Encoding.UTF8.GetBytes(original.ToString(Formatting.None))) ]);
+
+            Assert.That(result, Is.InstanceOf<ChargeTransparencyRecord>(), VerificationReport.Format(result));
+
+            var record   = (ChargeTransparencyRecord) result;
+            var again    = await ImportAgain(Export(record));
+
+            Assert.Multiple(() => {
+                Assert.That(ReadingStatuses(record),  Has.Some.EqualTo(VerificationResult.ValidationError));
+                Assert.That(ReadingStatuses(again),   Is.EqualTo(ReadingStatuses(record)));
+                Assert.That(SessionStatus  (again),   Is.EqualTo(SessionStatus  (record)));
+                Assert.That(SessionStatus  (again),   Is.Not.EqualTo(SessionVerificationResult.ValidSignature));
             });
 
         }
