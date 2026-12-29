@@ -81,6 +81,9 @@ Mennekes meters only the lowest byte of the meter status.
   with the inventory of a build you trust. Publishing an application for one runtime
   (`dotnet publish -r linux-x64`) leaves the lock file, and with it the stated commit
   and digest, as they are in the repository.
+- Reports v1 to v7, evidence packages and application identities of ChargyCore.RS, the
+  Rust port, are accepted (`VerificationReport.Implementations`). In v7 it states its own
+  sources (`src/….rs`) and crates (`pkg:cargo/…`), and no implementation those of another.
 - An evidence package archives a portable WWCP verifier with its configuration, as
   upstream does, instead of only its digest. `ApprovedPolicySha256` can therefore restore it.
 - Reports read a record embedded in a PDF/A-3 invoice.

@@ -257,28 +257,29 @@ public class ApplicationIdentityTests
         Assert.That(() => ApplicationIdentity.BuildDigest([index], "MD5"), Throws.Exception.Message.Contains("Unsupported build digest algorithm"));
     }
 
-    [Test]
-    public async Task AcceptsChargyCoreTSAndChargyCoreNETAsTheImplementationThatProducedAReportOrAPackageIdentity()
+    [TestCase("@open-charging-cloud/chargy-core", "0.24.1")]
+    [TestCase("ChargyCore.RS",                    "0.1.0")]
+    public async Task AcceptsTheOtherImplementationsAsTheOneThatProducedAReportOrAPackageIdentity(String name, String version)
     {
-        // Upstream's "accepts ChargyCore.NET as the implementation …", seen from this side.
-        Assert.That(Report.Implementations, Is.EqualTo(new[] { "@open-charging-cloud/chargy-core", "ChargyCore.NET" }));
+        // Upstream's "accepts %s as the implementation …", seen from this side.
+        Assert.That(Report.Implementations, Is.EqualTo(new[] { "@open-charging-cloud/chargy-core", "ChargyCore.NET", "ChargyCore.RS" }));
         var opened = VerificationEvidencePackage.Open(await Create(Application()), Unsigned);
         Assert.That((String?)opened.Report.ToJSON()["software"]!["name"], Is.EqualTo("ChargyCore.NET"));
-        var ts = new JObject { ["name"] = "@open-charging-cloud/chargy-core", ["version"] = "0.24.1" };
-        JObject WithSoftware(JObject software) { var json = opened.Report.ToJSON(); json["software"] = software; return json; }
-        // A report of ChargyCore.TS names itself; the decoder and the report schema accept it, and nothing else.
-        Assert.That(JToken.DeepEquals(Report.Read(AuditEncoding.Json(WithSoftware(ts))).ToJSON()["software"], ts), Is.True);
+        var software = new JObject { ["name"] = name, ["version"] = version };
+        JObject WithSoftware(JObject value) { var json = opened.Report.ToJSON(); json["software"] = value; return json; }
+        // A report of another implementation names it; the decoder and the report schema accept it, and nothing else.
+        Assert.That(JToken.DeepEquals(Report.Read(AuditEncoding.Json(WithSoftware(software))).ToJSON()["software"], software), Is.True);
         Assert.That(() => Report.Read(AuditEncoding.Json(WithSoftware(new JObject { ["name"] = "Other", ["version"] = "1.0.0" }))), Throws.Exception);
-        // Its package identity lists ChargyCore.TS as the implementation, with the report's version.
+        // Its package identity lists the same implementation, with the report's version.
         var identity = opened.Application!;
-        var components = identity["components"]!.Where(c => (String?)c["name"] != Core).Append(ts)
+        var components = identity["components"]!.Where(c => (String?)c["name"] != Core).Append(software)
                                                 .OrderBy(c => (String)c["name"]!, StringComparer.Ordinal).ToArray();
         var other = (JObject)identity.DeepClone();
         other["components"] = new JArray(components);
         var bytes = AuditEncoding.Json(other);
-        Assert.That(ApplicationIdentity.Parse(bytes, "@open-charging-cloud/chargy-core", "0.24.1")["components"]!.Any(c => JToken.DeepEquals(c, ts)), Is.True);
-        Assert.That(() => ApplicationIdentity.Parse(bytes, "@open-charging-cloud/chargy-core", "0.0.1"),
-                    Throws.Exception.Message.Contains("claims @open-charging-cloud/chargy-core 0.24.1"));
+        Assert.That(ApplicationIdentity.Parse(bytes, name, version)["components"]!.Any(c => JToken.DeepEquals(c, software)), Is.True);
+        Assert.That(() => ApplicationIdentity.Parse(bytes, name, "0.0.1"),
+                    Throws.Exception.Message.Contains($"claims {name} {version}"));
         Assert.That(() => ApplicationIdentity.Parse(bytes, Core, Report.SoftwareVersion), Throws.Exception.Message.Contains("canonical"));
         Assert.That(JToken.DeepEquals(ApplicationIdentity.Parse(ApplicationIdentity.Serialize(identity), Core, Report.SoftwareVersion), identity), Is.True);
     }

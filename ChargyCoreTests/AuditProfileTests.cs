@@ -227,6 +227,72 @@ public class AuditProfileTests : AChargyTests
         Assert.DoesNotThrow(() => Report.Read(AuditEncoding.Json(report)));
     }
 
+    /// <summary>ChargyCore.TS "accepts Rust sources and crates only from ChargyCore.RS in v7".</summary>
+    [Test]
+    public async Task RustSourcesAndCrates_AreAcceptedOnlyFromChargyCoreRS()
+    {
+
+        // Written by ChargyCore.RS 0.1.0 from the same bytes.
+        var bytes    = ReadBinaryFixture("VerificationReport/chargycore-rs-v7.json");
+        var report   = Report.Read(bytes);
+        var json     = report.ToJSON();
+        var software = json["software"]!;
+        Assert.That((String?) software["name"],                             Is.EqualTo("ChargyCore.RS"));
+        Assert.That((String?) software["version"],                          Is.EqualTo("0.1.0"));
+        Assert.That(report.Serialize(),                                     Is.EqualTo(bytes));
+        Assert.That(Report.FromMcbor(report.ToMcbor()).Serialize(),         Is.EqualTo(bytes));
+        Assert.That(VerificationInventory.Build.Describes(report),          Is.False);
+
+        // Apart from the software, this port computes the same report.
+        var live = (await V7(new FileInfo("record.chargy", ReadBinaryFixture("POISession/"+Record)))).ToJSON();
+        live["software"] = software.DeepClone();
+        Assert.That(Encoding.UTF8.GetString(AuditEncoding.Json(live)),      Is.EqualTo(Encoding.UTF8.GetString(bytes)));
+
+        Byte[] Write(String name, String path, String purl, String integrity)
+        {
+            var inventory = new JObject {
+                ["sourceTreeSha256"]  = software["components"]!["sourceTreeSha256"],
+                ["packageLockSha256"] = software["components"]!["packageLockSha256"],
+                ["dependencies"]      = new JArray(new JObject { ["purl"] = purl, ["integrity"] = integrity }),
+                ["modules"]           = new JArray(new JObject { ["path"] = path, ["sha256"] = Sha(Encoding.UTF8.GetBytes(path)) }),
+                ["bySession"]         = new JArray { new JArray(path) }
+            };
+            inventory["sha256"] = Sha(inventory);
+            var changed = (JObject) json.DeepClone();
+            changed["software"] = new JObject { ["name"] = name, ["version"] = "0.1.0", ["components"] = inventory };
+            return AuditEncoding.Json(changed);
+        }
+
+        const String rust     = "ChargyCore.RS";
+        const String source   = "src/formats/ocmf/mod.rs";
+        const String crate    = "pkg:cargo/p256@0.13.2";
+        var          checksum = "sha256-" + new String('A', 43) + "=";
+        var          commit   = "git-"    + new String('0', 40);
+        var          sha512   = "sha512-" + new String('A', 86) + "==";
+
+        foreach (var integrity in new[] { checksum, commit })
+            Assert.DoesNotThrow(() => Report.Read(Write(rust, source, crate, integrity)), integrity);
+
+        foreach (var (name, path, purl, integrity) in new[] {
+            (Report.ChargyCoreTSName, source,                              crate,                           checksum),
+            (Report.SoftwareName,     source,                              crate,                           checksum),
+            (rust,                    "src/OCMF.ts",                       crate,                           checksum),
+            (rust,                    "ChargyCore.NET/ChargyCore/OCMF.cs", crate,                           checksum),
+            (rust,                    source,                              "pkg:npm/cbor@1.0.0",            checksum),
+            (rust,                    source,                              "pkg:nuget/BouncyCastle@1.0.0",  checksum),
+            (rust,                    source,                              crate,                           sha512),
+            (rust,                    source,                              crate,                           commit[..^1]),
+            (rust,                    "mod.rs",                            crate,                           checksum),
+            (rust,                    "/src/mod.rs",                       crate,                           checksum),
+            (rust,                    "src/../mod.rs",                     crate,                           checksum),
+            (rust,                    "src//mod.rs",                       crate,                           checksum),
+            (rust,                    "src/.rs",                           crate,                           checksum),
+            (rust,                    "src/mod.rs\n",                      crate,                           checksum)
+        })
+            Assert.Throws<InvalidDataException>(() => Report.Read(Write(name, path, purl, integrity)), $"{name} {path} {purl} {integrity}");
+
+    }
+
     #endregion
 
     #region Billing data and trust
