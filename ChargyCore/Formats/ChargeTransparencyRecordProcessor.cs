@@ -228,8 +228,10 @@ namespace cloud.charging.open.chargy.Formats
                                       ValidationRules.TotalEnergy?.Level ?? SeverityLevel.Low
                                   );
 
-                    // Said once per record, however many sessions it applies to.
-                    if (!Record.Warnings.Any(existing => JToken.DeepEquals(existing.ToJSON(), warning.ToJSON())))
+                    // Said once per record, however many sessions it applies to. One that the
+                    // file states is an earlier finding and no reason to withhold this one,
+                    // and ChargyCore.TS counts both.
+                    if (!Record.Warnings.Any(existing => !existing.IsStated && JToken.DeepEquals(existing.ToJSON(), warning.ToJSON())))
                         Record.AddWarning(warning);
 
                     verificationResult.Status = SessionVerificationResult.InplausibleMeasurement;

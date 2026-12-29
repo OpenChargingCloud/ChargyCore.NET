@@ -92,6 +92,9 @@ Mennekes meters only the lowest byte of the meter status.
   sources (`src/….rs`) and crates (`pkg:cargo/…`), and no implementation those of another.
 - An evidence package archives a portable WWCP verifier with its configuration, as
   upstream does, instead of only its digest. `ApprovedPolicySha256` can therefore restore it.
+  EV pins (`evPublicKeys`) are restored as well.
+- Uncertainties a calibration certificate states in the deprecated notation of D-SI
+  (`si:expandedUnc`, `si:expandedUncXMLList`) count in the energy balance.
 - Reports read a record embedded in a PDF/A-3 invoice.
 - The billing data around a signed Alfen reading (`chargingTariffs`,
   `chargingPeriods`, `totalCosts`) is kept, with evidence saying that no meter
@@ -119,7 +122,7 @@ Mennekes meters only the lowest byte of the meter status.
     gets the warning `Verification_OutdatedCryptography` in its `verificationResult`,
     with the algorithms in `details`. The verification result and the reports do not
     change. `Warning` has the optional properties `Code` and `Details` for this.
-    Authorized meter keys can be on `secp192k1` and `secp192r1` as well.
+    Authorized meter keys can be on `secp192k1`, `secp192r1` and `secp256k1` as well.
   - **ISA-EDL40 transactions without their end:** the meter signs whether a document is
     from the start, the course or the end of a transaction. A session with valid
     signatures but none from the end gets the warning
@@ -313,6 +316,8 @@ Mennekes meters only the lowest byte of the meter status.
   station, meter, connector and costs. A missing country is no longer an error. Errors
   about the meter or the connector name the right field.
 - The ids of conformity and calibration certificates no longer have to be URLs.
+- `errors` and `warnings` of an exported record, and of its readings, are read again.
+  They were written, but lost on import, and a BSM reading with errors could become valid.
 
 ### Deviating from ChargyCore.TS
 
@@ -325,6 +330,10 @@ JSON no implementation writes.
 - A public key with explicit curve parameters is read here and refused upstream.
 - A calibration laboratory key pinned with a `laboratoryCode` counts only for the
   certificates of that laboratory; upstream records the code without comparing it.
+- An authorized meter key on `secp256k1` is checked here and unsupported upstream.
+- Deprecated D-SI uncertainties of a calibration certificate are evaluated here and
+  ignored upstream, where the uncertainty of the energy balance is then too small.
+- A BSM record whose snapshots have the wrong type keeps the errors that say so.
 - SML lists may nest at most 64 levels, because a deeper recursion ends a .NET process
   instead of raising an exception.
 - An OCMF loss compensation is carried only when both `LR` and `LU` are present, and

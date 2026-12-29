@@ -253,7 +253,7 @@ namespace cloud.charging.open.chargy.tests.Formats
 
         #endregion
 
-        #region Authorized keys on 192 bit curves
+        #region Authorized keys on 192 bit curves, and on secp256k1
 
         /// <summary>
         /// Meters in the field sign on these curves. An authorized key names its
@@ -261,7 +261,9 @@ namespace cloud.charging.open.chargy.tests.Formats
         /// </summary>
         [TestCase("secp192k1", "secp192r1")]
         [TestCase("secp192r1", "secp192k1")]
-        public async Task ChecksASessionWithAnAuthorizedKeyOnA192BitCurve(String Curve, String OtherCurve)
+        [TestCase("secp256k1", "secp256r1")]
+        [TestCase("secp256r1", "secp256k1")]
+        public async Task ChecksASessionWithAnAuthorizedKeyOnItsOwnCurve(String Curve, String OtherCurve)
         {
 
             var keyPair   = OCMFTestSigner.NewKeyPair(Curve);
@@ -300,7 +302,7 @@ namespace cloud.charging.open.chargy.tests.Formats
                 Assert.That(confused.Status,  Is.EqualTo(MeterKeyVerificationStatus.Unsupported),       confused.Detail);
                 Assert.That(renamed. Status,  Is.EqualTo(MeterKeyVerificationStatus.Unsupported),       renamed. Detail);
                 // A bare point does not name its curve.
-                Assert.That(OCMFKeyProfiles.Resolve("ECDSA-" + Curve, key[^98..], []),  Is.Null);
+                Assert.That(OCMFKeyProfiles.Resolve("ECDSA-" + Curve, key[^(Curve.StartsWith("secp192") ? 98 : 130)..], []),  Is.Null);
             });
 
         }

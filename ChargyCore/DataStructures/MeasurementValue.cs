@@ -275,6 +275,15 @@ namespace cloud.charging.open.chargy
                                    SourceJSON = JSON
                                };
 
+            // The errors of a reading are different from its result below: they can only
+            // make it worse. A BSM reading whose snapshots contradict each other states
+            // that here, and the record no longer has everything to find it again.
+            foreach (var error   in Error.  ReadAll(JSON["errors"]))
+                MeasurementValue.AddError  (error);
+
+            foreach (var warning in Warning.ReadAll(JSON["warnings"]))
+                MeasurementValue.AddWarning(warning);
+
             // A charge transparency record may carry the result a reading was
             // given when the record was written, e.g. the station readings of a
             // CTR-EV record. It is not read: a reading's result is what this
