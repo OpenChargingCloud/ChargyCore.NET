@@ -26,6 +26,8 @@ using cloud.charging.open.chargy.IO;
 using cloud.charging.open.chargy.Formats.ChargeIT;
 using cloud.charging.open.chargy.Formats.OCMF;
 
+using static cloud.charging.open.chargy.Formats.ChargeIT.ChargeITContainerMembers;
+
 #endregion
 
 namespace cloud.charging.open.chargy.Formats.OCPI
@@ -219,9 +221,6 @@ namespace cloud.charging.open.chargy.Formats.OCPI
             void Fail(String MessageKey)
                 => errors.Add(new Error(i18n.GetMultilanguageText(MessageKey)));
 
-            void FailP(String MessageKey)
-                => errors.Add(new Error(i18n.GetMultilanguageTextWithParameter(MessageKey, 1)));
-
             Double Certainty()
                 => Math.Max(0, (numberOfFormatChecks - errors.Count - secondaryErrors) / (Double) numberOfFormatChecks);
 
@@ -294,7 +293,7 @@ namespace cloud.charging.open.chargy.Formats.OCPI
                             if (!IsString(address["zipCode"]))  Fail("MissingOrInvalidAddressZIPCode");
                             if (!IsString(address["town"]))     Fail("MissingOrInvalidAddressCityName");
                             // A missing country defaults to "".
-                            if (!IsString(address["country"]) && !IsMissing(address["country"]))
+                            if (!IsOptionalString(address["country"]))
                                 Fail("MissingOrInvalidAddressCountryName");
                         }
 
@@ -312,75 +311,15 @@ namespace cloud.charging.open.chargy.Formats.OCPI
                     secondaryErrors += 5;
                 }
                 else
-                {
-
-                    var info = chargingStationInfo;
-
-                    if (!IsOptionalString(info["manufacturer"]))               Fail("Invalid charging station manufacturer!");
-                    if (!IsOptionalString(info["type"]))                       Fail("Invalid charging station type!");
-                    if (!IsOptionalString(info["serialNumber"]))               Fail("Invalid charging station serial number!");
-                    if (!IsOptionalString(info["controllerSoftwareVersion"]))  Fail("Invalid charging station controller software version!");
-                    if (!IsOptionalString(info["compliance"]))                 Fail("Invalid charging station compliance!");
-                    if (!IsOptionalURL   (info["complianceURL"]))              Fail("Invalid charging station compliance URL!");
-                    if (!IsOptionalString(info["conformity"]))                 Fail("Invalid charging station conformity!");
-                    if (!IsOptionalURL   (info["conformityURL"]))              Fail("Invalid charging station conformity URL!");
-                    if (!IsOptionalURL   (info["conformityCertificateId"]))    Fail("Invalid charging station conformity certificate identification!");
-                    if (!IsOptionalString(info["calibration"]))                Fail("Invalid charging station calibration!");
-                    if (!IsOptionalURL   (info["calibrationURL"]))             Fail("Invalid charging station calibration URL!");
-                    if (!IsOptionalURL   (info["calibrationCertificateId"]))   Fail("Invalid charging station calibration certificate identification!");
-
-                }
+                    CheckChargingStation(chargingStationInfo, Fail);
 
                 #endregion
 
-                #region meterInfo and connectorInfo
+                #region meterInfo, connectorInfo and chargingCostsInfo
 
-                if (meterInfo is not null)
-                {
-                    if (!IsOptionalString(meterInfo["meterId"]))            FailP("MissingOrInvalid_SignedMeterValue_MeterInfo_MeterIdP");
-                    if (!IsOptionalString(meterInfo["manufacturer"]))       FailP("MissingOrInvalid_SignedMeterValue_MeterInfo_ManufacturerP");
-                    if (!IsOptionalString(meterInfo["manufacturerURL"]))    FailP("MissingOrInvalid_SignedMeterValue_MeterInfo_ManufacturerP");
-                    if (!IsOptionalString(meterInfo["model"]))              FailP("MissingOrInvalid_SignedMeterValue_MeterInfo_ManufacturerP");
-                    if (!IsOptionalString(meterInfo["modelURL"]))           FailP("MissingOrInvalid_SignedMeterValue_MeterInfo_ManufacturerP");
-                    if (!IsOptionalString(meterInfo["firmwareVersion"]))    FailP("MissingOrInvalid_SignedMeterValue_MeterInfo_FirmwareVersionP");
-                    if (!IsOptionalString(meterInfo["hardwareVersion"]))    FailP("MissingOrInvalid_SignedMeterValue_MeterInfo_FirmwareVersionP");
-                    if (!IsOptionalString(meterInfo["publicKey"]))          FailP("MissingOrInvalid_SignedMeterValue_MeterInfo_PublicKeyP");
-                    if (!IsOptionalString(meterInfo["publicKeyFormat"]))    FailP("MissingOrInvalid_SignedMeterValue_MeterInfo_PublicKeyP");
-                    if (!IsOptionalString(meterInfo["publicKeyEncoding"]))  FailP("MissingOrInvalid_SignedMeterValue_MeterInfo_PublicKeyP");
-                    if (!IsOptionalString(meterInfo["signatureFormat"]))    FailP("MissingOrInvalid_SignedMeterValue_MeterInfo_PublicKeyP");
-                    if (!IsOptionalString(meterInfo["signatureEncoding"]))  FailP("MissingOrInvalid_SignedMeterValue_MeterInfo_PublicKeyP");
-                }
-
-                if (connectorInfo is not null)
-                {
-                    if (!IsOptionalString(connectorInfo["type"]))    FailP("MissingOrInvalid_SignedMeterValue_MeterInfo_MeterIdP");
-                    if (!IsOptionalString(connectorInfo["losses"]))  FailP("MissingOrInvalid_SignedMeterValue_MeterInfo_MeterIdP");
-                }
-
-                #endregion
-
-                #region chargingCostsInfo
-
-                if (chargingCostsInfo is not null)
-                {
-
-                    if (!IsNumber(chargingCostsInfo["total"]))
-                        Fail("Missing or invalid total costs within the charging costs!");
-
-                    if (!IsString(chargingCostsInfo["currency"]))
-                        Fail("Missing or invalid currency within the charging costs!");
-
-                    foreach (var component in new[] { "reservation", "energy", "time", "idle" })
-                        if (chargingCostsInfo[component] is JObject item)
-                        {
-                            if (!IsNumber(item["cost"]))  Fail($"Missing or invalid {component} cost within the charging costs!");
-                            if (!IsString(item["unit"]))  Fail($"Missing or invalid {component} unit within the charging costs!");
-                        }
-
-                    if (chargingCostsInfo["flat"] is JObject flat && !IsNumber(flat["cost"]))
-                        Fail("Missing or invalid flat cost within the charging costs!");
-
-                }
+                CheckEnergyMeter(meterInfo,         Fail);
+                CheckConnector  (connectorInfo,     Fail);
+                CheckCosts      (chargingCostsInfo, Fail);
 
                 #endregion
 
@@ -584,21 +523,6 @@ namespace cloud.charging.open.chargy.Formats.OCPI
             => JSON?[Key]?.Type == JTokenType.String
                    ? JSON[Key]!.Value<String>()
                    : null;
-
-        private static Boolean IsMissing       (JToken? Value)
-            => Value is null || Value.Type is JTokenType.Null or JTokenType.Undefined;
-
-        private static Boolean IsString        (JToken? Value)
-            => Value?.Type == JTokenType.String;
-
-        private static Boolean IsOptionalString(JToken? Value)
-            => IsMissing(Value) || IsString(Value);
-
-        private static Boolean IsOptionalURL   (JToken? Value)
-            => IsMissing(Value) || (IsString(Value) && Value!.Value<String>()!.StartsWith("https://", StringComparison.Ordinal));
-
-        private static Boolean IsNumber        (JToken? Value)
-            => Value?.Type is JTokenType.Integer or JTokenType.Float;
 
         /// <summary>
         /// A numeric property, or null when it is absent or not a number.

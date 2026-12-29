@@ -17,6 +17,8 @@
 
 #region Usings
 
+using System.Text.RegularExpressions;
+
 using Newtonsoft.Json.Linq;
 
 using org.GraphDefined.Vanaheimr.Illias;
@@ -42,8 +44,55 @@ namespace cloud.charging.open.chargy.tests
 
             var i18n = I18NDictionary.Default();
 
-            Assert.That(i18n.Count,  Is.EqualTo(324),
-                        "i18n.json of ChargyCore.TS holds 324 message keys.");
+            Assert.That(i18n.Count,  Is.EqualTo(412),
+                        "i18n.json of ChargyCore.TS holds 412 message keys.");
+
+        }
+
+        #endregion
+
+        #region Every_message_of_the_readers_has_a_German_and_an_English_text()
+
+        /// <summary>
+        /// ChargyCore.TS "every message key in the sources has a German and an
+        /// English text". An unknown key is shown as it is, so nothing else says
+        /// that a text is missing.
+        /// </summary>
+        [Test]
+        public void Every_message_of_the_readers_has_a_German_and_an_English_text()
+        {
+
+            var directory = new DirectoryInfo(TestContext.CurrentContext.TestDirectory);
+
+            while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "ChargyCore.slnx")))
+                directory = directory.Parent;
+
+            Assert.That(directory, Is.Not.Null, "The tests are not below their repository.");
+
+            var texts    = ChargyResources.GetI18NJSON();
+            var library  = Path.Combine(directory!.FullName, "ChargyCore");
+            var readers  = Path.Combine(library, "Formats");
+
+            // The readers collect their messages through helpers of these names.
+            var anywhere = new Regex(@"GetMultilanguageText(?:WithParameter)?\(\s*""([^""]+)""\s*[,)]");
+            var helpers  = new Regex(@"\b(?:Missing|MissingIn|Inconsistent|Fail|Invalid)\((?:[^""();]*,)?\s*""([^""]+)""\s*[,)]");
+
+            var keys     = Directory.EnumerateFiles(library, "*.cs", SearchOption.AllDirectories).
+                                     Where     (file => !Path.GetRelativePath(library, file).StartsWith("obj", StringComparison.Ordinal)).
+                                     SelectMany(file => {
+                                         var source = File.ReadAllText(file);
+                                         return anywhere.Matches(source).
+                                                         Concat(file.StartsWith(readers, StringComparison.Ordinal)
+                                                                    ? helpers.Matches(source)
+                                                                    : []);
+                                     }).
+                                     Select    (match => match.Groups[1].Value).
+                                     ToHashSet ();
+
+            Assert.Multiple(() => {
+                Assert.That(keys,  Has.Count.GreaterThan(100));
+                Assert.That(keys.Where(key => texts[key]?["de"] is null || texts[key]?["en"] is null),  Is.Empty);
+            });
 
         }
 
