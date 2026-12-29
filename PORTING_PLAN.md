@@ -2092,13 +2092,36 @@ copied byte for byte.
   above were not looked at, a missing country was an error, the member `format` of a reading
   was ignored, and readings without any format were read as those of the older container.
 * Splitting `OCMF.ts` and `DCCVerification.ts` moved code only and has no counterpart here.
-  Upstream's v7 reports now name each of the new files. This port still names the files that
-  were called, and the digest of the source tree covers the rest (`VerifierSource`).
+  Upstream's v7 reports now name each of the new files, six for OCMF and four for calibration
+  certificates. This port names the files that hold the same code (`VerifierSource`), see
+  below. The digest of the source tree covers the rest.
 
 ✅ `ChargeITContainerTests` is upstream's `ChargeITContainer.tests.ts`, with the OCPI container
 added to the optional members, and `I18NDictionaryTests` checks the texts of every message.
 
 1861 tests pass.
+
+**Source files of OCMF and calibration certificates**, added afterwards. A v7 report named only
+`OCMFCrypt01.cs` for OCMF, which mostly passes on the result of the signature check, and two
+files for certificates. Upstream's `ocmfSources` and `dccSources` correspond to:
+
+| ChargyCore.TS | here |
+|---|---|
+| `OCMF.ts`, `OCMFRecords.ts` | `OCMFFormat.cs` |
+| `OCMFDocuments.ts` | `OCMFDocumentScanner.cs` |
+| `OCMFAlgorithms.ts` | `OCMFSignatureAlgorithm.cs` |
+| `OCMFSignatureValidation.ts` | `OCMFSignatureValidator.cs` |
+| `OCMFSessionVerification.ts` | `OCMFCrypt01.cs` |
+| `SessionVerification.ts` (named for every session) | `OCMFSeries.cs`, besides `SessionDimensions.cs` |
+| `DCCCalibration.ts` | `DCCMetrologicalProfile.cs` |
+| `DCCDocuments.ts` | `DCCTrustPolicy.cs` |
+| `DCCVerification.ts`, `DCCSessionVerification.ts` | the files of the same name |
+
+As upstream, transactions (`OCMFTransactions.cs`) and key profiles (`OCMFKeyProfiles.cs`) count
+as helpers. Only `software` changes in a report, and a report of an earlier build still reads.
+✅ `AuditProfileTests.OCMFAndCertificates_NameEveryFileThatDecides`.
+
+1862 tests pass.
 
 ---
 

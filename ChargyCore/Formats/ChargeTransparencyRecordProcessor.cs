@@ -254,10 +254,7 @@ namespace cloud.charging.open.chargy.Formats
                 {
                     verifiedBy.Add(VerifierSource.EVMeasurements);
                     if (!DCCTrust.IsDisabled)
-                    {
-                        verifiedBy.Add(VerifierSource.Certificates);
-                        verifiedBy.Add(VerifierSource.SessionCertificates);
-                    }
+                        verifiedBy.UnionWith(VerifierSource.CalibrationCertificates);
                 }
 
                 chargingSession.EVVerificationResult = evidenceJSON is not null
@@ -325,8 +322,8 @@ namespace cloud.charging.open.chargy.Formats
                                            Func<String, EnergyMeter?>   LookupMeter)
         {
 
-            ACrypt? method = null;
-            var     source = "";
+            ACrypt?                method  = null;
+            IReadOnlyList<String>  sources = [];
 
             foreach (var context in ChargingSession.JSONLDContext)
                 switch (context)
@@ -334,48 +331,48 @@ namespace cloud.charging.open.chargy.Formats
 
                     case AlfenFormat.SessionContext:
                         method = new AlfenCrypt01(I18N, LookupMeter);
-                        source = VerifierSource.Alfen;
+                        sources = [ VerifierSource.Alfen ];
                         break;
 
                     case OCMFFormat.SessionContext:
                         method = new OCMFCrypt01(I18N, LookupMeter);
-                        source = VerifierSource.OCMF;
+                        sources = VerifierSource.OCMFSession;
                         break;
 
                     case EDL40Format.SessionContext:
                         method = new EDL40Crypt01(I18N, LookupMeter);
-                        source = VerifierSource.EDL40;
+                        sources = [ VerifierSource.EDL40 ];
                         break;
 
                     case BSMFormat.SessionContext:
                         method = new BSMCrypt01(I18N, LookupMeter);
-                        source = VerifierSource.BSM;
+                        sources = [ VerifierSource.BSM ];
                         break;
 
                     case EMHCrypt01.EDLXMLSessionContext:
                     case EMHCrypt01.SessionContext:
                         method = new EMHCrypt01(I18N, LookupMeter);
-                        source = VerifierSource.EMH;
+                        sources = [ VerifierSource.EMH ];
                         break;
 
                     case GDFCrypt01.SessionContext:
                         method = new GDFCrypt01(I18N, LookupMeter);
-                        source = VerifierSource.GDF;
+                        sources = [ VerifierSource.GDF ];
                         break;
 
                     case MennekesFormat.SessionContext:
                         method = new MennekesCrypt01(I18N, LookupMeter);
-                        source = VerifierSource.Mennekes;
+                        sources = [ VerifierSource.Mennekes ];
                         break;
 
                     case ChargePointFormat.SessionContext:
                         method = new ChargePointCrypt01(I18N, LookupMeter);
-                        source = VerifierSource.ChargePoint;
+                        sources = [ VerifierSource.ChargePoint ];
                         break;
 
                     case PCDFFormat.SessionContext:
                         method = new PCDFCrypt01(I18N, LookupMeter);
-                        source = VerifierSource.PCDF;
+                        sources = [ VerifierSource.PCDF ];
                         break;
 
                 }
@@ -386,7 +383,7 @@ namespace cloud.charging.open.chargy.Formats
                            I18N.GetMultilanguageText("UnknownOrInvalidChargingSessionFormat")
                        );
 
-            ChargingSession.VerifiedBy.Add(source);
+            ChargingSession.VerifiedBy.UnionWith(sources);
 
             try
             {
