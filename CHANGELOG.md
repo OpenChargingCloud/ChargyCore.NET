@@ -186,7 +186,8 @@ Mennekes meters only the lowest byte of the meter status.
 
 - **Replay by an independent implementation** (upstream v0.24.0 and v0.24.1): evidence
   packages record the application identity of the checking application (manifest v2,
-  `Audit.ApplicationIdentity`, with one build digest over all delivered files) and may be
+  `Audit.ApplicationIdentity`, with one build digest over all delivered files, and in
+  `runtime.description` the full user agent of the browser if wanted) and may be
   unsigned; a replay reports `findingsMatch` and the differing report paths; signed
   endorsements of a package (`Audit.EvidenceEndorsements`), with the application check
   against a published release and the replayed report beside a refusal; long-term report
