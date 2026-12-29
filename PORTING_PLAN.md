@@ -2123,6 +2123,17 @@ as helpers. Only `software` changes in a report, and a report of an earlier buil
 
 1862 tests pass.
 
+### `346f420`…`53d2bef` — the user agent in the application identity
+
+Baseline moves to `53d2bef`. Nothing to port: upstream changed only documents and the commit of
+this port that its CI compares with. Three documents are copied byte for byte.
+
+* A web application may now record the full user agent of the browser in `runtime.description`.
+  `VerificationEvidencePackage.md` advised against it before. Names of devices and users and
+  local paths still do not belong there. Neither side ever checked the content, only the length.
+* `VerificationReport.md` names `03f70c2` as the state of this port that is compared.
+* The work plan of 2026-12-16 ticks off what is done for this port.
+
 ---
 
 ## 7c. Known limitations of this port
