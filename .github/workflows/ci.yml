@@ -76,26 +76,34 @@ jobs:
         with:
           path: ChargyCore.NET
 
+      # The sibling repositories are pinned, so that a run only turns red over
+      # something that changed here. nightly.yml builds with their newest commits
+      # and prints them: take the pins from a green night, all of one leg together.
+      #
       # All consumers must resolve the same MetrologicalCBOR assembly.
       - uses: actions/checkout@v7
         with:
           repository: Vanaheimr/Styx
+          ref: 912fe0bbd95883f02be3c4b3ebd0dd78b890a6d3
           path: Styx
 
       - uses: actions/checkout@v7
         with:
           repository: Vanaheimr/COSE.NET
+          ref: 002602fcc504aed4922a90a8cc7beee7a20ab10c
           path: COSE.NET
 
       - uses: actions/checkout@v7
         with:
           repository: Vanaheimr/Hermod
+          ref: a8222d4e1f0cf311951e958410f17f897b499e5a
           path: Hermod
 
       # Hermod's sibling: Hermod.csproj references ../../TOTP.NET.
       - uses: actions/checkout@v7
         with:
           repository: Vanaheimr/TOTP.NET
+          ref: e19a7f1c2e6be0d7796b8dac3adff79760b71126
           path: TOTP.NET
 
       - uses: actions/checkout@v7
@@ -197,10 +205,10 @@ jobs:
           name: test-results-${{ matrix.leg }}
           path: ChargyCore.NET/artifacts/*.trx
 
-      # The lock file also names what the sibling repositories depend on, and they
-      # are not pinned. When one of them changes that, the restore rewrites the
-      # file, and every build calls its commit "-dirty" until it is committed.
-      # After the tests, so that their verdict on the new sibling is not lost.
+      # The lock file also names what the sibling repositories depend on. When a
+      # newer pin changes that, the restore rewrites the file, and every build
+      # calls its commit "-dirty" until it is committed. After the tests, so that
+      # their verdict on the new sibling is not lost.
       - name: The lock file is up to date
         shell: bash
         working-directory: ChargyCore.NET
