@@ -136,8 +136,9 @@ public sealed class VerificationInventory
 
 /// <summary>
 /// The sources a session names in a report v7 when they decided something about it, as ChargyCore.TS <c>track()</c>.
-/// Recorded where they are called and never read from a record. Helpers and the sibling repositories are not listed
-/// session by session: the digest of the source tree covers them.
+/// Recorded where they are called and never read from a record. OCMF and calibration certificates are verified by
+/// several files, and a session names all that decide on the result. Helpers and the sibling repositories are not
+/// listed session by session: the digest of the source tree covers them.
 /// </summary>
 internal static class VerifierSource
 {
@@ -152,13 +153,28 @@ internal static class VerifierSource
     internal const String GDF                     = Core + "Formats/GDF/GDFCrypt01.cs";
     internal const String Mennekes                = Core + "Formats/Mennekes/MennekesCrypt01.cs";
     internal const String OCMF                    = Core + "Formats/OCMF/OCMFCrypt01.cs";
+    internal const String OCMFAlgorithms          = Core + "Formats/OCMF/OCMFSignatureAlgorithm.cs";
+    internal const String OCMFDocuments           = Core + "Formats/OCMF/OCMFDocumentScanner.cs";
+    internal const String OCMFRecords             = Core + "Formats/OCMF/OCMFFormat.cs";
+    internal const String OCMFSeries              = Core + "Formats/OCMF/OCMFSeries.cs";
+    internal const String OCMFSignatures          = Core + "Formats/OCMF/OCMFSignatureValidator.cs";
     internal const String PCDF                    = Core + "Formats/PCDF/PCDFCrypt01.cs";
     internal const String EnergyQuantities        = Core + "EV/EnergyQuantities.cs";
     internal const String Certificates            = Core + "EV/DCCVerification.cs";
+    internal const String CertificateProfiles     = Core + "EV/DCCMetrologicalProfile.cs";
+    internal const String CertificateTrust        = Core + "EV/DCCTrustPolicy.cs";
     internal const String SessionCertificates     = Core + "EV/DCCSessionVerification.cs";
     internal const String EVMeasurements          = Core + "EV/EVMeasurementVerification.cs";
     internal const String SessionDimensions       = Core + "DataStructures/SessionDimensions.cs";
     internal const String MeterTrust              = Core + "Audit/MeterTrustPolicy.cs";
     internal const String MeterKeys               = Core + "Formats/OCMF/MeterKeyVerification.cs";
     internal const String PublishedMeterEvidence  = Core + "Formats/OCMF/PublishedMeterEvidence.cs";
+
+    /// <summary>What decides about an OCMF session, <c>ocmfSources</c> of ChargyCore.TS.</summary>
+    internal static readonly IReadOnlyList<String> OCMFSession
+        = [ OCMF, OCMFAlgorithms, OCMFDocuments, OCMFRecords, OCMFSeries, OCMFSignatures ];
+
+    /// <summary>What decides about the calibration certificates of a session, <c>dccSources</c> of ChargyCore.TS.</summary>
+    internal static readonly IReadOnlyList<String> CalibrationCertificates
+        = [ Certificates, CertificateProfiles, CertificateTrust, SessionCertificates ];
 }

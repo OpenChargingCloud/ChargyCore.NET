@@ -111,7 +111,7 @@ public class AuditProfileTests : AChargyTests
         var named = typeof(VerifierSource).GetFields(BindingFlags.Static | BindingFlags.NonPublic).
                         Where (field => field.IsLiteral && field.Name != "Core").
                         Select(field => (String?) field.GetRawConstantValue()).ToArray();
-        Assert.That(named, Has.Length.EqualTo(18).And.All.Matches<String?>(known.Contains));
+        Assert.That(named, Has.Length.EqualTo(25).And.All.Matches<String?>(known.Contains));
     }
 
     [Test]
@@ -197,6 +197,39 @@ public class AuditProfileTests : AChargyTests
         Assert.That(empty["modules"],      Is.Empty);
         Assert.That(empty["bySession"],    Is.Empty);
         Assert.That(empty["dependencies"], Is.Not.Empty);
+    }
+
+    /// <summary>
+    /// ChargyCore.TS names six files for OCMF and four for calibration certificates (1d8c462). Both lists are spelled
+    /// out here, so that a file added to or missing in <see cref="VerifierSource"/> is noticed.
+    /// </summary>
+    [Test]
+    public async Task OCMFAndCertificates_NameEveryFileThatDecides()
+    {
+
+        String[] ocmf         = [ "Formats/OCMF/OCMFCrypt01.cs", "Formats/OCMF/OCMFDocumentScanner.cs", "Formats/OCMF/OCMFFormat.cs",
+                                  "Formats/OCMF/OCMFSeries.cs", "Formats/OCMF/OCMFSignatureAlgorithm.cs", "Formats/OCMF/OCMFSignatureValidator.cs" ];
+        String[] certificates = [ "EV/DCCMetrologicalProfile.cs", "EV/DCCSessionVerification.cs", "EV/DCCTrustPolicy.cs", "EV/DCCVerification.cs" ];
+
+        static String[] Below(String[] paths, String directory)
+            => [ .. paths.Where(path => path.StartsWith(Core+directory, StringComparison.Ordinal)).Select(path => path[Core.Length..]) ];
+
+        // Neither the container with a proof nor the plain document can refer to a certificate.
+        foreach (var fixture in new[] { "POISession/"+Record, "OCMF/OCMF-Testdata-01.ocmf" })
+        {
+            var paths = Paths(await V7(Input(fixture)), 0);
+            Assert.That(Below(paths, "Formats/OCMF/"),  Is.EqualTo(ocmf), fixture);
+            Assert.That(Below(paths, "EV/DCC"),         Is.Empty,         fixture);
+        }
+
+        var certified = Paths(await V7(new[] { "session.json", "station-meter-dcc.xml", "ev-inlet-meter-dcc.xml" }.
+                                           Select(file => Input("DCC/dc-overbilling-60kwh/"+file)).ToArray()), 0);
+        Assert.That(Below(certified, "EV/DCC"),         Is.EqualTo(certificates));
+
+        // Another format names none of the OCMF files.
+        var other = Paths(await V7(Input("chargeIT/chargeIT-Testdata-02.chargy")), 0);
+        Assert.That(Below(other, "Formats/OCMF/"),      Is.Empty);
+
     }
 
     [Test]
