@@ -2146,7 +2146,7 @@ Hermod `001a323`, TOTP.NET `e22aef5`; Styx was current. No code had to change. W
 
 * COSE.NET checks the DigestInfo of RSA PKCS#1 v1.5 signatures strictly.
 * DCC.NET reads the deprecated D-SI uncertainties, also as list columns. They now count in the
-  energy balance, which upstream does not do (§8).
+  energy balance. Upstream did not do this until `42f39e9`, see below.
   ✅ `AbsoluteUncertainties…` runs with both notations and expects the same figures.
 * MetrologicalCBOR.NET refuses decimal conversions that are not exact.
 
@@ -2163,7 +2163,7 @@ read strictly, and the restored options have to give the archived policy again. 
 created by ChargyCore.TS with EV pins replays here with its approved digest.
 ✅ `DCCReportTests.EvidencePackage_ReplaysWithTheApprovedEVPins`, `ArchivedEVPins_AreReadStrictly`.
 
-**Authorized meter keys on `secp256k1`.** The curve was missing in the list of key profiles, here and upstream (§8).
+**Authorized meter keys on `secp256k1`.** The curve was missing in the list of key profiles, here and upstream.
 ✅ `OCMFMeterKeyVerificationTests.ChecksASessionWithAnAuthorizedKeyOnItsOwnCurve`.
 
 **Left as it is:** in a v7 report upstream names the source files for calibration certificates and vehicle
@@ -2172,6 +2172,23 @@ receipts for every OCMF file. This port names them only when they decided someth
 `AGENTS.md` is new: what somebody working on this repository, human or not, has to know first.
 
 1876 tests pass.
+
+### `53d2bef`…`42f39e9` — three deviations less
+
+Baseline moves to `42f39e9`. No code to port: upstream took over what this port already did, so
+three entries of §8 are gone. Two documents are copied byte for byte.
+
+* `7f700d8` — **authorized meter keys on `secp256k1`** are checked upstream as well.
+  ✅ `OCMFMeterKeyVerificationTests.ChecksASessionWithAnAuthorizedKeyOnItsOwnCurve`, before.
+* `7f700d8` — **a BSM record keeps the errors about its snapshot types.** Upstream dropped them, and
+  named the wrong snapshot. ✅ `CTRJSONReverificationTests.BSM_ReadingsThatContradictEachOther_DoNotBecomeValid`
+  checks the error and its number now.
+* `42f39e9` — **deprecated D-SI uncertainties** count upstream as well, with DCC.TS 0.6.0. New here is
+  the test of a single value (`si:expandedUnc`); lists were tested before.
+  ✅ `DCCVerificationTests.ADeprecatedUncertaintyOfASingleValue_Counts`.
+* `ad30c3b` — upstream's CI compares with `bf1f767` of this port.
+
+1882 tests pass.
 
 ---
 
@@ -2254,9 +2271,6 @@ short and reviewable, because every entry weakens the golden-file parity contrac
 | `laboratoryCode` of a pinned DCC key | The key counts only for certificates of that laboratory | Upstream 0.27.0 records the code but does not compare it. A caller who names a laboratory means it; without the code both decide alike. `SignaturesPoliciesAndHashesFailClosed`. §7b, 0.27 |
 | Reports v7 | A native `PublicationPolicy` and `DCCTrustPolicy.Disabled` are refused | A v7 report identifies its trust anchors and always states the certificate policy. The first cannot be serialised, the second has no counterpart upstream. `WhatAV7ReportCannotState_IsRefused`. §7b, native v7 |
 | Reason of a rejected WWCP proof | The check that failed, e.g. "trust-anchor" or "attestation-quorum" | Upstream summarises these as "trust-rejected" or "proof-rejected". Status and key trust are equal; only a package with a rejected proof is not replayed by the other side. §7b, native v7 |
-| Authorized meter keys on `secp256k1` | Checked here, `unsupported` in ChargyCore.TS | OCMF signatures on this curve are verified by both, and upstream lets a key be authorized on every other curve it verifies OCMF on. To be proposed upstream. §7b, siblings and small gaps |
-| Deprecated uncertainties of a certificate (`si:expandedUnc`, `si:expandedUncXMLList`) | Evaluated here, ignored in ChargyCore.TS | DCC.NET reads them since `d76b5d4`, DCC.TS 0.5.0 only checks their schema. The same certificate gives 0.360555 % here and 0.15 % there, the bias being equal. Upstream's budget is too small, so a report on such a certificate is not replayed by the other side. §7b, siblings and small gaps |
-| Errors of a BSM record with a wrong order of snapshot types | Kept on the record, so `recordErrorCount` is 1 or more | ChargyCore.TS sets the status `InvalidSessionFormat`, but drops the errors that explain it. The verdict of the session is the same. To be proposed upstream. §7b, siblings and small gaps |
 | https reference of an application check | A conservative subset of the WHATWG URL serialisation | .NET has no WHATWG URL parser. Every URL of upstream's tests is decided alike; an exotic URL that upstream would accept may be refused here, never the other way round. §7b, 0.24 |
 
 No golden file is affected.

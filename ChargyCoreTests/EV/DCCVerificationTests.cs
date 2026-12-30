@@ -226,6 +226,32 @@ public partial class DCCVerificationTests : AChargyTests
 
     }
 
+    /// <summary>
+    /// The same for a single value. ChargyCore.TS skipped these elements up to DCC.TS 0.5.0,
+    /// so a certificate that uses them seemed to state no uncertainty.
+    /// </summary>
+    [Test]
+    public void ADeprecatedUncertaintyOfASingleValue_Counts()
+    {
+
+        var replaced    = 0;
+        var certificate = Regex.Replace(Text(HPC+"/hpc-station-cable-dcc.xml"),
+                                        @"<si:measurementUncertaintyUnivariate><si:expandedMU><si:valueExpandedMU>0\.05<.*?</si:measurementUncertaintyUnivariate>",
+                                        _ => {
+                                            replaced++;
+                                            return "<si:expandedUnc><si:uncertainty>0.05</si:uncertainty><si:coverageFactor>2</si:coverageFactor>" +
+                                                   "<si:coverageProbability>0.95</si:coverageProbability></si:expandedUnc>";
+                                        });
+
+        var cable       = DCCVerification.Verify(new(Encoding.UTF8.GetBytes(certificate)), Trust(HPC), new() { MeterId = HPCMeter });
+
+        Assert.Multiple(() => {
+            Assert.That(replaced,                          Is.EqualTo(1));
+            Assert.That(cable.CableResistance?.DisplayText,  Is.EqualTo("(1.1 ±0.05) mΩ, k=2"));
+        });
+
+    }
+
     #endregion
 
     #region Trust

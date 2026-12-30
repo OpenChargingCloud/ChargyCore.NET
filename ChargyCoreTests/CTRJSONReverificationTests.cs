@@ -535,6 +535,11 @@ namespace cloud.charging.open.chargy.tests
             var again    = await ImportAgain(Export(record));
 
             Assert.Multiple(() => {
+                // The second snapshot is not of the type CURRENT. An export keeps the reason and does not repeat it.
+                Assert.That(record.Errors.Count,      Is.EqualTo(1));
+                Assert.That(record.Errors[0].Message[Languages.en],  Does.Contain("2"));
+                Assert.That(again. Errors.Select(error => error.Message.FirstText()),
+                            Is.EqualTo(record.Errors.Select(error => error.Message.FirstText())));
                 Assert.That(ReadingStatuses(record),  Has.Some.EqualTo(VerificationResult.ValidationError));
                 Assert.That(ReadingStatuses(again),   Is.EqualTo(ReadingStatuses(record)));
                 Assert.That(SessionStatus  (again),   Is.EqualTo(SessionStatus  (record)));

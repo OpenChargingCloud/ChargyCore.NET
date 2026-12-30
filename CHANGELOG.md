@@ -105,7 +105,7 @@ Mennekes meters only the lowest byte of the meter status.
   total-energy plausibility decision.
 
 - **The port of [ChargyCore.TS](https://github.com/OpenChargingCloud/ChargyCore.TS)**,
-  following upstream up to `1c8ce4e` (after v0.27.0). Every one of the shared test fixtures is
+  following upstream up to `42f39e9` (after v0.27.0). Every one of the shared test fixtures is
   byte-identical with upstream, and the verification reports are compared line by line
   against upstream's golden files.
 
@@ -331,10 +331,6 @@ JSON no implementation writes.
 - A public key with explicit curve parameters is read here and refused upstream.
 - A calibration laboratory key pinned with a `laboratoryCode` counts only for the
   certificates of that laboratory; upstream records the code without comparing it.
-- An authorized meter key on `secp256k1` is checked here and unsupported upstream.
-- Deprecated D-SI uncertainties of a calibration certificate are evaluated here and
-  ignored upstream, where the uncertainty of the energy balance is then too small.
-- A BSM record whose snapshots have the wrong type keeps the errors that say so.
 - SML lists may nest at most 64 levels, because a deeper recursion ends a .NET process
   instead of raising an exception.
 - An OCMF loss compensation is carried only when both `LR` and `LU` are present, and
