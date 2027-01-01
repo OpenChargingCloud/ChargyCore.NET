@@ -1,4 +1,4 @@
-# Chargy Core .NET
+# ChargyCore for C# / .NET
 
 [![CI](https://github.com/OpenChargingCloud/ChargyCore.NET/actions/workflows/ci.yml/badge.svg)](https://github.com/OpenChargingCloud/ChargyCore.NET/actions/workflows/ci.yml)
 [![Nightly](https://github.com/OpenChargingCloud/ChargyCore.NET/actions/workflows/nightly.yml/badge.svg)](https://github.com/OpenChargingCloud/ChargyCore.NET/actions/workflows/nightly.yml)
