@@ -22,6 +22,8 @@ using System.Text.RegularExpressions;
 
 using org.GraphDefined.Vanaheimr.Illias;
 
+using cloud.charging.open.chargy.Formats.OCMF;
+
 #endregion
 
 namespace cloud.charging.open.chargy.IO
@@ -73,6 +75,10 @@ namespace cloud.charging.open.chargy.IO
         /// first one in each language wins. The time span runs from the earliest
         /// begin to the latest end, compared as instants: "10:00+02:00" is earlier
         /// than "09:00Z", however the strings sort.
+        ///
+        /// Of what OCMF documents state beside their sessions, such as a tariff
+        /// text, only that remains which is the same in every record. It must not
+        /// appear to belong to the other sessions.
         /// </summary>
         /// <param name="Records">The charge transparency records to merge.</param>
         public static ChargeTransparencyRecord NewMergeTarget(IEnumerable<ChargeTransparencyRecord> Records)
@@ -100,6 +106,25 @@ namespace cloud.charging.open.chargy.IO
 
                 begin = Boundary(begin, record.Begin, Earliest: true);
                 end   = Boundary(end,   record.End,   Earliest: false);
+
+            }
+
+            var ocmf = Records.Select(record => (record as OCMFChargeTransparencyRecord)?.OCMF).ToArray();
+
+            if (ocmf.Length > 0 && ocmf.All(info => info is not null))
+            {
+
+                var common = OCMFInfo.CommonTo([.. ocmf.OfType<OCMFInfo>() ]);
+
+                if (common.ToJSON().HasValues)
+                    return new OCMFChargeTransparencyRecord(
+                               id,
+                               common,
+                               context,
+                               begin,
+                               end,
+                               Description: description
+                           );
 
             }
 

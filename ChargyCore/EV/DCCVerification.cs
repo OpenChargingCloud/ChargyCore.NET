@@ -308,10 +308,9 @@ public static partial class DCCVerification
 
     private static XDocument Load(String xml)
     {
-        using var reader = XmlReader.Create(new StringReader(xml), new XmlReaderSettings {
+        return IO.XMLLimits.Load(xml, new XmlReaderSettings {
             DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = DCCResourceLimits.Default.MaxInputLength
-        });
-        return XDocument.Load(reader, LoadOptions.PreserveWhitespace);
+        }, DCCResourceLimits.Default.MaxXmlDepth);
     }
 
     private static DigitalCalibrationCertificate? TryParse(DCCDocument document)

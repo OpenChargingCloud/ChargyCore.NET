@@ -78,6 +78,13 @@ session. Not every format reveals a reading that is missing or listed twice.
 EMH, GDF and Mennekes meters sign their local time without its offset, and
 Mennekes meters only the lowest byte of the meter status.
 
+- **XML files are held to 100 levels and 128 attributes per element** before a document is
+  built from them. The time for that grows with the square of the depth, and a file of
+  less than a megabyte could keep the application busy for minutes. SML lengths beyond the
+  data are refused before memory is reserved for them: eight bytes could ask for 256 MB,
+  and a length of more than 32 bits was read as another one. No verification result was
+  affected. ChargyCore.TS and ChargyCore.RS have the same limits.
+
 ### Added
 
 - **Digital calibration certificates** (PTB DCC 3.4.0, upstream v0.26.0 and v0.27.0):
@@ -127,7 +134,7 @@ Mennekes meters only the lowest byte of the meter status.
   total-energy plausibility decision.
 
 - **The port of [ChargyCore.TS](https://github.com/OpenChargingCloud/ChargyCore.TS)**,
-  following upstream up to `927ac2c` (after v0.27.0). Every one of the shared test fixtures is
+  following upstream up to `dc8c3e3` (v0.28.0). Every one of the shared test fixtures is
   byte-identical with upstream, and the verification reports are compared line by line
   against upstream's golden files.
 
@@ -344,20 +351,24 @@ Mennekes meters only the lowest byte of the meter status.
 - The ids of conformity and calibration certificates no longer have to be URLs.
 - `errors` and `warnings` of an exported record, and of its readings, are read again.
   They were written, but lost on import, and a BSM reading with errors could become valid.
+- **ChargePoint records of ChargyCore.TS up to 0.27.0 verify with umlauts as well.** These
+  versions stored the signed text as Latin-1, although the signature covers its UTF-8
+  bytes. A station text with a byte order mark can be read, one that is not valid UTF-8 is
+  refused, and an `original` that is not correct base64 is an `InvalidSignature`.
+- **The OCMF details that several records agree on remain when they are combined.** They
+  were dropped as soon as there was a second record. What differs, such as the tariff
+  text, is still left out, so that it does not appear to belong to another session.
 
 ### Deviating from ChargyCore.TS
 
 Deliberate, and listed with their reasons under "Deviations from ChargyCore.TS" in
 [PORTING_PLAN.md](PORTING_PLAN.md). Every record that verifies upstream verifies
-here as well, short of an SML file nested deeper than any meter writes one, and the
-verdicts that differ are on records upstream declines to judge at all, or on record
-JSON no implementation writes.
+here as well, and the verdicts that differ are on records upstream declines to judge at
+all, or on record JSON no implementation writes.
 
 - A public key with explicit curve parameters is read here and refused upstream.
 - A calibration laboratory key pinned with a `laboratoryCode` counts only for the
   certificates of that laboratory; upstream records the code without comparing it.
-- SML lists may nest at most 64 levels, because a deeper recursion ends a .NET process
-  instead of raising an exception.
 - An OCMF loss compensation is carried only when both `LR` and `LU` are present, and
   `Authorization.IdentificationStatusText` keeps the word a SAFE 0.1 record wrote in
   `IS`.

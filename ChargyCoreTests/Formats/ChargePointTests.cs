@@ -22,6 +22,8 @@ using System.Text;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
+using cloud.charging.open.chargy.Formats.ChargePoint;
+
 #endregion
 
 namespace cloud.charging.open.chargy.tests.Formats
@@ -327,19 +329,20 @@ namespace cloud.charging.open.chargy.tests.Formats
         /// <summary>
         /// The session of the 2020-02 test files, signed again with a key of this test.
         /// </summary>
-        private static async Task<JObject> Resigned(String Curve, String HashName, Func<String, String>? Change = null, Encoding? TextEncoding = null)
+        private static async Task<JObject> Resigned(String Curve, String HashName, Func<String, String>? Change = null, Encoding? StoredAs = null)
         {
 
             var record   = ((ChargeTransparencyRecord) await Verify([ File("payload.tar.bz2", Payload), File(EVSEName + ".pem", KeyFile) ])).ToJSON();
             var session  = (JObject) record["chargingSessions"]![0]!;
             var text     = Encoding.UTF8.GetString(Convert.FromBase64String((String) session["original"]!));
-            var signed   = (TextEncoding ?? Encoding.UTF8).GetBytes(Change?.Invoke(text) ?? text);
+            var changed  = Change?.Invoke(text) ?? text;
+            var signed   = Encoding.UTF8.GetBytes(changed);
 
             using var key = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.CreateFromFriendlyName(Curve));
             var signature = key.SignData(signed, new System.Security.Cryptography.HashAlgorithmName(HashName));
             var point     = key.ExportParameters(false).Q;
 
-            session["original"]                  = Convert.ToBase64String(signed);
+            session["original"]                  = Convert.ToBase64String((StoredAs ?? Encoding.UTF8).GetBytes(changed));
             session["signature"]                 = new JObject(new JProperty("r", Convert.ToHexStringLower(signature[..(signature.Length / 2)])),
                                                                new JProperty("s", Convert.ToHexStringLower(signature[(signature.Length / 2)..])));
             record["publicKeys"]![0]!["algorithm"] = Curve.Replace("nistP", "secp") + "r1";
@@ -358,13 +361,65 @@ namespace cloud.charging.open.chargy.tests.Formats
         public async Task EveryCurveIsUsedWithItsOwnDigest(String Curve, String HashName, SessionVerificationResult Expected)
             => Assert.That((await Session(File("ctr.json", await Resigned(Curve, HashName)))).VerificationResult?.Status, Is.EqualTo(Expected));
 
-        /// <summary>The bytes are signed, not a reading of them, so an old encoding is no damage (charge_point.rs of ChargyCore.RS).</summary>
+        /// <summary>The signature covers UTF-8. ChargyCore.TS up to 0.27.0 stored the same text as Latin-1 (tests/ChargePoint.tests.ts).</summary>
         [TestCase("utf-8")]
         [TestCase("latin1")]
-        public async Task ASignedTextWithUmlautsIsVerifiedInItsOwnEncoding(String EncodingName)
+        public async Task ASignedTextWithUmlautsIsVerifiedInEitherStoredEncoding(String EncodingName)
         {
             var record = await Resigned("nistP256", "SHA256", text => "{ \"description\": \"Stadtwerke Köln\"," + text[(text.IndexOf('{') + 1)..], Encoding.GetEncoding(EncodingName));
             Assert.That((await Session(File("ctr.json", record))).VerificationResult?.Status, Is.EqualTo(SessionVerificationResult.ValidSignature));
+        }
+
+        /// <summary>Base64 may be wrapped and unpadded, but nothing else. The same rule as in ChargyCore.TS and ChargyCore.RS.</summary>
+        [Test]
+        public void TheSignedTextIsReadFromCorrectBase64Only()
+        {
+            foreach (var correct in new[] { "S8O2bG4=", "S8O2bG4", "S8O2\r\n bG4=" })
+                Assert.That(ChargePointCrypt01.SignedText(correct), Is.EqualTo("Köln"), correct);
+            Assert.That(ChargePointCrypt01.SignedText("S/Zsbg=="),  Is.EqualTo("Köln"), "Latin-1");
+            Assert.That(ChargePointCrypt01.SignedText("77u/e30="),  Is.EqualTo("\uFEFF{}"));
+            foreach (var damaged in new[] { "S8O2bG4==", "S8O2bG5=", "*S8O2bG4=", "S8O2bG4=S8O2", "S8O2b", "S_Zsbg==" })
+                Assert.Throws<FormatException>(() => ChargePointCrypt01.SignedText(damaged), damaged);
+        }
+
+        private static async Task<Object> Imported(Byte[] Signed)
+        {
+            using var key = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+            var point     = key.ExportParameters(false).Q;
+            return await Verify([
+                       ImportIsolationTests.TarGz("payload.tar.gz",
+                           new FileInfo("secrrct",      Signed),
+                           new FileInfo("secrrct.sign", key.SignData(Signed, System.Security.Cryptography.HashAlgorithmName.SHA256, System.Security.Cryptography.DSASignatureFormat.Rfc3279DerSequence))),
+                       Key("key.chargy", json => {
+                           json["algorithm"] = "secp256r1";
+                           json["value"]     = "04" + Convert.ToHexStringLower(point.X!) + Convert.ToHexStringLower(point.Y!);
+                       })
+                   ]);
+        }
+
+        private static async Task<String> StationText(String Name)
+        {
+            var session = (await Session(File("payload.tar.bz2", Payload))).Original!;
+            return ChargePointCrypt01.SignedText(session).Replace("{ ", "{").Insert(1, $" \"company_name\": \"{Name}\",");
+        }
+
+        [TestCase("Stadtwerke Köln",  false)]
+        [TestCase("Łódź €",           false)]
+        [TestCase("\U0001f50c",       false)]
+        [TestCase("with a BOM",       true)]
+        public async Task TheFilesOfTheStationAreImportedAsTheyWereSigned(String Name, Boolean ByteOrderMark)
+        {
+            var signed  = Encoding.UTF8.GetBytes((ByteOrderMark ? "\uFEFF" : "") + await StationText(Name));
+            var session = ((ChargeTransparencyRecord) await Imported(signed)).ChargingSessions.Single();
+            Assert.That(session.VerificationResult?.Status,                  Is.EqualTo(SessionVerificationResult.ValidSignature));
+            Assert.That(Convert.FromBase64String(session.Original!),         Is.EqualTo(signed));
+        }
+
+        [Test]
+        public async Task FilesOfTheStationThatAreNotUTF8AreRefused()
+        {
+            var result = await Imported(Encoding.Latin1.GetBytes(await StationText("Stadtwerke Köln")));
+            Assert.That((result as ChargeTransparencyRecord)?.ChargingSessions ?? [], Is.Empty);
         }
 
         [TestCase("damaged")]

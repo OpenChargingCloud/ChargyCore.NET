@@ -24,6 +24,7 @@ using Newtonsoft.Json.Linq;
 using cloud.charging.open.chargy.Crypto;
 using cloud.charging.open.chargy.EV;
 using cloud.charging.open.chargy.Formats;
+using cloud.charging.open.chargy.Formats.ChargePoint;
 
 #endregion
 
@@ -1159,7 +1160,7 @@ namespace cloud.charging.open.chargy.IO
 
             try
             {
-                document = XDocument.Parse(Text, LoadOptions.PreserveWhitespace);
+                document = XMLLimits.Load(Text);
             }
             catch (Exception exception)
             {
@@ -1559,7 +1560,8 @@ namespace cloud.charging.open.chargy.IO
         /// "secrrct.sign", and the signature was computed over the record's exact
         /// bytes — whitespace and all. So the original text is carried along
         /// verbatim, base64 encoded, because re-serialising the parsed JSON would
-        /// destroy the very thing that was signed.
+        /// destroy the very thing that was signed. A record that is not valid UTF-8
+        /// is refused, because reading it would replace some of its characters.
         /// </summary>
         /// <param name="File">The archive.</param>
         /// <param name="Entries">The files inside the archive.</param>
@@ -1576,8 +1578,8 @@ namespace cloud.charging.open.chargy.IO
             try
             {
 
-                var recordText  = System.Text.Encoding.UTF8.GetString(record.Data.Span);
-                var json        = ChargyLib.ParseJSON(recordText);
+                var recordText  = new System.Text.UTF8Encoding(false, true).GetString(record.Data.Span);
+                var json        = ChargyLib.ParseJSON(ChargePointCrypt01.WithoutByteOrderMark(recordText));
 
                 json["original"]   = Convert.ToBase64String(record.Data.Span);
                 json["signature"]  = Convert.ToHexStringLower(signature.Data.Span);
@@ -1588,6 +1590,10 @@ namespace cloud.charging.open.chargy.IO
                            Path: File.Path
                        ) { Companions = File.Companions };
 
+            }
+            catch (System.Text.DecoderFallbackException exception)
+            {
+                return KeptWithError(File, $"Invalid chargepoint 'secrrct' file: {exception.Message}");
             }
             catch (Exception)
             {

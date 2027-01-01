@@ -192,6 +192,46 @@ namespace cloud.charging.open.chargy.tests.Formats
         #endregion
 
 
+        #region OfSeveralRecordsOnlyWhatAllOfThemStateRemains()
+
+        /// <summary>
+        /// A tariff text must not appear to belong to the session of another file
+        /// (mergeRecordInto in src/CTRMerge.ts). The order of the files is irrelevant.
+        /// </summary>
+        [Test]
+        public async Task OfSeveralRecordsOnlyWhatAllOfThemStateRemains()
+        {
+
+            const String one          = $"{FixtureRoot}001/001-01.ocmf";
+            const String two          = $"{FixtureRoot}002/002-01.ocmf";
+            const String chargePoint  = "ChargePoint/Testdata-2020-02/0024b1000002e300_2_123017065_payload.tar.bz2";
+
+            foreach (var files in new[] { new[] { one, two }, [ two, one ] })
+            {
+                var merged = await VerifyFixtures(files);
+                Assert.That(merged, Is.InstanceOf<OCMFChargeTransparencyRecord>());
+                var ocmf   = ((OCMFChargeTransparencyRecord) merged).OCMF;
+                Assert.That(((OCMFChargeTransparencyRecord) merged).ChargingSessions, Has.Count.EqualTo(2));
+                Assert.That(ocmf.FormatVersion,             Is.Not.Null);
+                Assert.That(ocmf.TariffText,                Is.Null);
+                Assert.That(ocmf.TariffTextInterpretation,  Is.Null);
+            }
+
+            var alone = (OCMFChargeTransparencyRecord) await VerifyFixtures([ one ]);
+            var twice = (OCMFChargeTransparencyRecord) await VerifyFixtures([ one, one ]);
+            Assert.That(twice.OCMF.ToJSON().ToString(), Is.EqualTo(alone.OCMF.ToJSON().ToString()));
+
+            foreach (var files in new[] { new[] { one, chargePoint }, [ chargePoint, one ] })
+            {
+                var merged = await VerifyFixtures(files);
+                Assert.That(((ChargeTransparencyRecord) merged).ChargingSessions, Has.Count.EqualTo(2));
+                Assert.That(merged, Is.Not.InstanceOf<OCMFChargeTransparencyRecord>());
+            }
+
+        }
+
+        #endregion
+
         #region MarkupInsideAPayloadIsCarriedThroughUntouched()
 
         /// <summary>
