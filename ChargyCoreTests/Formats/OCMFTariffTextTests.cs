@@ -213,6 +213,44 @@ namespace cloud.charging.open.chargy.tests.Formats
         #endregion
 
 
+        #region APriceHasExactlyOneSpelling(Price, Expected)
+
+        /// <summary>Another spelling of a number is more likely a broken generator than a price.</summary>
+        [TestCase("1",    true)]
+        [TestCase("0",    true)]
+        [TestCase("0.5",  true)]
+        [TestCase("",     false)]
+        [TestCase("+1",   false)]
+        [TestCase("-1",   false)]
+        [TestCase("01",   false)]
+        [TestCase(".5",   false)]
+        [TestCase("1.",   false)]
+        [TestCase("1e3",  false)]
+        [TestCase("1,5",  false)]
+        [TestCase(" 1",   false)]
+        [TestCase("1 ",   false)]
+        [TestCase("0x1",  false)]
+        [TestCase("١",    false)]
+        public void APriceHasExactlyOneSpelling(String Price, Boolean Expected)
+            => Assert.That(OCMFBonnTariff.TryParse($"001;EUR;{Price};35;0;0", out _), Is.EqualTo(Expected));
+
+        #endregion
+
+        #region AListOfTariffsHasNoGaps()
+
+        [Test]
+        public void AListOfTariffsHasNoGaps()
+        {
+            Assert.That(OCMFBonnTariff.ParseList("001;EUR;0;35;0;0|001;EUR;0;25;0;0|001;EUR;0;35;0;0").Select(tariff => tariff.EnergyFeeCentsPerKWh),
+                        Is.EqualTo(new Decimal?[] { 35, 25, 35 }));
+            Assert.That(OCMFBonnTariff.ParseList("002;EUR;0;35;10"), Has.Count.EqualTo(1));
+            foreach (var text in new[] { "", "001", "002;EUR;0;35;0;0", "001;EUR;0;35;0;0|", "|001;EUR;0;35;0;0", "001;EUR;0;35;0;0||001;EUR;0;35;0;0" })
+                Assert.Throws<OCMFBonnTariffParseException>(() => OCMFBonnTariff.ParseList(text), text);
+        }
+
+        #endregion
+
+
         #region (private, static) AssertPrices(Element, Expected)
 
         /// <summary>

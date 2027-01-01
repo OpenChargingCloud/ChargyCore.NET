@@ -17,6 +17,20 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
 
 ### Security
 
+- **Two different public keys for one ChargePoint EVSE are refused.** The session is
+  `InvalidPublicKey` with the error `AMBIGUOUS_EXTERNAL_KEY`, whichever of the keys
+  fits the signature. The same key twice, and a key of another EVSE, are no conflict.
+- **Public key files belong to the archive they came in.** They are used for the
+  documents beside them and no longer for those of other archives in the same import.
+  When one archive has different keys under the same name, none of them is used, and
+  the session has the error `AMBIGUOUS_EXTERNAL_KEY`.
+- **The check of a meter key compares every displayed field of an OCMF reading with
+  the signed document.** A record that shows anything else is a `RecordConflict`
+  (`record-conflict` in reports). In return, an exported and unchanged record can now
+  be checked against an authorized meter key again, where it was `unsupported` before.
+- **A published proof of a meter key has to belong to the session it names.** When
+  the `poiEvidence` of a record names another session, `keyTrust` is
+  `invalid-evidence`.
 - **Edited charge transparency records no longer show changed readings as
   validly signed.** The signatures cover the original meter data, but a record
   read as JSON also states what an application shows. Some of these fields were

@@ -326,6 +326,53 @@ public class AuditProfileTests : AChargyTests
 
     }
 
+    /// <summary>ChargyCore.TS "accepts C# sources and NuGet packages only from ChargyCore.NET in v7".</summary>
+    [Test]
+    public async Task CSharpSourcesAndNuGetPackages_AreAcceptedOnlyFromChargyCoreNET()
+    {
+
+        var json = (await V7(Input())).ToJSON();
+
+        Byte[] Write(String name, String path, String purl)
+        {
+            var inventory = new JObject {
+                ["sourceTreeSha256"]  = json["software"]!["components"]!["sourceTreeSha256"],
+                ["packageLockSha256"] = json["software"]!["components"]!["packageLockSha256"],
+                ["dependencies"]      = new JArray(new JObject { ["purl"] = purl, ["integrity"] = "sha512-" + new String('A', 86) + "==" }),
+                ["modules"]           = new JArray(new JObject { ["path"] = path, ["sha256"] = Sha(Encoding.UTF8.GetBytes(path)) }),
+                ["bySession"]         = new JArray { new JArray(path) }
+            };
+            inventory["sha256"] = Sha(inventory);
+            var changed = (JObject) json.DeepClone();
+            changed["software"] = new JObject { ["name"] = name, ["version"] = "0.1.0", ["components"] = inventory };
+            return AuditEncoding.Json(changed);
+        }
+
+        const String net    = "ChargyCore.NET";
+        const String source = "ChargyCore.NET/ChargyCore/Audit/VerificationReport.cs";
+        const String nuget  = "pkg:nuget/Newtonsoft.Json@13.0.4";
+
+        foreach (var path in new[] { source, "COSE.NET/COSE/COSESign1.cs", "ChargyCore.NET/ChargyCore/Formats/OCMF/OCMF.Types.cs" })
+            Assert.DoesNotThrow(() => Report.Read(Write(net, path, nuget)), path);
+        Assert.DoesNotThrow(() => Report.Read(Write(Report.ChargyCoreTSName, "src/OCMF.ts", "pkg:npm/decimal.js@10.6.0")));
+
+        foreach (var (name, path, purl) in new[] {
+            (Report.ChargyCoreTSName, source,        nuget),
+            (Report.ChargyCoreTSName, source,        "pkg:npm/decimal.js@10.6.0"),
+            (Report.ChargyCoreTSName, "src/OCMF.ts", nuget),
+            (net,                     "src/OCMF.ts", "pkg:npm/decimal.js@10.6.0"),
+            (net,                     "src/OCMF.ts", nuget),
+            (net,                     source,        "pkg:npm/decimal.js@10.6.0"),
+            (net,                     source,        "pkg:nuget/Newtonsoft.Json"),
+            (net,                     source,        "pkg:nuget/a/b@1.0.0"),
+            (net,                     source,        "pkg:nuget/Newtonsoft.Json@1.0.0?x=y") })
+            Assert.Throws<InvalidDataException>(() => Report.Read(Write(name, path, purl)), $"{name} {path} {purl}");
+
+        foreach (var path in new[] { "Report.cs", "/a/Report.cs", "../a/Report.cs", "a/../Report.cs", "a//Report.cs", "a\\Report.cs", "C:/a/Report.cs", "a/.cs", "a/Report.csproj", "a/Report.cs\n" })
+            Assert.Throws<InvalidDataException>(() => Report.Read(Write(net, path, nuget)), path);
+
+    }
+
     #endregion
 
     #region Billing data and trust

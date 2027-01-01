@@ -147,15 +147,59 @@ namespace cloud.charging.open.chargy.tests.LiveLink
         }
 
 
-        #region (private) Document(Previous, Signers)
+        /// <summary>
+        /// Not even the operator can take back a reading it has published: the next
+        /// document keeps all of them, in their order.
+        /// </summary>
+        [TestCase("nothing",  true)]
+        [TestCase("removed",  false)]
+        [TestCase("swapped",  false)]
+        [TestCase("all",      false)]
+        public void AnUpdateCannotTakeReadingsBack(String Change, Boolean Accepted)
+        {
+
+            var before = Fixture("02-intermediate");
+
+            var after  = Document(before, [ old ], json => {
+
+                                                       var values = (JArray) json["signedMeterValues"]!["values"]!;
+                                                       var first  = values[0];
+                                                       Assert.That(values, Has.Count.EqualTo(2));
+
+                                                       if (Change == "all")
+                                                           values.Clear();
+
+                                                       if (Change is "removed" or "swapped")
+                                                           first.Remove();
+
+                                                       if (Change == "swapped")
+                                                           values.Add(first);
+
+                                                   });
+
+            if (Accepted)
+                Assert.That(LiveSessionContinuity.VerifyLiveSessionAuthority(after, authority, before, Now).Readings, Has.Count.EqualTo(2));
+
+            else
+                Assert.That(() => LiveSessionContinuity.VerifyLiveSessionAuthority(after, authority, before, Now),
+                            Throws.InstanceOf<LiveSessionException>());
+
+        }
+
+
+        #region (private) Document(Previous, Signers, Change = null)
 
         /// <summary>
         /// The next live session document after the given one, listing and
         /// signed by the given operator keys: a second later, naming its
         /// predecessor, over the complete canonical document.
         /// </summary>
+        /// <param name="Previous">The document before.</param>
+        /// <param name="Signers">The operator keys.</param>
+        /// <param name="Change">What else the next document changes, before it is signed.</param>
         private static String Document(String                  Previous,
-                                       IEnumerable<TestKey>     Signers)
+                                       IEnumerable<TestKey>     Signers,
+                                       Action<JObject>?         Change   = null)
         {
 
             var signers  = Signers.ToArray();
@@ -179,6 +223,8 @@ namespace cloud.charging.open.chargy.tests.LiveLink
                                                                                               new JProperty("keyUsage",   new JArray(signer.PublicKey.KeyUsage))
                                                                                           ))
                                                              );
+
+            Change?.Invoke(json);
 
             var signedBytes = CanonicalJSON.ToUTF8Bytes(json);
 

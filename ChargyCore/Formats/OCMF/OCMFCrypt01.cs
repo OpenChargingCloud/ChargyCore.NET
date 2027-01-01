@@ -392,7 +392,7 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         /// </summary>
         /// <param name="Shown">The JSON representation of the reading shown.</param>
         /// <param name="Signed">The JSON representation of a reading the document signs.</param>
-        private static Boolean SameSignedReading(JObject Shown, JObject Signed)
+        internal static Boolean SameSignedReading(JObject Shown, JObject Signed)
 
             => Same       (Shown, Signed, "timestamp")       &&
                SameClock  (Shown, Signed)        &&
@@ -408,7 +408,7 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                SameNumber (Shown, Signed, "value")           &&
                SameNumber (Shown, Signed, "cumulatedLoss");
 
-        private static Boolean Same(JObject Left, JObject Right, String Name)
+        internal static Boolean Same(JObject Left, JObject Right, String Name)
         {
 
             var left   = Left [Name];

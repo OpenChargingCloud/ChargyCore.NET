@@ -17,6 +17,7 @@
 
 #region Usings
 
+using Newtonsoft.Json.Linq;
 
 using cloud.charging.open.chargy.Crypto;
 
@@ -133,8 +134,9 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
                 CancellationToken.ThrowIfCancellationRequested();
 
-                var ofDocument  = readings.Where(reading => reading.OCMF?.Document.Raw == raw).ToArray();
-                var times       = ofDocument.Select(reading => reading.Value.ParsedTimestamp).ToArray();
+                var ofDocument  = readings.Where(reading => reading.Raw == raw).ToArray();
+                var times       = ofDocument.Select(reading => reading.Instant ?? throw new ArgumentException("Each original reading needs exactly one explicitly authorized historical binding", nameof(Bindings))).
+                                             ToArray();
 
                 var selected    = times.Select(time => {
 
@@ -189,23 +191,120 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         #region (internal) Reading / ReadingsOf(Session)
 
         /// <summary>
-        /// One reading of a charging session, with the measurement it belongs to.
+        /// One reading of a charging session as the session shows it, with the
+        /// measurement it belongs to.
+        ///
+        /// The readings of a record that was written out and read again are no
+        /// <see cref="OCMFMeasurementValue"/>s, but they still carry their original
+        /// documents, and what they show is what the JSON says.
         /// </summary>
-        internal readonly record struct Reading(Measurement       Measurement,
-                                                MeasurementValue  Value)
+        /// <param name="Measurement">The measurement the reading belongs to.</param>
+        /// <param name="Value">The reading, or null for an entry of the record that could not be read as one.</param>
+        /// <param name="Shown">The reading as the record shows it.</param>
+        internal readonly record struct Reading(Measurement        Measurement,
+                                                MeasurementValue?  Value,
+                                                JObject            Shown)
         {
 
             /// <summary>
-            /// The reading as an OCMF one, when it is.
+            /// The reading as an OCMF one, when a format parser produced it.
             /// </summary>
             public OCMFMeasurementValue? OCMF
                 => Value as OCMFMeasurementValue;
 
+            private JObject? DocumentJSON
+                => (Value?.FormatProperties?["ocmfDocument"] ?? Shown["ocmfDocument"]) as JObject;
+
+            /// <summary>
+            /// The original signed document, when the reading has one.
+            /// </summary>
+            public String? Raw
+                => (OCMF is not null
+                        ? OCMF.Document.Raw
+                        : SignedReadings.TextOf(DocumentJSON?["raw"])) is { Length: > 0 } raw
+                              ? raw
+                              : null;
+
+            /// <summary>
+            /// The time the reading shows, when it is one an authorization can cover.
+            /// </summary>
+            public DateTimeOffset? Instant
+            {
+                get
+                {
+                    try
+                    {
+                        return SignedReadings.TextOf(Shown["timestamp"]) is String timestamp &&
+                               ChargyLib.ParseUTC(timestamp) is var instant && instant >= DateTimeOffset.UnixEpoch
+                                   ? instant
+                                   : null;
+                    }
+                    catch (FormatException)
+                    {
+                        return null;
+                    }
+                }
+            }
+
+            /// <summary>
+            /// The key the container brought along for the document, and its encoding.
+            /// </summary>
+            /// <exception cref="ArgumentException">When the record states a key that is no text.</exception>
+            public (String Value, String? Encoding)? ContainerKey
+            {
+                get
+                {
+
+                    if (OCMF is not null)
+                        return OCMF.Document.PublicKey is String typed
+                                   ? (typed, OCMF.Document.PublicKeyEncoding)
+                                   : null;
+
+                    if (DocumentJSON?.Property("publicKey")?.Value is not JToken stated)
+                        return null;
+
+                    var key = stated is JObject structured
+                                  ? (SignedReadings.TextOf(structured["value"]), SignedReadings.TextOf(structured["encoding"]))
+                                  : (SignedReadings.TextOf(stated),              SignedReadings.TextOf(DocumentJSON["publicKeyEncoding"]));
+
+                    return key.Item1 is String value
+                               ? (value, key.Item2)
+                               : throw new ArgumentException("An explicitly encoded container key is required");
+
+                }
+            }
+
         }
 
+        /// <summary>
+        /// All readings a charging session shows, including the entries of a record
+        /// that could not be read: what stands between two readings is not skipped.
+        /// </summary>
+        /// <param name="Session">A charging session.</param>
         internal static Reading[] ReadingsOf(ChargingSession Session)
+        {
 
-            => [ .. Session.Measurements.SelectMany(measurement => measurement.Values.Select(value => new Reading(measurement, value))) ];
+            var readings = new List<Reading>();
+
+            foreach (var measurement in Session.Measurements)
+            {
+
+                if (measurement.SourceJSON?["values"] is not JArray shown)
+                {
+                    readings.AddRange(measurement.Values.Select(value => new Reading(measurement, value, value.Shown)));
+                    continue;
+                }
+
+                foreach (var entry in shown)
+                    readings.Add(new Reading(measurement,
+                                             measurement.Values.FirstOrDefault(value => ReferenceEquals(value.SourceJSON, entry)),
+                                             entry as JObject ?? []));
+
+            }
+
+            return [ .. readings ];
+
+        }
 
         #endregion
 
@@ -223,21 +322,19 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
                 meterIds.Add(reading.Measurement.EnergyMeterId);
 
-                var document = reading.OCMF?.Document;
+                var raw = reading.Raw
+                              ?? throw new ArgumentException("Original OCMF documents are required for proven-key verification");
 
-                if (document is null || document.Raw.Length == 0)
-                    throw new ArgumentException("Original OCMF documents are required for proven-key verification");
+                if (!documents.Contains(raw))
+                    documents.Add(raw);
 
-                if (!documents.Contains(document.Raw))
-                    documents.Add(document.Raw);
-
-                if (document.PublicKey is not null)
+                if (reading.ContainerKey is var (key, encoding))
                 {
 
-                    if (document.PublicKeyEncoding is not ("hex" or "base64"))
+                    if (encoding is not ("hex" or "base64"))
                         throw new ArgumentException("An explicit hex/base64 SPKI container key is required");
 
-                    containerKeys.Add(new OCMFContainerKey(document.PublicKey, [ "SubjectPublicKeyInfo", "DER", document.PublicKeyEncoding ]));
+                    containerKeys.Add(new OCMFContainerKey(key, [ "SubjectPublicKeyInfo", "DER", encoding ]));
 
                 }
 
@@ -300,14 +397,12 @@ namespace cloud.charging.open.chargy.Formats.OCMF
             #region The original documents, and what the session displays of them
 
             OCMFSessionMaterial material;
-            DisplayedReading[]  expected;
 
             try
             {
-                material  = ReadOCMFSessionMaterial(Readings);
-                expected  = Displayed(Readings);
+                material = ReadOCMFSessionMaterial(Readings);
             }
-            catch (Exception e) when (e is ArgumentException or FormatException)
+            catch (ArgumentException e)
             {
                 return Finish(MeterKeyVerificationStatus.Unsupported, e.Message);
             }
@@ -384,14 +479,15 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                                   "The signature algorithm does not match the authorized key");
 
                 if (Binding.Evidence.Association == MeterKeyAssociation.HistoricalAttestation &&
-                    Binding.Evidence.MeasurementTimes?.Contains(reading.Value.ParsedTimestamp) != true)
+                   (reading.Instant is not DateTimeOffset instant ||
+                    Binding.Evidence.MeasurementTimes?.Contains(instant) != true))
                 {
                     return Finish(MeterKeyVerificationStatus.IdentityConflict,
                                   "The original reading timestamp is outside the explicitly proven historical coverage");
                 }
 
                 parsedDocuments.Add(document.Raw);
-                valid = valid && reading.Value.Result?.Status == VerificationResult.ValidSignature;
+                valid = valid && reading.Value?.Result?.Status == VerificationResult.ValidSignature;
 
                 if (reading.OCMF?.Transaction is String transaction)
                     transactions.Add(transaction);
@@ -408,7 +504,8 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                 return Finish(MeterKeyVerificationStatus.Unsupported,
                               "Not every original document yielded readings");
 
-            if (!Displayed(parsedReadings).SequenceEqual(expected))
+            if (parsedReadings.Length != Readings.Count ||
+                !Readings.Zip(parsedReadings).All(pair => ShowsTheSigned(pair.First, pair.Second)))
                 return Finish(MeterKeyVerificationStatus.RecordConflict,
                               "Displayed measurement fields differ from the original signed documents");
 
@@ -444,29 +541,31 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
         #endregion
 
-        #region (private) DisplayedReading / Displayed(Readings)
+        #region (private) ShowsTheSigned(Shown, Signed)
 
         /// <summary>
-        /// What a session shows of a reading: compared field by field, so that a
-        /// value written with more decimal places is still the same value.
+        /// Whether a session shows exactly the reading its original document signs: the
+        /// same document, the same meter and series, and every signed field. A value
+        /// written with more decimal places is still the same value.
         /// </summary>
-        private readonly record struct DisplayedReading(String          Meter,
-                                                        DateTimeOffset  Timestamp,
-                                                        Decimal         Value,
-                                                        String?         Unit,
-                                                        Int32           Scale,
-                                                        String?         OBIS);
+        /// <param name="Shown">A reading of the session.</param>
+        /// <param name="Signed">The reading at the same place within the documents read anew.</param>
+        private static Boolean ShowsTheSigned(Reading Shown, Reading Signed)
+        {
 
-        private static DisplayedReading[] Displayed(IEnumerable<Reading> Readings)
+            var shown   = Shown. Measurement.Shown;
+            var signed  = Signed.Measurement.Shown;
 
-            => [ .. Readings.Select(reading => new DisplayedReading(
-                                                   reading.Measurement.EnergyMeterId,
-                                                   reading.Value.ParsedTimestamp,
-                                                   reading.Value.Value,
-                                                   reading.Measurement.Unit,
-                                                   reading.Measurement.Scale,
-                                                   reading.Measurement.OBIS
-                                               )) ];
+            return Shown.Raw == Signed.Raw                                                 &&
+                   Shown.Measurement.EnergyMeterId == Signed.Measurement.EnergyMeterId     &&
+                   SeriesFields.All(name => OCMFCrypt01.Same(shown, signed, name))         &&
+                   SignedReadings.IsInteger(shown["scale"], Signed.Measurement.Scale)      &&
+                   OCMFCrypt01.SameSignedReading(Shown.Shown, Signed.Shown);
+
+        }
+
+        /// <summary>What a measurement says about all of its readings, besides their scale.</summary>
+        private static readonly String[] SeriesFields = [ "unit", "obis", "currentType" ];
 
         #endregion
 

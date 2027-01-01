@@ -263,4 +263,23 @@ public class SignatureHistoryTests
         var error = await Assert.CatchAsync(() => LongTermVerification.Verify(ctr!, Opts with { History = new(null!) }));
         Assert.That(error!.Message, Does.Contain("Missing historical bindings"));
     }
+
+    /// <summary>
+    /// The messages of the control pilot are part of the history, under the path the
+    /// report gives them (audit/tests.rs of ChargyCore.RS).
+    /// </summary>
+    [Test]
+    public async Task TheHistoryContainsTheMessagesOfTheControlPilot()
+    {
+        var document = ChargyLib.ParseJSON(AChargyTests.ReadTextFixture("CTR-EV/dual-ctr-vehicle.json"));
+        var session  = document["chargingSessions"]![0]!;
+        session["legallyRelevantLogMessages"] = new JArray(
+            new JObject { ["code"] = "OTHER" },
+            new JObject { ["code"] = "CP_STATE_CHANGED", ["data"] = new JObject { ["issuerRole"] = "electricVehicle" }, ["signatures"] = session["evConfirmations"]![0]!["signatures"]!.DeepClone() });
+        var bytes  = await ArchiveFiles([new FileInfo("vehicle.json", System.Text.Encoding.UTF8.GetBytes(document.ToString()), "application/json")]);
+        var report = await Verify(bytes, Base());
+        var row    = Signatures(report).Single(signature => (String?)signature["path"] == "/controlPilotResult/events/0/signatures/0");
+        Assert.That((String?)row["role"], Is.EqualTo("electricVehicle"));
+        Assert.That((String?)row["historicalStatus"], Is.Not.EqualTo("supported"));
+    }
 }

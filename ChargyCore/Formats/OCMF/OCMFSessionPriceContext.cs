@@ -88,16 +88,7 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                     if (tariffText is not null && !tariffs.Contains(tariffText))
                         tariffs.Add(tariffText);
 
-                    DateTimeOffset at;
-
-                    try
-                    {
-                        at = reading.Value.ParsedTimestamp;
-                    }
-                    catch (FormatException)
-                    {
-                        throw new ArgumentException("Invalid original start time", nameof(Session));
-                    }
+                    var at = reading.Instant ?? throw new ArgumentException("Invalid original start time", nameof(Session));
 
                     starts[document.Raw + "\n" + at.UtcTicks] = (document.Raw, at);
 
@@ -222,7 +213,7 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         {
 
             var start = MeterKeyVerification.ReadingsOf(Session).
-                                             Where(reading => reading.OCMF?.Document.Raw is { Length: > 0 } raw &&
+                                             Where(reading => reading.Raw is String raw &&
                                                               SHA256Of(raw) == Context.StartDocumentSHA256).
                                              ToArray();
 

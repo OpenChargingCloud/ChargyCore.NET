@@ -283,6 +283,7 @@ public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeO
             ["location"] = "record", ["context"] = null, ["evidenceSha256"] = null, ["verifierPolicySha256"] = null,
             ["status"] = "invalid", ["reason"] = result.Reason, ["commitIds"] = new JArray(), ["publications"] = new JArray()
         };
+        var ofThisSession = true;
         try
         {
             using var json = JsonDocument.Parse(bytes);
@@ -293,6 +294,9 @@ public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeO
                 check["evidenceSha256"] = Digest(Encoding.UTF8.GetBytes(proof.GetRawText()));
                 if (proof.ValueKind == JsonValueKind.Object && proof.TryGetProperty("@context",out var context) &&
                     context.ValueKind == JsonValueKind.String) check["context"] = context.GetString();
+                // The proof covers the EVSE and the times. Which session it was added for is what the envelope says.
+                ofThisSession = !wrapper.TryGetProperty("sessionId",out _) ||
+                                original.Sessions.Count != 1 || Member(wrapper,"sessionId") == original.Sessions[0].Id;
             }
             // Evidence without a historical proof, e.g. only the current one of the charging station,
             // offers nothing to check: the key is then "missing", as it is for ChargyCore.TS.
@@ -315,6 +319,7 @@ public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeO
         check["verifierPolicySha256"] = VerifierHash;
         if (binding is null) return [];
         if (original.Sessions.Count != 1) { check["reason"] = "ambiguous-session"; return []; }
+        if (!ofThisSession) { check["reason"] = "wrapper-mismatch"; return []; }
         check["status"] = "verified";
         ReplayFacts.CarryCheckpointReader(result, check);
         check["reason"] = null;
@@ -330,8 +335,9 @@ public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeO
     internal void Apply(ChargingSession session, JObject dimensions, RecordOriginal? original)
     {
         session.VerifiedBy.Add(VerifierSource.MeterTrust);
-        var meters = session.Measurements.Select(m => m.EnergyMeterId).Distinct().ToArray();
-        var meter = meters.Length == 1 ? meters[0] : null;
+        // A measurement that names no meter, or that could not be read at all, is one of no known meter.
+        var meters = session.Measurements.Select(m => m.SourceJSON?["energyMeterId"] is null && m.SourceJSON is not null ? null : m.EnergyMeterId).Distinct().ToArray();
+        var meter = meters.Length == 1 && (session.SourceJSON?["measurements"] is not JArray stated || stated.Count == session.Measurements.Count) ? meters[0] : null;
         var documents = new JArray();
         var evidence = new JObject {
             ["association"] = Kind, ["evaluatedAt"] = Ms(EvaluatedAt), ["minimumOperators"] = MinimumOperators,
@@ -343,14 +349,14 @@ public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeO
         var bindings = Resolve(original,proofs,session.VerifiedBy).Where(b => b.EVSEId == session.EVSEId && b.MeterSerialNumber == meter).ToArray();
         session.VerifiedBy.Add(VerifierSource.MeterKeys);
         var readings = MeterKeyVerification.ReadingsOf(session);
-        if (meter is null || readings.Any(r => r.OCMF is null))
+        if (session.JSONLDContext is not [ OCMFFormat.SessionContext ] || meter is null || readings.Any(r => r.Raw is null || r.Instant is null))
         {
             dimensions["keyTrust"] = Summary(evidence,proofs);
             return;
         }
-        foreach (var group in readings.GroupBy(r => r.OCMF!.Document.Raw))
+        foreach (var group in readings.GroupBy(r => r.Raw!))
         {
-            var instants = group.Select(r => r.Value.ParsedTimestamp).Distinct().ToArray();
+            var instants = group.Select(r => r.Instant!.Value).Distinct().ToArray();
             var times = instants.Select(Ms).ToArray();
             var sources = new JArray();
             MeterKeyBinding? selected = null;

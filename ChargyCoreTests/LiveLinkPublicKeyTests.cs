@@ -523,6 +523,29 @@ namespace cloud.charging.open.chargy.tests
         #endregion
 
 
+        #region AKeyNobodyCanVerifyWithIsNotRead(Value, params Encodings)
+
+        /// <summary>
+        /// A key that is well-formed, and still no public key of an asymmetric
+        /// signature: a secret, a curve of another key type, a point off its curve.
+        /// </summary>
+        [TestCase("symmetric",     "a20104205011111111111111111111111111111111",                                                                                                              "COSE_Key", "CBOR", "hex")]
+        [TestCase("OKP on P-256",  "a3010120012158201111111111111111111111111111111111111111111111111111111111111111",                                                                          "COSE_Key", "CBOR", "hex")]
+        [TestCase("off curve",     "a401022001215820010101010101010101010101010101010101010101010101010101010101010122582001010101010101010101010101010101010101010101010101010101010101" + "01", "COSE_Key", "CBOR", "hex")]
+        [TestCase("base64",        "!!!not-base64!!!",  "SubjectPublicKeyInfo", "DER", "base64")]
+        [TestCase("base64url",     "+++not-url+++",     "SubjectPublicKeyInfo", "DER", "base64url")]
+        [TestCase("hex",           "zzzz",              "SubjectPublicKeyInfo", "DER", "hex")]
+        [TestCase("unknown text",  "aabb",              "SubjectPublicKeyInfo", "DER", "rot13")]
+        public void AKeyNobodyCanVerifyWithIsNotRead(String Name, String Value, params String[] Encodings)
+        {
+            var read = LiveLinkPublicKey.Read(Value, Encodings);
+            Assert.That(read.KeyHEX,     Is.Null, Name);
+            Assert.That(read.ReasonKey,  Is.Not.Null, Name);
+        }
+
+        #endregion
+
+
         #region (private, static) LiveLink()
 
         /// <summary>

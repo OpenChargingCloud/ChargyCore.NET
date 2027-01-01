@@ -319,6 +319,39 @@ namespace cloud.charging.open.chargy.tests
 
         }
 
+        /// <summary>
+        /// Neither deep nesting nor an entity of itself keeps the import busy or ends the
+        /// process, and a valid document beside it is still verified (xml.rs of ChargyCore.RS).
+        /// </summary>
+        [TestCase("nested")]
+        [TestCase("nested values")]
+        [TestCase("entities")]
+        [TestCase("external entity")]
+        [CancelAfter(60_000)]
+        public async Task A_hostile_XML_document_is_no_record(String Kind)
+        {
+
+            const String safe = "http://www.safe-ev.de/spec/safe-transparencysoftware";
+
+            var text = Kind switch {
+                           "nested"         => String.Concat(Enumerable.Repeat("<a>", 20_000)) + String.Concat(Enumerable.Repeat("</a>", 20_000)),
+                           "nested values"  => $"<values xmlns=\"{safe}\"><value>" + String.Concat(Enumerable.Repeat("<a>", 20_000)) + String.Concat(Enumerable.Repeat("</a>", 20_000)) + "</value></values>",
+                           "entities"       => "<!DOCTYPE values [<!ENTITY a \"" + new String('x', 1000) + "\">" +
+                                               String.Concat(Enumerable.Range(1, 8).Select(i => $"<!ENTITY {(Char) ('a' + i)} \"{String.Concat(Enumerable.Repeat($"&{(Char) ('a' + i - 1)};", 20))}\">")) +
+                                               $"]><values xmlns=\"{safe}\"><value>&i;</value></values>",
+                           _                => $"<!DOCTYPE values [<!ENTITY e SYSTEM \"{new Uri(Path.GetFullPath(Environment.ProcessPath!)).AbsoluteUri}\">]><values xmlns=\"{safe}\"><value>&e;</value></values>"
+                       };
+
+            var hostile = new FileInfo("hostile.xml", Encoding.UTF8.GetBytes(text), ContentTypes.XML);
+            var valid   = new FileInfo("valid.pcdf", ReadBinaryFixture("PCDF/pcdf-valid-session-01.pcdf"));
+
+            AssertNothingVerifies(await Verify([ hostile ]), Kind);
+
+            var both = (ChargeTransparencyRecord) await Verify([ hostile, valid ]);
+            Assert.That(both.ChargingSessions.Single().VerificationResult?.Status, Is.EqualTo(SessionVerificationResult.ValidSignature));
+
+        }
+
         #endregion
 
         #region Seeded mutations

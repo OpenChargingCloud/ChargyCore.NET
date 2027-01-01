@@ -239,6 +239,14 @@ namespace cloud.charging.open.chargy.tests.Formats
                 return copy;
             }
 
+            // One envelope is one session of one user.
+            static String OtherUser(String Document)
+            {
+                var id = Regex.Match(Document, "\"ID\":\"[^\"]*\"").Value;
+                Assert.That(id, Is.Not.Empty);
+                return Document.Replace(id, "\"ID\":\"SOMEBODY-ELSE\"");
+            }
+
             var bad = new[] {
                           new JObject(),
                           new JObject(new JProperty("@context", "unknown")),
@@ -246,6 +254,7 @@ namespace cloud.charging.open.chargy.tests.Formats
                           Signed(ptb, ""),
                           Signed(ptb, begin, "garbage"),
                           Signed(ptb, begin, end.Replace("METER-001", "METER-002")),
+                          Signed(ptb, begin, OtherUser(end)),
                           Signed(ptb, begin + " tail"),
                           Signed(ptb, begin.Replace("Demo meter", "Demo|meter"),
                                       end.Replace("Demo meter", "Demo").Replace("CHARGY-POI-METER-001", "meter|CHARGY-POI-METER-001")),

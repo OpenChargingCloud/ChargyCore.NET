@@ -80,6 +80,12 @@ namespace cloud.charging.open.chargy
         /// </summary>
         public Exception?            Exception    { get; } = Exception;
 
+        /// <summary>
+        /// The public keys of the container this file was taken out of, or null for a
+        /// file that was handed over as it is.
+        /// </summary>
+        internal IO.CompanionKeys?   Companions   { get; init; }
+
         #endregion
 
 

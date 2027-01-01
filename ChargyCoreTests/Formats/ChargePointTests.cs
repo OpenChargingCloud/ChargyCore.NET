@@ -15,6 +15,15 @@
  * limitations under the License.
  */
 
+#region Usings
+
+using System.Text;
+
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+#endregion
+
 namespace cloud.charging.open.chargy.tests.Formats
 {
 
@@ -186,6 +195,210 @@ namespace cloud.charging.open.chargy.tests.Formats
             [ "_TOU_"                 ] = "0024b10000027b29_1_121709415_payload._TOU_.tar.bz2",
             [ "Parking_Tap_ToCharge"  ] = "0024b10000027b29_1_121709465_payload_Parking_Tap_ToCharge.tar.bz2"
         };
+
+        #endregion
+
+
+        #region Different keys for the same EVSE
+
+        private const String KeyFile    = "ChargePoint/Testdata-2020-02/0024b1000002e300_2.pem";
+        private const String KeyRecord  = "ChargePoint/Testdata-2020-02/0024b1000002e300_2-publicKey_minimal.chargy";
+
+        /// <summary>The name the test files of this session give its EVSE.</summary>
+        private const String EVSEName   = "0024b1000002e300_2";
+
+        private static FileInfo File(String Name, String Fixture)
+            => new (Name, ReadBinaryFixture(Fixture), MIMETypeOf(Name));
+
+        private static FileInfo File(String Name, JObject JSON)
+            => new (Name, Encoding.UTF8.GetBytes(JSON.ToString(Formatting.None)), MIMETypeOf(Name));
+
+        /// <summary>A public key file, changed by the caller, of the right key or of another one on the same curve.</summary>
+        private static FileInfo Key(String Name, Action<JObject>? Change = null, Boolean Foreign = false)
+        {
+
+            var key = ChargyLib.ParseJSON(ReadTextFixture(KeyRecord));
+
+            if (Foreign)
+                key["value"] = foreignKey;
+
+            Change?.Invoke(key);
+
+            return File(Name, key);
+
+        }
+
+        private static readonly String foreignKey = OCMFTestSigner.PublicKeyHEX(OCMFTestSigner.NewKeyPair("secp224k1"))[^114..];
+
+        private static async Task<ChargingSession> Session(params FileInfo[] Files)
+            => ((ChargeTransparencyRecord) await Verify(Files)).ChargingSessions.Single();
+
+        /// <summary>
+        /// Two different keys for one EVSE contradict each other. Which of them fits
+        /// the signature must not decide which one is believed (src/chargePoint.ts).
+        /// </summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task TwoDifferentKeysForOneEVSEAreRefusedInEitherOrder(Boolean ForeignFirst)
+        {
+
+            var right     = File(EVSEName + ".pem", KeyFile);
+            var foreign   = Key ("other.chargy", Foreign: true);
+            var session   = await Session(ForeignFirst
+                                              ? [ File("payload.tar.bz2", Payload), foreign, right ]
+                                              : [ File("payload.tar.bz2", Payload), right, foreign ]);
+
+            Assert.Multiple(() => {
+                Assert.That(session.VerificationResult?.Status,                                     Is.EqualTo(SessionVerificationResult.InvalidPublicKey));
+                Assert.That(session.VerificationResult?.Errors.Select(error => error.Code),         Is.EqualTo(new[] { "AMBIGUOUS_EXTERNAL_KEY" }));
+                Assert.That(session.VerificationResult?.Errors[0].Level,                            Is.EqualTo(SeverityLevel.High));
+                Assert.That(session.VerificationResult?.Errors[0].Message.ToString(),               Does.Contain("Conflicting ChargePoint keys"));
+                Assert.That(session.Dimensions?.Signature,                                          Is.EqualTo("not-evaluated"));
+                Assert.That(session.Dimensions?.PublicKey,                                          Is.EqualTo("invalid"));
+                Assert.That(session.PublicKey,                                                      Is.Null);
+            });
+
+        }
+
+        /// <summary>A subject that names an EVSE decides, otherwise the "@id" of the key does.</summary>
+        [Test]
+        public async Task KeysNamedByTheirIdContradictEachOtherAsWell()
+        {
+
+            static void OnlyTheId(JObject key)
+            {
+                key.Remove("subject");
+                key["@id"] = EVSEName;
+            }
+
+            var single    = await Session(File("payload.tar.bz2", Payload), Key("a.chargy", OnlyTheId));
+            var conflict  = await Session(File("payload.tar.bz2", Payload), Key("a.chargy", OnlyTheId), Key("b.chargy", OnlyTheId, Foreign: true));
+
+            Assert.That(single.  VerificationResult?.Status,  Is.EqualTo(SessionVerificationResult.ValidSignature));
+            Assert.That(conflict.VerificationResult?.Status,  Is.EqualTo(SessionVerificationResult.InvalidPublicKey));
+
+        }
+
+        /// <summary>The same key twice, however its digits are written, contradicts nothing. Neither does the key of another EVSE.</summary>
+        [Test]
+        public async Task TheSameKeyTwiceAndTheKeyOfAnotherEVSEAreNoConflict()
+        {
+
+            var right = File(EVSEName + ".pem", KeyFile);
+
+            foreach (var other in new[] {
+                                      Key("same.chargy"),
+                                      Key("upper.chargy",   key => key["value"]   = key["value"]!.Value<String>()!.ToUpperInvariant()),
+                                      Key("another.chargy", key => key["subject"] = new JObject(new JProperty("EVSEId", "other")), Foreign: true),
+                                      // The subject decides, not the "@id" beside it.
+                                      Key("another.chargy", key => { key["subject"] = new JObject(new JProperty("EVSEId", "other")); key["@id"] = EVSEName; }, Foreign: true)
+                                  })
+            {
+                var session = await Session(File("payload.tar.bz2", Payload), right, other);
+                Assert.That(session.VerificationResult?.Status,  Is.EqualTo(SessionVerificationResult.ValidSignature), other.AsText());
+                Assert.That(session.VerificationResult?.Errors,  Is.Empty);
+            }
+
+        }
+
+        /// <summary>A record written out and read again is refused as well when it lists two keys.</summary>
+        [Test]
+        public async Task TwoDifferentKeysWithinTheRecordAreRefused()
+        {
+
+            var record    = ((ChargeTransparencyRecord) await Verify([ File("payload.tar.bz2", Payload), File(EVSEName + ".pem", KeyFile) ])).ToJSON();
+            var exported  = await Session(File("ctr.json", record));
+
+            ((JArray) record["publicKeys"]!).Add(ChargyLib.ParseJSON(Key("other.chargy", Foreign: true).AsText()));
+
+            var conflict  = await Session(File("ctr.json", record));
+            var twice     = await Session(File("ctr.json", ((ChargeTransparencyRecord) await Verify([ File("ctr.json", record) ])).ToJSON()));
+
+            Assert.That(exported.VerificationResult?.Status,  Is.EqualTo(SessionVerificationResult.ValidSignature));
+            Assert.That(conflict.VerificationResult?.Status,  Is.EqualTo(SessionVerificationResult.InvalidPublicKey));
+            Assert.That(twice.   VerificationResult?.Status,  Is.EqualTo(SessionVerificationResult.InvalidPublicKey));
+
+        }
+
+        #endregion
+
+        #region Signed texts of other curves and encodings
+
+        /// <summary>
+        /// The session of the 2020-02 test files, signed again with a key of this test.
+        /// </summary>
+        private static async Task<JObject> Resigned(String Curve, String HashName, Func<String, String>? Change = null, Encoding? TextEncoding = null)
+        {
+
+            var record   = ((ChargeTransparencyRecord) await Verify([ File("payload.tar.bz2", Payload), File(EVSEName + ".pem", KeyFile) ])).ToJSON();
+            var session  = (JObject) record["chargingSessions"]![0]!;
+            var text     = Encoding.UTF8.GetString(Convert.FromBase64String((String) session["original"]!));
+            var signed   = (TextEncoding ?? Encoding.UTF8).GetBytes(Change?.Invoke(text) ?? text);
+
+            using var key = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.CreateFromFriendlyName(Curve));
+            var signature = key.SignData(signed, new System.Security.Cryptography.HashAlgorithmName(HashName));
+            var point     = key.ExportParameters(false).Q;
+
+            session["original"]                  = Convert.ToBase64String(signed);
+            session["signature"]                 = new JObject(new JProperty("r", Convert.ToHexStringLower(signature[..(signature.Length / 2)])),
+                                                               new JProperty("s", Convert.ToHexStringLower(signature[(signature.Length / 2)..])));
+            record["publicKeys"]![0]!["algorithm"] = Curve.Replace("nistP", "secp") + "r1";
+            record["publicKeys"]![0]!["value"]     = "04" + Convert.ToHexStringLower(point.X!) + Convert.ToHexStringLower(point.Y!);
+
+            return record;
+
+        }
+
+        /// <summary>The larger curves are used with the digest of their size (tests/CoreBranchCoverage.tests.ts:485).</summary>
+        [TestCase("nistP256",  "SHA256",  SessionVerificationResult.ValidSignature)]
+        [TestCase("nistP384",  "SHA384",  SessionVerificationResult.ValidSignature)]
+        [TestCase("nistP521",  "SHA512",  SessionVerificationResult.ValidSignature)]
+        [TestCase("nistP384",  "SHA256",  SessionVerificationResult.InvalidSignature)]
+        [TestCase("nistP521",  "SHA256",  SessionVerificationResult.InvalidSignature)]
+        public async Task EveryCurveIsUsedWithItsOwnDigest(String Curve, String HashName, SessionVerificationResult Expected)
+            => Assert.That((await Session(File("ctr.json", await Resigned(Curve, HashName)))).VerificationResult?.Status, Is.EqualTo(Expected));
+
+        /// <summary>The bytes are signed, not a reading of them, so an old encoding is no damage (charge_point.rs of ChargyCore.RS).</summary>
+        [TestCase("utf-8")]
+        [TestCase("latin1")]
+        public async Task ASignedTextWithUmlautsIsVerifiedInItsOwnEncoding(String EncodingName)
+        {
+            var record = await Resigned("nistP256", "SHA256", text => "{ \"description\": \"Stadtwerke Köln\"," + text[(text.IndexOf('{') + 1)..], Encoding.GetEncoding(EncodingName));
+            Assert.That((await Session(File("ctr.json", record))).VerificationResult?.Status, Is.EqualTo(SessionVerificationResult.ValidSignature));
+        }
+
+        [TestCase("damaged")]
+        [TestCase("changed")]
+        public async Task AnotherSignedTextIsNotValid(String Change)
+        {
+            var record    = await Resigned("nistP256", "SHA256");
+            var session   = record["chargingSessions"]![0]!;
+            var original  = (String) session["original"]!;
+            var text      = Encoding.UTF8.GetString(Convert.FromBase64String(original));
+            Assert.That(text, Does.Contain("86.6"));
+            session["original"] = Change == "damaged" ? "*" + original : Convert.ToBase64String(Encoding.UTF8.GetBytes(text.Replace("86.6", "87.6")));
+            Assert.That((await Session(File("ctr.json", record))).VerificationResult?.Status, Is.EqualTo(SessionVerificationResult.InvalidSignature));
+        }
+
+        /// <summary>An invoice may list parking and no energy at all. The period of the session is then the one of the parking.</summary>
+        [Test]
+        public async Task AnInvoiceOfParkingOnlyHasThePeriodOfTheParking()
+        {
+            var session = await Session(File("invoice.json", ChargyLib.ParseJSON("""
+                          {
+                              "company_name": "", "display_unit": 0, "minMaxAdj": [], "subtotal": 0, "totalAmount": 0,
+                              "additional_info": { "station_mac": "00:11", "outlet": 2, "session_id": 3, "meter_startreading": 1.5 },
+                              "parking": [ { "seq_num": 1, "start_time_utc": 10, "end_time_utc": 20, "overstay": 1 }, { "seq_num": "SUBTOTAL" } ]
+                          }
+                          """)));
+            Assert.Multiple(() => {
+                Assert.That(session.Id,                             Is.EqualTo("00:11-2-3"));
+                Assert.That(session.Begin,                          Is.EqualTo("1970-01-01T00:00:10Z"));
+                Assert.That(session.End,                            Is.EqualTo("1970-01-01T00:00:20Z"));
+                Assert.That(session.Parking,                        Has.Count.EqualTo(1));
+                Assert.That(session.VerificationResult?.Status,     Is.Not.EqualTo(SessionVerificationResult.ValidSignature));
+            });
+        }
 
         #endregion
 
