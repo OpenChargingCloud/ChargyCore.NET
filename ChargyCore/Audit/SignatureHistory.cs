@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Newtonsoft.Json.Linq;
 using cloud.charging.open.chargy.Crypto;
 using cloud.charging.open.chargy.EV;
+using cloud.charging.open.chargy.Formats.ChargePoint;
 
 namespace cloud.charging.open.chargy.Audit;
 
@@ -113,7 +114,7 @@ internal sealed class SignatureHistory
     {
         try
         {
-            var raw = ChargyLib.ParseJSONWithoutDuplicateKeys(Encoding.UTF8.GetString(Convert.FromBase64String(source.Original ?? "")));
+            var raw = ChargyLib.ParseJSONWithoutDuplicateKeys(ChargePointCrypt01.WithoutByteOrderMark(ChargePointCrypt01.SignedText(source.Original ?? "")));
             var info = raw["additional_info"] as JObject ?? raw;
             if (info["station_mac"] is not JValue { Type: JTokenType.String } mac || (String?)mac is not { Length: > 0 } macText ||
                 info["outlet"] is not JValue { Type: JTokenType.Integer } outlet)

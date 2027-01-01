@@ -73,7 +73,7 @@ namespace cloud.charging.open.chargy.Formats.ChargePoint
                 var sessionResult  = SessionVerificationResult.UnknownSessionFormat;
 
                 var plainText      = ChargingSession.Original is not null
-                                         ? Convert.FromBase64String(ChargingSession.Original)
+                                         ? Encoding.UTF8.GetBytes(SignedText(ChargingSession.Original))
                                          : [];
 
                 #region The signature arrives DER encoded, and has to become r and s
@@ -244,6 +244,52 @@ namespace cloud.charging.open.chargy.Formats.ChargePoint
 
         #endregion
 
+        #region (static) SignedText(Original), WithoutByteOrderMark(Text)
+
+        /// <summary>
+        /// The text a station signed, which a record keeps as base64.
+        ///
+        /// The signature covers the UTF-8 bytes of the text, and these are what is
+        /// stored. ChargyCore.TS up to 0.27.0 stored the text as Latin-1, which is
+        /// no valid UTF-8 as soon as the two differ. Only one of them is ever used.
+        /// </summary>
+        /// <param name="Original">The signed text, base64 encoded.</param>
+        /// <exception cref="FormatException">When the text is not correct base64.</exception>
+        internal static String SignedText(String Original)
+        {
+
+            var base64    = String.Concat(Original.Split(' ', '\t', '\r', '\n', '\f'));
+            var digits    = base64.TrimEnd('=');
+            var bytes     = Convert.FromBase64String(digits.PadRight((digits.Length + 3) / 4 * 4, '='));
+            var complete  = Convert.ToBase64String(bytes);
+
+            // A damaged text must not count as the original one.
+            if (base64 != complete && base64 != complete.TrimEnd('='))
+                throw new FormatException("The signed text is not correctly encoded!");
+
+            try
+            {
+                return new UTF8Encoding(false, true).GetString(bytes);
+            }
+            catch (DecoderFallbackException)
+            {
+                return Encoding.Latin1.GetString(bytes);
+            }
+
+        }
+
+        /// <summary>
+        /// A byte order mark is part of what was signed, but not of the JSON.
+        /// </summary>
+        /// <param name="Text">A signed text.</param>
+        internal static String WithoutByteOrderMark(String Text)
+
+            => Text.StartsWith('\uFEFF')
+                   ? Text[1..]
+                   : Text;
+
+        #endregion
+
         #region (private) MarkUnsignedReadings(ChargingSession, PlainText)
 
         /// <summary>
@@ -261,7 +307,7 @@ namespace cloud.charging.open.chargy.Formats.ChargePoint
 
             try
             {
-                signed = (new ChargePointFormat(I18N).TryParseJSON(ChargyLib.ParseJSON(Encoding.UTF8.GetString(PlainText))) as ChargeTransparencyRecord)?.
+                signed = (new ChargePointFormat(I18N).TryParseJSON(ChargyLib.ParseJSON(WithoutByteOrderMark(Encoding.UTF8.GetString(PlainText)))) as ChargeTransparencyRecord)?.
                              ChargingSessions.FirstOrDefault()?.
                              Measurements.    FirstOrDefault();
             }

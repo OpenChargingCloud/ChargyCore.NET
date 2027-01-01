@@ -2225,6 +2225,32 @@ TOTP.NET and MetrologicalCBOR.NET, which both declare.
 
 1994 tests pass.
 
+### `927ac2c`…`dc8c3e3` — limits for XML and SML, and the signed text of ChargePoint
+
+Baseline moves to `dc8c3e3`, upstream v0.28.0. Five documents and the eight files of
+`VerificationReportFlow`, which contain the version number, are copied byte for byte.
+
+* `2f5f28d` — **five corrections**, made in ChargyCore.TS, ChargyCore.RS and here at the
+  same time, with the same rules:
+  * XML may have 100 open elements and 128 attributes per element. Upstream reads the tokens
+    with a function of its own. `XMLLimits` uses the `XmlReader` that also builds the document,
+    so the check and the document cannot disagree. Calibration certificates keep their limit
+    of 128 levels, which is now checked before their document is built.
+  * An SML length beyond the data is refused at once. The limit of 64 nested lists, which was a
+    deviation of this port, is now upstream's as well.
+  * `original` of a ChargePoint session has the exact bytes the station signed. One that is not
+    valid UTF-8 is refused on import. When a record is verified, it is read as Latin-1, as
+    upstream stored it up to v0.27.0, and the signature is checked over the UTF-8 bytes. A
+    signature over Latin-1 bytes, which this port accepted, is invalid.
+  * A byte order mark counts for the signature and is no part of the JSON.
+  * The OCMF details all merged records agree on remain.
+
+  ✅ `FormatRejectionTests`, `ChargePointTests` and `OCMFBETTariffTests`.
+* `aacb0ca`, `fff7349` — upstream's side of the comparable tests, and its audit matrix.
+  Nothing to port.
+
+2603 tests pass.
+
 ---
 
 ## 7c. Known limitations of this port
@@ -2285,7 +2311,6 @@ short and reviewable, because every entry weakens the golden-file parity contrac
 | Where | Difference | Why |
 |---|---|---|
 | `PublicKeyParser.TryParseDER` with explicit curve parameters | Read as the curve they describe here, refused in ChargyCore.TS | Upstream's ASN.1 schema expects the curve's object identifier and cannot decode anything else. The parameters are taken only for a curve this port verifies on, and only when field, coefficients, generator, order and cofactor all match, so a well-known curve with a generator of its own still yields no key (CVE-2020-0601). Same direction as decisions 9 and 10: a key that upstream reads, this port reads the same. `PublicKeyParserTests` |
-| `SmlReader` | SML lists may nest at most 64 levels | The reader is recursive and the input is a file somebody sent us. A few kilobytes of nothing but "list of one" exhausts the stack, and in .NET that ends the process instead of raising something catchable — a JavaScript engine turns the same input into an ordinary exception, so upstream needs no limit. A real GetListRes nests about seven levels. |
 | OCMF `ocmf.lossCompensation` | Carried only when it is one: `LR` and `LU` both present | ChargyCore.TS keeps the raw `LC` object whatever it holds and separately checks the two fields before building a cable. A typed model cannot hold a malformed one, and a resistance without a unit is not a resistance — carrying it as if it were would put a number into the record that means nothing. The cable is built under exactly the same condition in both. |
 | Merging a single record | Returned as it is; upstream merges it into a fresh record | Nothing to merge, and the copy can only lose what the format put on the record (§7a). Two records or more merge exactly as upstream merges them |
 | ZIP limits | The declared uncompressed size of each entry counts, and an entry that cannot be read is skipped | `System.IO.Compression` reads the central directory and enforces the declared size while inflating; upstream also compares a STORED entry's compressed size and gives up on the whole archive. Every limit still holds: nothing beyond 50 MiB or 1000 entries is ever produced |

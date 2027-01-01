@@ -62,8 +62,7 @@ namespace cloud.charging.open.chargy.Formats.EDL40
         /// the reader is recursive and the input is a file somebody sent us: a
         /// few kilobytes of nothing but "list of one" would otherwise exhaust the
         /// stack, and in .NET that ends the process rather than raising something
-        /// catchable. ChargyCore.TS has no such limit because a JavaScript engine
-        /// turns the same input into an ordinary exception.
+        /// catchable. ChargyCore.TS and ChargyCore.RS have the same limit.
         /// </summary>
         private const Int32 MaxListDepth = 64;
 
@@ -210,9 +209,23 @@ namespace cloud.charging.open.chargy.Formats.EDL40
 
                 var p = Position + 1;
 
+                // Every item of a list and every byte of a value takes at least one
+                // byte, so no valid length exceeds the data.
+                void ExtendLength(Byte Next)
+                {
+
+                    var extended = length * 16L + (Next & 0x0f);
+
+                    if (extended > Buffer.Length)
+                        throw new EDL40ValidationException("SML_TLV_INVALID", $"Invalid TLV length at {Position}");
+
+                    length = (Int32) extended;
+
+                }
+
                 while (p < Buffer.Length && (Buffer[p] & 0x80) != 0)
                 {
-                    length = (length << 4) | (Buffer[p] & 0x0f);
+                    ExtendLength(Buffer[p]);
                     p++;
                     headerBytes++;
                 }
@@ -220,7 +233,7 @@ namespace cloud.charging.open.chargy.Formats.EDL40
                 if (p >= Buffer.Length)
                     throw new EDL40ValidationException("SML_INCOMPLETE", "Truncated multi-byte length");
 
-                length = (length << 4) | (Buffer[p] & 0x0f);
+                ExtendLength(Buffer[p]);
                 headerBytes++;
 
             }

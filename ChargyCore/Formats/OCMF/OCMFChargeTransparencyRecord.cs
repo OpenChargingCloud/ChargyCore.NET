@@ -15,6 +15,12 @@
  * limitations under the License.
  */
 
+#region Usings
+
+using org.GraphDefined.Vanaheimr.Illias;
+
+#endregion
+
 namespace cloud.charging.open.chargy.Formats.OCMF
 {
 
@@ -29,18 +35,21 @@ namespace cloud.charging.open.chargy.Formats.OCMF
     /// <param name="End">An optional end of the covered time span.</param>
     /// <param name="Certainty">How sure we are that this record was parsed by the right parser.</param>
     /// <param name="Status">An optional overall verification status.</param>
+    /// <param name="Description">An optional description.</param>
     public class OCMFChargeTransparencyRecord(String                      Id,
                                               OCMFInfo                    OCMF,
-                                              IEnumerable<String>?        Context    = null,
-                                              String?                     Begin      = null,
-                                              String?                     End        = null,
-                                              Double                      Certainty  = 0,
-                                              SessionVerificationResult?  Status     = null)
+                                              IEnumerable<String>?        Context      = null,
+                                              String?                     Begin        = null,
+                                              String?                     End          = null,
+                                              Double                      Certainty    = 0,
+                                              SessionVerificationResult?  Status       = null,
+                                              I18NString?                 Description  = null)
 
         : ChargeTransparencyRecord(Id,
                                    Context,
                                    Begin,
                                    End,
+                                   Description,
                                    Certainty:  Certainty,
                                    Status:     Status)
 

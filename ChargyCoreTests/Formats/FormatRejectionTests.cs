@@ -28,6 +28,7 @@ using NUnit.Framework;
 using org.GraphDefined.Vanaheimr.Illias;
 
 using cloud.charging.open.chargy.Formats.EDL40;
+using cloud.charging.open.chargy.IO;
 
 #endregion
 
@@ -495,9 +496,64 @@ namespace cloud.charging.open.chargy.tests.Formats
         [TestCase("2201")]
         [TestCase("7f01")]
         [TestCase("f7ffffffffffff0f01")]
+        [TestCase("ffffffffffffff0f")]
+        [TestCase("f2808080800001")]
+        [TestCase("f180808080808080005242")]
+        [TestCase("8180808080808080800caabb")]
         public void AMalformedSMLValueIsRefused(String HEX)
 
             => Assert.That(() => SmlReader.ReadTLV(Convert.FromHexString(HEX), 0), Throws.Exception);
+
+        /// <summary>A few bytes can claim a list of millions of items. Nothing is reserved for it.</summary>
+        [Test]
+        public void ALengthBeyondTheDataReservesNothing()
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            Assert.Throws<EDL40ValidationException>(() => SmlReader.ReadTLV(Convert.FromHexString("f280808080800001"), 0));
+            Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.LessThan(1_000_000));
+        }
+
+        [Test]
+        public void SixtyFourSMLListsWithinEachOtherAreReadAndNoMore()
+        {
+            static Byte[] Nested(Int32 Depth) => [.. Enumerable.Repeat((Byte) 0x71, Depth), 0x01];
+            Assert.DoesNotThrow(() => SmlReader.ReadTLV(Nested(64), 0));
+            Assert.Throws<EDL40ValidationException>(() => SmlReader.ReadTLV(Nested(65), 0));
+        }
+
+        private static String NestedXML(Int32 Depth, String Inner = "")
+            => String.Concat(Enumerable.Repeat("<a>", Depth)) + Inner + String.Concat(Enumerable.Repeat("</a>", Depth));
+
+        private static String AttributesXML(Int32 Count)
+            => "<a " + String.Join(" ", Enumerable.Range(0, Count).Select(i => $"b{i}='1'")) + "/>";
+
+        /// <summary>An element that closes itself opens no further level (checkXMLLimits in src/ResourceLimits.ts).</summary>
+        [Test]
+        public void XMLIsReadWithinItsLimitsOnly()
+        {
+            Assert.DoesNotThrow(() => XMLLimits.Load(NestedXML(100)));
+            Assert.DoesNotThrow(() => XMLLimits.Load(NestedXML(100, "<b/>")));
+            Assert.DoesNotThrow(() => XMLLimits.Load(AttributesXML(128)));
+            Assert.Throws<System.Xml.XmlException>(() => XMLLimits.Load(NestedXML(101)));
+            Assert.Throws<System.Xml.XmlException>(() => XMLLimits.Load(AttributesXML(129)));
+
+            foreach (var part in new[] { "<!-- </a> -->", "<?x </a> ?>", "<![CDATA[</a>]]>", "<b c='&lt;/a>'/>" })
+                Assert.Throws<System.Xml.XmlException>(() => XMLLimits.Load(String.Concat(Enumerable.Repeat("<a>" + part, 101)) + String.Concat(Enumerable.Repeat("</a>", 101))), part);
+
+            Assert.Throws<System.Xml.XmlException>(() => XMLLimits.Load($"<!DOCTYPE a [<!ENTITY e \"{NestedXML(100)}\">]><a>&e;</a>"));
+        }
+
+        /// <summary>Building a document from these took minutes. The second one is looked at as a calibration certificate first.</summary>
+        [TestCase("")]
+        [TestCase("<!-- digitalCalibrationCertificate -->")]
+        public async Task DeeplyNestedXMLIsRefusedAtOnce(String Prefix)
+        {
+            var watch  = System.Diagnostics.Stopwatch.StartNew();
+            var result = await Verify([ File("session.xml", Prefix + NestedXML(200_000)) ]);
+            Assert.That(result,               Is.InstanceOf<SessionCryptoResult>());
+            Assert.That(((SessionCryptoResult) result).Status, Is.EqualTo(SessionVerificationResult.InvalidSessionFormat));
+            Assert.That(watch.Elapsed,        Is.LessThan(TimeSpan.FromSeconds(10)));
+        }
 
         /// <summary>
         /// A hundred thousand lists within each other must not exhaust the stack,
