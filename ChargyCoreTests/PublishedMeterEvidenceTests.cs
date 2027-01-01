@@ -122,6 +122,23 @@ public class PublishedMeterEvidenceTests : AChargyTests
         }
     }
 
+    /// <summary>tests/WWCPComposite.tests.ts:129: a quorum that cannot be reached is a finding of the report, even with fewer witnesses known than required.</summary>
+    [Test]
+    public async Task AQuorumThatCannotBeReachedIsInvalidEvidence()
+    {
+        var pins = CompositePins;
+        Assert.That((String?) (await Dimensions(ReadTextFixture(Composite), pins))["keyTrust"], Is.EqualTo("verified"));
+
+        pins["historical"]!["requiredWitnesses"] = 2;
+        var refused = await Dimensions(ReadTextFixture(Composite), pins);
+        Assert.That((String?) refused["signature"],                       Is.EqualTo("valid"));
+        Assert.That((String?) refused["keyTrust"],                        Is.EqualTo("invalid-evidence"));
+        Assert.That((String?) refused["proofChecks"]!.Single()["status"], Is.EqualTo("invalid"));
+
+        pins["historical"] = new JObject { ["requirePublication"] = true, ["requiredWitnesses"] = 1 };
+        Assert.That((String?) (await Dimensions(ReadTextFixture(Composite), pins))["keyTrust"], Is.EqualTo("invalid-evidence"));
+    }
+
     /// <summary>The trust anchor of the application decides. What the file calls its anchor has no influence in either direction.</summary>
     [Test]
     public async Task TheAnchorWithinTheFileIsNeverUsed()

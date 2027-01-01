@@ -90,7 +90,7 @@ public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeO
             throw new ArgumentException("Unsupported WWCP publication rules");
         var count = (int?)history?["requiredWitnesses"] ?? 0;
         var list = ChargyLib.ParseJSONWithoutDuplicateKeys("{\"items\":" + ((string?)history?["trustedWitnessesJSON"] ?? "[]") + "}");
-        if (list.Count != 1 || list["items"] is not JArray entries || count < 0 || count > entries.Count)
+        if (list.Count != 1 || list["items"] is not JArray entries || count < 0)
             throw new ArgumentException("Invalid WWCP witness quorum");
         var witnesses = entries.Select(w => {
             var key = w["key"]!;
