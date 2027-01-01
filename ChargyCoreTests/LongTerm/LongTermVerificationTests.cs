@@ -211,4 +211,54 @@ public class LongTermVerificationTests
             Policy = Policy with { Algorithms = [new AlgorithmHistory(null!, 0, null, null)] } }));
         Assert.That(algorithm!.Message, Does.Contain("Invalid or duplicate algorithm timeline"));
     }
+
+    /// <summary>A timeline of the policy changes exactly at its instants, as in audit/policy.rs of ChargyCore.RS.</summary>
+    [TestCase( 9, "forbidden",  "notYetValid")]
+    [TestCase(10, "acceptable", "valid")]
+    [TestCase(19, "acceptable", "valid")]
+    [TestCase(20, "deprecated", "valid")]
+    [TestCase(25, "deprecated", "valid")]
+    [TestCase(26, "deprecated", "stale")]
+    [TestCase(29, "deprecated", "stale")]
+    [TestCase(30, "forbidden",  "stale")]
+    [TestCase(34, "forbidden",  "stale")]
+    [TestCase(35, "forbidden",  "revoked")]
+    [TestCase(40, "forbidden",  "revoked")]
+    public void APolicyChangesAtItsExactInstants(Int64 at, String algorithm, String key)
+    {
+        var timeline = new PolicyTimeline(Small);
+        Assert.That(timeline.Assess("ES384", new String('0', 64), at), Is.EqualTo(new CryptoAssessment(at, algorithm, key)));
+        Assert.That(timeline.Assess("ES256", null, at), Is.EqualTo(new CryptoAssessment(at, "unknown", "unknown")));
+        Assert.That(timeline.Assess("ES384", null, at, at).Key, Is.EqualTo("revoked"));
+        Assert.That(timeline.Assess("ES384", null, at, at + 1).Key, Is.EqualTo("unknown"));
+        var notRevoked = new PolicyTimeline(Small with { Keys = [Small.Keys[0] with { RevokedFrom = null, CheckedThrough = 50 }] });
+        Assert.That(notRevoked.Assess("ES384", new String('0', 64), 39).Key, Is.EqualTo("valid"));
+        Assert.That(notRevoked.Assess("ES384", new String('0', 64), 40).Key, Is.EqualTo("expired"));
+    }
+
+    private static readonly LongTermPolicy Small = new("policy", 1, [new AlgorithmHistory("ES384", 10, 20, 30)], [new KeyHistory(new String('0', 64), 10, 40, 35, 25)]);
+
+    [Test]
+    public void AContradictoryPolicyIsRefused()
+    {
+        var (algorithm, key) = (Small.Algorithms[0], Small.Keys[0]);
+        LongTermPolicy Algorithm(AlgorithmHistory changed) => Small with { Algorithms = [changed] };
+        LongTermPolicy Key(KeyHistory changed) => Small with { Keys = [changed] };
+        Assert.DoesNotThrow(() => new PolicyTimeline(Small));
+        foreach (var (name, policy) in new (String, LongTermPolicy)[] {
+                     ("blank id",             Small with { Id = " " }),
+                     ("version",              Small with { Version = 0 }),
+                     ("no keys",              Small with { Keys = null! }),
+                     ("blank algorithm",      Algorithm(algorithm with { Algorithm = "" })),
+                     ("valid after retired",  Algorithm(algorithm with { ValidFrom = 21 })),
+                     ("forbidden before",     Algorithm(algorithm with { ForbiddenFrom = 19 })),
+                     ("negative",             Algorithm(algorithm with { DeprecatedFrom = -1 })),
+                     ("algorithm twice",      Small with { Algorithms = [algorithm, algorithm] }),
+                     ("uppercase key",        Key(key with { KeyId = new String('A', 64) })),
+                     ("key with a newline",   Key(key with { KeyId = key.KeyId + "\n" })),
+                     ("no time of validity",  Key(key with { ValidUntil = 10 })),
+                     ("negative revocation",  Key(key with { RevokedFrom = -1 })),
+                     ("key twice",            Small with { Keys = [key, key] }) })
+            Assert.Throws<ArgumentException>(() => new PolicyTimeline(policy), name);
+    }
 }

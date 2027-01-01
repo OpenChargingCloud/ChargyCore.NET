@@ -212,6 +212,33 @@ namespace cloud.charging.open.chargy.tests.IO
 
         #endregion
 
+        #region PublicKeyFilesOfEitherKindBecomeOneLookup(Fixtures)
+
+        /// <summary>
+        /// Keys without any charging data are shown as keys, whether they arrived as
+        /// PEM or as ".chargy" files. The port of "PublicKeyFiles.tests.ts".
+        /// </summary>
+        [TestCase("Testdata-2020-02/0024b1000002e300_2-publicKey.chargy")]
+        [TestCase("Testdata-2020-02/0024b1000002e300_2-publicKey_minimal.chargy")]
+        [TestCase("Testdata-2020-02/0024b1000002e300_2-publicKey.chargy",  "Testdata-2020-02/0024b1000002e300_2-publicKey_minimal.chargy")]
+        [TestCase("Testdata-2020-02/0024b1000002e300_2.pem",               "Testdata-2020-02/0024b1000002e300_2-publicKey.chargy")]
+        [TestCase("Testdata-2020-02/0024b1000002e300_2-publicKey.chargy",  "Testdata-2020-02/0024b1000002e300_2.pem")]
+        public async Task PublicKeyFilesOfEitherKindBecomeOneLookup(params String[] Fixtures)
+        {
+
+            var result = await VerifyFixtures(Fixtures.Select(fixture => "ChargePoint/" + fixture));
+
+            Assert.That(result, Is.InstanceOf<PublicKeyLookup>());
+
+            var keys = ((PublicKeyLookup) result).PublicKeys;
+            Assert.That(keys,                                                                    Has.Count.EqualTo(Fixtures.Length));
+            Assert.That(keys.Select(key => key.Value.ToLowerInvariant()).Distinct().Single(),    Does.StartWith("04d4c176108baa68"));
+            Assert.That(keys.SelectMany(key => key.Identifications),                             Does.Contain("0024b1000002e300_2"));
+
+        }
+
+        #endregion
+
         #region ModernPublicKeyFiles_AreRecognized(Fixture, OID, Algorithm, KeyType, KeyLength)
 
         /// <summary>

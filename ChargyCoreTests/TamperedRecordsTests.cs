@@ -424,6 +424,139 @@ namespace cloud.charging.open.chargy.tests
         #endregion
 
 
+#region SaysWhatIsMissing(Format, Missing, Status, Signature, PublicKey, Readings)
+
+        private static readonly Dictionary<String, Change> missing = new() {
+            { "noKeys",      (_, _, _, record)      => EveryKeyList(record, keys => keys.Clear())                                                               },
+            { "shortKey",    (_, _, _, record)      => EveryKeyList(record, keys => SetValue(keys, _ => "aabb"))                                                },
+            { "offCurve",    (_, _, _, record)      => EveryKeyList(record, keys => SetValue(keys, key => "04" + String.Concat(Enumerable.Repeat("01", (key.Length - 2) / 2)))) },
+            { "otherMeter",  (measurement, _, _, _) => measurement["energyMeterId"] = "NONEXISTENT"                                                             },
+            { "oneReading",         (_, readings, _, _)    => readings[^1].Remove()                                                                                    },
+            { "noReadings",       (_, _, session, _)     => session["measurements"] = new JArray()                                                                   }
+        };
+
+        private static void EveryKeyList(JObject Record, Action<JArray> Change)
+        {
+            foreach (var keys in Record.DescendantsAndSelf().OfType<JObject>().Select(item => item["publicKeys"]).OfType<JArray>().ToArray())
+                Change(keys);
+        }
+
+        private static void SetValue(JArray Keys, Func<String, String> Change)
+        {
+            foreach (var key in Keys.OfType<JObject>())
+                key["value"] = Change(key["value"]!.Value<String>()!);
+        }
+
+        /// <summary>
+        /// A record without its keys, with keys that are none, that names a meter it
+        /// does not describe, or without one or all of its readings. The documents of
+        /// OCMF, EDL40 and PCDF carry their own key.
+        /// </summary>
+        [TestCase("Alfen",        "noKeys",       "InvalidSignature",                "not-evaluated",  "missing",        "PublicKeyNotFound,PublicKeyNotFound")]
+        [TestCase("Alfen",        "shortKey",     "InvalidSignature",                "not-evaluated",  "invalid",        "InvalidPublicKey,InvalidPublicKey")]
+        [TestCase("Alfen",        "offCurve",     "InvalidSignature",                "not-evaluated",  "invalid",        "InvalidPublicKey,InvalidPublicKey")]
+        [TestCase("Alfen",        "otherMeter",   "InvalidSignature",                "not-evaluated",  "not-evaluated",  "EnergyMeterNotFound,EnergyMeterNotFound")]
+        [TestCase("Alfen",        "oneReading",          "AtLeastTwoMeasurementsRequired",  "not-evaluated",  "not-evaluated",  "")]
+        [TestCase("Alfen",        "noReadings",        "UnknownSessionFormat",            "not-evaluated",  "not-evaluated",  "")]
+        [TestCase("BSM",          "noKeys",       "InvalidSignature",                "not-evaluated",  "missing",        "PublicKeyNotFound,PublicKeyNotFound")]
+        [TestCase("BSM",          "shortKey",     "InvalidSignature",                "not-evaluated",  "invalid",        "InvalidPublicKey,InvalidPublicKey")]
+        [TestCase("BSM",          "offCurve",     "InvalidSignature",                "not-evaluated",  "invalid",        "InvalidPublicKey,InvalidPublicKey")]
+        [TestCase("BSM",          "otherMeter",   "InvalidSignature",                "not-evaluated",  "not-evaluated",  "EnergyMeterNotFound,EnergyMeterNotFound")]
+        [TestCase("BSM",          "oneReading",          "AtLeastTwoMeasurementsRequired",  "not-evaluated",  "not-evaluated",  "")]
+        [TestCase("BSM",          "noReadings",        "UnknownSessionFormat",            "not-evaluated",  "not-evaluated",  "")]
+        [TestCase("ChargePoint",  "noKeys",       "PublicKeyNotFound",               "not-evaluated",  "missing",        "")]
+        [TestCase("ChargePoint",  "offCurve",     "InvalidSignature",                "invalid",        "not-evaluated",  "StartValue,StopValue")]
+        [TestCase("ChargePoint",  "otherMeter",   "InvalidMeasurement",              "not-evaluated",  "not-evaluated",  "InvalidMeasurement,InvalidMeasurement")]
+        [TestCase("ChargePoint",  "oneReading",          "AtLeastTwoMeasurementsRequired",  "not-evaluated",  "not-evaluated",  "")]
+        [TestCase("ChargePoint",  "noReadings",        "ValidSignature",                  "valid",          "used",           "")]
+        [TestCase("EDL",          "noKeys",       "InvalidSignature",                "not-evaluated",  "missing",        "PublicKeyNotFound,PublicKeyNotFound")]
+        [TestCase("EDL",          "shortKey",     "InvalidSignature",                "not-evaluated",  "invalid",        "InvalidPublicKey,InvalidPublicKey")]
+        [TestCase("EDL",          "offCurve",     "InvalidSignature",                "not-evaluated",  "invalid",        "InvalidPublicKey,InvalidPublicKey")]
+        [TestCase("EDL",          "otherMeter",   "InvalidSignature",                "not-evaluated",  "not-evaluated",  "EnergyMeterNotFound,EnergyMeterNotFound")]
+        [TestCase("EDL",          "oneReading",          "AtLeastTwoMeasurementsRequired",  "not-evaluated",  "not-evaluated",  "")]
+        [TestCase("EDL",          "noReadings",        "UnknownSessionFormat",            "not-evaluated",  "not-evaluated",  "")]
+        [TestCase("EDL40",        "noKeys",       "ValidSignature",                  "valid",          "used",           "ValidSignature,ValidSignature")]
+        [TestCase("EDL40",        "shortKey",     "ValidSignature",                  "valid",          "used",           "ValidSignature,ValidSignature")]
+        [TestCase("EDL40",        "offCurve",     "ValidSignature",                  "valid",          "used",           "ValidSignature,ValidSignature")]
+        [TestCase("EDL40",        "otherMeter",   "InvalidSignature",                "not-evaluated",  "not-evaluated",  "InvalidMeasurement,InvalidMeasurement")]
+        [TestCase("EDL40",        "oneReading",          "ValidSignature",                  "valid",          "used",           "ValidSignature")]
+        [TestCase("EDL40",        "noReadings",        "InvalidSessionFormat",            "not-evaluated",  "not-evaluated",  "")]
+        [TestCase("EMH",          "noKeys",       "InvalidSignature",                "not-evaluated",  "missing",        "PublicKeyNotFound,PublicKeyNotFound")]
+        [TestCase("EMH",          "shortKey",     "InvalidSignature",                "not-evaluated",  "invalid",        "InvalidPublicKey,InvalidPublicKey")]
+        [TestCase("EMH",          "offCurve",     "InvalidSignature",                "not-evaluated",  "invalid",        "InvalidPublicKey,InvalidPublicKey")]
+        [TestCase("EMH",          "otherMeter",   "InvalidSignature",                "not-evaluated",  "not-evaluated",  "EnergyMeterNotFound,EnergyMeterNotFound")]
+        [TestCase("EMH",          "oneReading",          "AtLeastTwoMeasurementsRequired",  "not-evaluated",  "not-evaluated",  "")]
+        [TestCase("EMH",          "noReadings",        "UnknownSessionFormat",            "not-evaluated",  "not-evaluated",  "")]
+        [TestCase("Mennekes",     "noKeys",       "InvalidSignature",                "not-evaluated",  "missing",        "PublicKeyNotFound,PublicKeyNotFound")]
+        [TestCase("Mennekes",     "shortKey",     "InvalidSignature",                "not-evaluated",  "invalid",        "InvalidPublicKey,InvalidPublicKey")]
+        [TestCase("Mennekes",     "offCurve",     "InvalidSignature",                "not-evaluated",  "invalid",        "InvalidPublicKey,InvalidPublicKey")]
+        [TestCase("Mennekes",     "otherMeter",   "InvalidSignature",                "not-evaluated",  "not-evaluated",  "EnergyMeterNotFound,EnergyMeterNotFound")]
+        [TestCase("Mennekes",     "oneReading",          "AtLeastTwoMeasurementsRequired",  "not-evaluated",  "not-evaluated",  "")]
+        [TestCase("Mennekes",     "noReadings",        "UnknownSessionFormat",            "not-evaluated",  "not-evaluated",  "")]
+        [TestCase("OCMF",         "noKeys",       "ValidSignature",                  "valid",          "used",           "ValidSignature,ValidSignature,ValidSignature")]
+        [TestCase("OCMF",         "shortKey",     "ValidSignature",                  "valid",          "used",           "ValidSignature,ValidSignature,ValidSignature")]
+        [TestCase("OCMF",         "offCurve",     "ValidSignature",                  "valid",          "used",           "ValidSignature,ValidSignature,ValidSignature")]
+        [TestCase("OCMF",         "otherMeter",   "InvalidMeasurement",              "not-evaluated",  "not-evaluated",  "InvalidMeasurement,InvalidMeasurement,InvalidMeasurement")]
+        [TestCase("OCMF",         "oneReading",          "ValidSignature",                  "valid",          "used",           "ValidSignature,ValidSignature")]
+        [TestCase("OCMF",         "noReadings",        "Unvalidated",                     "not-evaluated",  "not-evaluated",  "")]
+        [TestCase("PCDF",         "noKeys",       "ValidSignature",                  "valid",          "used",           "ValidSignature")]
+        [TestCase("PCDF",         "otherMeter",   "InvalidMeasurement",              "not-evaluated",  "not-evaluated",  "InvalidMeasurement")]
+        [TestCase("PCDF",         "oneReading",          "InvalidSessionFormat",            "not-evaluated",  "not-evaluated",  "")]
+        [TestCase("PCDF",         "noReadings",        "InvalidSessionFormat",            "not-evaluated",  "not-evaluated",  "")]
+        public async Task SaysWhatIsMissing(String Format, String Missing, String Status, String Signature, String PublicKey, String Readings)
+        {
+
+            var record      = await Changed(Format, missing[Missing]);
+            var session     = record.ChargingSessions[0];
+            var dimensions  = session.Dimensions!;
+            var statuses    = session.Measurements.SelectMany(measurement => measurement.Values).Select(value => value.Result?.Status);
+
+            Assert.Multiple(() => {
+                Assert.That(StatusOf(record)?.ToString(),  Is.EqualTo(Status), VerificationReport.Format(record));
+                Assert.That(dimensions.Signature,          Is.EqualTo(Signature));
+                Assert.That(dimensions.PublicKey,          Is.EqualTo(PublicKey));
+
+                // Without a check of the readings upstream leaves their status out.
+                Assert.That(statuses.Any(status => status is not null && status != VerificationResult.Unvalidated) ? String.Join(",", statuses) : "",
+                            Is.EqualTo(Readings));
+            });
+
+        }
+
+        #endregion
+
+        #region DoesNotKeepTheResultARecordClaimsForASeries(Format)
+
+        /// <summary>
+        /// The result of a series is a result of this run, or it is none.
+        /// </summary>
+        [TestCase("Alfen")]
+        [TestCase("BSM")]
+        [TestCase("ChargePoint")]
+        [TestCase("EDL")]
+        [TestCase("EDL40")]
+        [TestCase("EMH")]
+        [TestCase("Mennekes")]
+        [TestCase("OCMF")]
+        [TestCase("PCDF")]
+        public async Task DoesNotKeepTheResultARecordClaimsForASeries(String Format)
+        {
+
+            var record = await Changed(Format, (measurement, readings, _, _) => {
+                             measurement["verificationResult"] = new JObject { ["status"] = "ValidSignature" };
+                             Add(readings[^1], "value", 100);
+                         });
+
+            Assert.That(record.ChargingSessions[0].Measurements[0].VerificationResult?.Status,
+                        Is.Not.EqualTo(VerificationResult.ValidSignature));
+
+            Assert.That(record.ToJSON()["chargingSessions"]![0]!["measurements"]![0]!["verificationResult"]?["status"]?.Value<String>(),
+                        Is.Not.EqualTo("ValidSignature"));
+
+        }
+
+        #endregion
+
         #region NamesTheUnitAsTheReason()
 
         [Test]
@@ -455,6 +588,7 @@ namespace cloud.charging.open.chargy.tests
                 Assert.That(result?.Status,                                            Is.EqualTo(SessionVerificationResult.InvalidMeasurement));
                 Assert.That(result?.Errors.Select(error => error.Code),                Is.EqualTo(new[] { "Verification_SignatureMismatch" }));
                 Assert.That(ReadingsOf(record).Select(value => value.Result?.Status),  Is.EqualTo(new VerificationResult?[] { VerificationResult.StartValue, VerificationResult.InvalidMeasurement }));
+                Assert.That(record.ChargingSessions[0].Dimensions?.Signature,          Is.EqualTo("not-evaluated"));
             });
 
         }

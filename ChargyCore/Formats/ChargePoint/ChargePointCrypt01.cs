@@ -90,8 +90,18 @@ namespace cloud.charging.open.chargy.Formats.ChargePoint
                 var publicKeyId  = ChargingSession.EVSEId?.Replace(":", "").Replace("-", "_");
 
                 var publicKeys   = ChargingSession.CTR.PublicKeys.
-                                       Where(publicKey => publicKey.Identifications.Contains(publicKeyId)).
+                                       Where(publicKey => IsKeyOf(publicKey, publicKeyId)).
                                        ToArray();
+
+                // Two different keys for one EVSE contradict each other. Which of them
+                // fits the signature must not decide which claim is believed.
+                if (publicKeys.Select(publicKey => publicKey.Value.ToLowerInvariant()).Distinct().Count() > 1)
+                    return new SessionCryptoResult(SessionVerificationResult.InvalidPublicKey).
+                               AddError(new Error(
+                                            I18N.GetMultilanguageText("Conflicting ChargePoint keys"),
+                                            SeverityLevel.High,
+                                            "AMBIGUOUS_EXTERNAL_KEY"
+                                        ));
 
                 // No key claims this EVSE, so every available key is tried instead.
                 // A key that verifies the document proves it belongs to it, whatever
@@ -216,6 +226,23 @@ namespace cloud.charging.open.chargy.Formats.ChargePoint
 
         #endregion
 
+
+        #region (private, static) IsKeyOf(PublicKey, EVSEName)
+
+        /// <summary>
+        /// Whether a public key is the one of the given EVSE: by the EVSE its subject
+        /// names, or by the identification of the key when the subject names none.
+        /// </summary>
+        /// <param name="PublicKey">A public key.</param>
+        /// <param name="EVSEName">The EVSE identification as the key files write it.</param>
+        private static Boolean IsKeyOf(PublicKey PublicKey, String? EVSEName)
+
+            => EVSEName is not null &&
+               ((PublicKey.Subject as JObject)?.Property("EVSEId") is { } subject
+                    ? SignedReadings.TextOf(subject.Value) == EVSEName
+                    : PublicKey.Id                         == EVSEName);
+
+        #endregion
 
         #region (private) MarkUnsignedReadings(ChargingSession, PlainText)
 

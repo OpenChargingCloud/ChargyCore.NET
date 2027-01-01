@@ -226,6 +226,87 @@ namespace cloud.charging.open.chargy.tests.EV
 
         #endregion
 
+        #region NoChangedByteOfACOSERecordSurvives()
+
+        /// <summary>
+        /// A changed byte is noticed in the signature or in the countersignature, and
+        /// a part of a message is no message.
+        /// </summary>
+        [Test]
+        public void NoChangedByteOfACOSERecordSurvives()
+        {
+
+            var original          = ReadBinaryFixture("CTR-EV/confirmation-countersigned.cose");
+            var keys              = LoadJSONFixture("confirmation-countersigned.keys.json");
+            var evPublicKey       = COSEKey.Parse(Convert.FromHexString(keys["evPublicKeyCborHex"]!.     Value<String>()!));
+            var stationPublicKey  = COSEKey.Parse(Convert.FromHexString(keys["stationPublicKeyCborHex"]!.Value<String>()!));
+
+            Assert.That(EVMetrologicalCBOR.VerifyEVObjectCOSE(original, evPublicKey, stationPublicKey).CountersignatureVerified, Is.True);
+            Assert.That(EVMetrologicalCBOR.VerifyEVObjectCOSE(original, stationPublicKey).Verified,                              Is.False);
+            Assert.That(EVMetrologicalCBOR.VerifyEVObjectCOSE(original, evPublicKey, evPublicKey).CountersignatureVerified,      Is.Not.True);
+
+            Assert.Multiple(() => {
+                for (var index = 0; index < original.Length; index++)
+                {
+
+                    var changed = (Byte[]) original.Clone();
+                    changed[index] ^= 1;
+
+                    var result  = EVMetrologicalCBOR.VerifyEVObjectCOSE(changed, evPublicKey, stationPublicKey);
+                    Assert.That(result.Verified && result.CountersignatureVerified == true, Is.False, $"byte {index}");
+                    Assert.That(EVMetrologicalCBOR.VerifyEVObjectCOSE(original[..index], evPublicKey).Verified, Is.False, $"length {index}");
+
+                }
+            });
+
+        }
+
+        #endregion
+
+        #region ABrokenStructureIsNoException(Path)
+
+        /// <summary>
+        /// Whatever stands in the place of a part of the evidence, the import says
+        /// something about it and does not fail.
+        /// </summary>
+        [TestCase("evMeasurements")]
+        [TestCase("evMeasurements[0].values")]
+        [TestCase("evMeasurements[0].values[0].value")]
+        [TestCase("evMeasurements[0].values[0].signatures[0]")]
+        [TestCase("clockComparisons")]
+        [TestCase("clockComparisons[0].evClock")]
+        [TestCase("clockComparisons[0].values[0].offset")]
+        [TestCase("evConfirmations[0].stationReadingRef")]
+        [TestCase("evConfirmations[0].signatures[0]")]
+        [TestCase("evReconciliation.directions")]
+        [TestCase("scheduledReadingRequests[0]")]
+        [TestCase("legallyRelevantLogMessages")]
+        public async Task ABrokenStructureIsNoException(String Path)
+        {
+
+            foreach (var value in new[] { "null", "5", "\"x\"", "[]", "{}", "[[null]]", "\"1e999999999999 kWh\"" })
+            {
+
+                var record  = LoadJSONFixture("full-session-ctr-ev.json");
+                record["chargingSessions"]![0]!["legallyRelevantLogMessages"] ??= new JArray();
+                var place   = record["chargingSessions"]![0]!.SelectToken(Path);
+                Assert.That(place, Is.Not.Null, Path);
+                place!.Replace(JToken.Parse(value));
+
+                var result  = await Verify([ new FileInfo("record.json", System.Text.Encoding.UTF8.GetBytes(record.ToString()), "application/json") ]);
+
+                // A damaged part never improves the verdict on the whole.
+                if (result is ChargeTransparencyRecord read)
+                    Assert.That(read.ChargingSessions, Is.Not.Empty, $"{Path} = {value}");
+                else
+                    Assert.That((result as SessionCryptoResult)?.Exception, Is.Null.Or.Not.InstanceOf<NullReferenceException>().And.Not.InstanceOf<InvalidCastException>(), $"{Path} = {value}");
+
+            }
+
+        }
+
+        #endregion
+
         #region CoversDurationEnergyFormattingAndMalformedHeaderBranches()
 
         /// <summary>

@@ -447,6 +447,64 @@ namespace cloud.charging.open.chargy.tests
 
         #endregion
 
+        #region ECDSA_scalars_are_checked_against_the_order(Algorithm, Order)
+
+        /// <summary>
+        /// A signature of 0, n or more is none, and s + n is not another spelling of s.
+        /// The other solution n - s is a valid signature of the same text: energy meters
+        /// write both, and ECDSA itself does not prefer one. ChargyCore.RS states the same.
+        /// </summary>
+        [TestCase("ECDSA-P256",      "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551")]
+        [TestCase("ECDSA-P384",      "ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973")]
+        [TestCase("ECDSA-secp256k1", "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141")]
+        public void ECDSA_scalars_are_checked_against_the_order(String Algorithm, String Order)
+        {
+
+            static System.Numerics.BigInteger Number(ReadOnlySpan<Byte> bytes) => new (bytes, isUnsigned: true, isBigEndian: true);
+
+            var suite    = SignatureSuites.Get(Algorithm);
+            var keyPair  = suite.GenerateKeyPair();
+            var message  = "measurement"u8.ToArray();
+            var n        = Number(Convert.FromHexString(Order));
+            var size     = Order.Length / 2;
+
+            static Byte[] Integer(System.Numerics.BigInteger value)
+            {
+                var bytes = value.ToByteArray(isBigEndian: true);
+                return [ 2, (Byte) bytes.Length, .. bytes ];
+            }
+
+            static Byte[] DER(System.Numerics.BigInteger r, System.Numerics.BigInteger s)
+            {
+                Byte[] content = [ .. Integer(r), .. Integer(s) ];
+                return [ 0x30, (Byte) content.Length, .. content ];
+            }
+
+            var der       = suite.Sign(message, keyPair.PrivateKey);
+            var rLength   = der[3];
+            var r         = Number(der.AsSpan(4, rLength));
+            var s         = Number(der.AsSpan(6 + rLength));
+
+            Boolean Verifies(System.Numerics.BigInteger R, System.Numerics.BigInteger S) => suite.Verify(message, DER(R, S), keyPair.PublicKey);
+
+            Assert.Multiple(() => {
+                Assert.That(size,                       Is.EqualTo(n.GetByteCount(isUnsigned: true)));
+                Assert.That(Verifies(r,      s),        Is.True);
+                Assert.That(Verifies(r,      n - s),    Is.True);
+                Assert.That(Verifies(r,      s + 1),    Is.False);
+                Assert.That(Verifies(r,      0),        Is.False);
+                Assert.That(Verifies(r,      n),        Is.False);
+                Assert.That(Verifies(r,      s + n),    Is.False);
+                Assert.That(Verifies(r,      s - n),    Is.False);
+                Assert.That(Verifies(0,      s),        Is.False);
+                Assert.That(Verifies(n,      s),        Is.False);
+                Assert.That(Verifies(r + n,  s),        Is.False);
+            });
+
+        }
+
+        #endregion
+
         #region ECDSA_verifies_a_signature_over_a_precomputed_hash()
 
         [Test]

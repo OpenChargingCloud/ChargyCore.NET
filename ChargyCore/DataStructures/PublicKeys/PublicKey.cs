@@ -115,6 +115,12 @@ namespace cloud.charging.open.chargy
         public String?                             Y            { get; } = Y;
 
         /// <summary>
+        /// The optional identification of this key, its JSON-LD "@id". A key file is
+        /// identified by its name.
+        /// </summary>
+        public String?                             Id                      { get; init; }
+
+        /// <summary>
         /// The certificate role of this key (CTR-EV), e.g. "iso15118-20-vehicle",
         /// "iso15118-2-contract", "oem-measurement" or "station".
         /// </summary>
@@ -234,6 +240,9 @@ namespace cloud.charging.open.chargy
                             x,
                             y
                         ) {
+                            Id                    = JSON["@id"]?.Type == JTokenType.String
+                                                        ? JSON["@id"]!.Value<String>()
+                                                        : null,
                             CertificateRole       = JSON["certificateRole"]?.Type == JTokenType.String
                                                         ? JSON["certificateRole"]!.Value<String>()
                                                         : null,
@@ -307,6 +316,9 @@ namespace cloud.charging.open.chargy
         {
 
             var json = new JObject();
+
+            if (Id         is not null)
+                json.Add(new JProperty("@id",         Id));
 
             if (Context.Count == 1)
                 json.Add(new JProperty("@context",    Context[0]));

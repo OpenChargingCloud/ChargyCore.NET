@@ -111,4 +111,107 @@ public class EnergyNormalizationTests : AChargyTests
             Assert.That(changedCode.Issue,    Is.EqualTo("ENERGY_UNIT_CONFLICT"));
         });
     }
+
+    // tests/EnergyNormalization.tests.ts:37: the DLMS code beside a unit never changes what the unit says.
+    [TestCase("Wh",         30, "3600")]
+    [TestCase("WATT_HOUR",  30, "3600")]
+    [TestCase("kWh",        30, "3600000")]
+    [TestCase("MWh",        30, "3600000000")]
+    [TestCase("mWh",        30, "3.6")]
+    [TestCase("J",          22, "1")]
+    [TestCase("kJ",         25, "1000")]
+    [TestCase("MJ",         25, "1000000")]
+    [TestCase("mJ",         25, "0.001")]
+    [TestCase(null,         30, "3600")]
+    [TestCase(null,         22, "1")]
+    [TestCase(null,         25, "1")]
+    public void ConvertsEveryEnergyUnitWithItsDLMSCode(String? unit, Int32 code, String joules)
+        => Assert.That(EnergyQuantities.StationEnergyJoules("1", unit, 0, code)?.ToFixed(), Is.EqualTo(joules));
+
+    [TestCase(null,   null, "ENERGY_UNIT_MISSING")]
+    [TestCase("",     null, "ENERGY_UNIT_MISSING")]
+    [TestCase("mwh",  30,   "ENERGY_UNIT_AMBIGUOUS")]
+    [TestCase("mj",   25,   "ENERGY_UNIT_AMBIGUOUS")]
+    [TestCase("W",    30,   "ENERGY_UNIT_UNKNOWN")]
+    [TestCase("kWh",  27,   "ENERGY_UNIT_UNKNOWN")]
+    [TestCase("J",    30,   "ENERGY_UNIT_CONFLICT")]
+    [TestCase("Wh",   25,   "ENERGY_UNIT_CONFLICT")]
+    public void SaysWhatIsWrongWithAUnit(String? unit, Int32? code, String issue)
+    {
+        Assert.That(EnergyQuantities.NormalizeEnergy("1", unit, 0, code).Issue,     Is.EqualTo(issue));
+        Assert.That(EnergyQuantities.StationEnergyJoules("1", unit, 0, code),     Is.Null);
+    }
+
+    private static JObject Register(JToken scale, params String[] values)
+        => new() { ["energyMeterId"] = "test", ["name"] = "ENERGY_TOTAL", ["obis"] = "1-0:1.8.0", ["scale"] = scale, ["unit"] = "WATT_HOUR", ["unitEncoded"] = 30,
+                   ["values"] = new JArray(values.Select(value => new JObject { ["timestamp"] = "2026-01-01T00:00:00Z", ["value"] = value })) };
+
+    // tests/EnergyNormalization.tests.ts:56.
+    [Test]
+    public void SubtractsExactlyAndAppliesTheScaleOnce()
+    {
+        var n       = new String('9', 220);
+        var values  = new[] { n + ".000000001", n + ".000000002" };
+        var scaled  = Register(-1, values);
+        scaled["alreadyScaled"] = true;
+        var fraction = Register(0.5, values);
+        Assert.Multiple(() => {
+            Assert.That(EnergyQuantities.StationDeltaEnergy(new(), Register(-1, values)).Joules?.ToFixed(),                     Is.EqualTo("0.00000036"));
+            Assert.That(EnergyQuantities.StationDeltaEnergy(new(), Register( 2, values)).Joules?.ToFixed(),                     Is.EqualTo("0.00036"));
+            Assert.That(EnergyQuantities.StationDeltaEnergy(new(), scaled).Joules?.ToFixed(),                                   Is.EqualTo("0.0000036"));
+            Assert.That(EnergyQuantities.StationReadingEnergy(new(), fraction, (JObject) fraction["values"]![1]!).Issue,        Is.EqualTo("ENERGY_INVALID_SCALE"));
+            // One reading that is no number stands between two that are. It is not skipped.
+            Assert.That(EnergyQuantities.StationDeltaEnergy(new(), Register(-1, values[0], "NaN", values[1])).Issue,            Is.EqualTo("ENERGY_INVALID_VALUE"));
+            Assert.That(EnergyQuantities.StationDeltaEnergy(new(), Register(-1, values[0], "NaN", values[1])).Joules,           Is.Null);
+        });
+    }
+
+    [Test]
+    public void AnEnergyOutsideTheBoundsOfMetrologicalCBORIsNone()
+    {
+        var digits   = EnergyQuantities.MaxMantissaDigits;
+        var exponent = EnergyQuantities.MaxDecimalExponent;
+        Assert.Multiple(() => {
+            Assert.That(EnergyQuantities.StationEnergyJoules("1", "J", 0)?.ToFixed(),                       Is.EqualTo("1"));
+            Assert.That(EnergyQuantities.StationEnergyJoules("1", "J", exponent + 1),                       Is.Null);
+            Assert.That(EnergyQuantities.StationEnergyJoules(new String('9', digits),     "J",  0),         Is.Not.Null);
+            Assert.That(EnergyQuantities.StationEnergyJoules(new String('9', digits + 1), "J",  0),         Is.Null);
+            Assert.That(EnergyQuantities.StationEnergyJoules(new String('9', digits),     "Wh", 0),         Is.Null);
+            Assert.That(EnergyQuantities.StationEnergyJoules("1", "mJ", -exponent),                         Is.Null);
+            Assert.That(EnergyQuantities.StationEnergyJoules("NaN", "Wh", 0),                               Is.Null);
+        });
+    }
+
+    // tests/EnergyNormalization.tests.ts:100.
+    [Test]
+    public async Task TheUnitOfTheLastReadingIsCheckedOnItsOwn()
+    {
+        var json    = ReadTextFixture("chargeIT/chargeIT-Testdata-02.chargy");
+        var last    = json.LastIndexOf("WATT_HOUR", StringComparison.Ordinal);
+        var report  = await Audit.VerificationReport.Create([ new FileInfo("test.chargy", System.Text.Encoding.UTF8.GetBytes(json[..last] + "kWh" + json[(last + 9)..])) ], ValidationRules.Default);
+        var series  = report.ToJSON()["sessions"]!.Single()["measurements"]!.Single();
+        Assert.Multiple(() => {
+            Assert.That((String?) series["readings"]![0]!["energy"],                    Is.EqualTo("39701160 J"));
+            Assert.That(series["readings"]![1]!["errorCodes"]!.Values<String>(),        Does.Contain("ENERGY_UNIT_CONFLICT"));
+            Assert.That(series["energyDelta"]!.Type,                                    Is.EqualTo(JTokenType.Null));
+        });
+    }
+
+    // tests/EnergyNormalization.tests.ts:113.
+    [TestCase("WATT_HOUR", "EV_CONFIRMATION_ORIGINAL_UNAVAILABLE")]
+    [TestCase("J",         "EV_CONFIRMATION_STATION_READING_NOT_FOUND")]
+    public void AConfirmationNeverMatchesAReadingWhoseUnitsDisagree(String unit, String code)
+    {
+        var station = Register(-1, "6484");
+        station["energyMeterId"] = "meter";
+        station["unit"]          = unit;
+        var confirmation = new JObject {
+            ["@id"] = "confirmation", ["timestamp"] = "2026-01-01T00:00:00Z", ["decision"] = "accepted",
+            ["stationReadingRef"] = new JObject { ["energyMeterId"] = "meter", ["reading"] = "2334240 J", ["timestamp"] = "2026-01-01T00:00:00Z",
+                                                  ["rawPayloadHash"] = "sha256:" + new String('0', 64) }
+        };
+        var session = new JObject { ["@id"] = "test", ["measurements"] = new JArray(station), ["evConfirmations"] = new JArray(confirmation) };
+        var result  = EVMeasurementVerification.VerifySessionEVData(session, new JObject());
+        Assert.That(result!.EVConfirmationResults!.Single().Findings.Select(finding => finding.Code), Does.Contain(code));
+    }
 }

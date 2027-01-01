@@ -280,4 +280,56 @@ public class TimeQuorumTests
         Assert.That((Int64?)report["measurements"]![0]!["atProof"]!["at"], Is.EqualTo(T + 4));
         Assert.That((String?)report["timeDecisions"]!.First(d => (String?)d["ruleId"] == "Time.Target")["result"], Is.EqualTo("supported"));
     }
+
+    /// <summary>Every byte of a token counts, and a part of one is none, as in audit/rfc3161.rs of ChargyCore.RS.</summary>
+    [Test]
+    public void EveryChangedByteOfAnRFC3161TokenIsFound()
+    {
+        var certificate = AChargyTests.ReadBinaryFixture("time/ec-tsa.der");
+        var token       = AChargyTests.ReadBinaryFixture("time/ec-response.tsr");
+        var data        = AChargyTests.ReadBinaryFixture("time/ec-request.json");
+        Assert.DoesNotThrow(() => RFC3161.VerifyToken(token, data, certificate, "1.2.3.4.1"));
+        Assert.Throws<InvalidDataException>(() => RFC3161.VerifyToken(token, "other"u8.ToArray(), certificate, "1.2.3.4.1"));
+        Assert.Throws<InvalidDataException>(() => RFC3161.VerifyToken(token, data, certificate, "1.2.3.4.2"));
+        Assert.Multiple(() => {
+            for (var index = 0; index < token.Length; index++)
+            {
+                var changed = (Byte[]) token.Clone();
+                changed[index] ^= 1;
+                Assert.Catch(() => RFC3161.VerifyToken(changed, data, certificate, "1.2.3.4.1"));
+                Assert.Catch(() => RFC3161.VerifyToken(token[..index], data, certificate, "1.2.3.4.1"));
+            }
+            for (var length = 0; length < certificate.Length; length++)
+                Assert.Catch(() => RFC3161.KeyId(certificate[..length]));
+        });
+    }
+
+    /// <summary>The time of a certificate has exactly one spelling. All of these have the length of the original.</summary>
+    [TestCase("270229120000Z", false)]
+    [TestCase("280229120000Z", true)]
+    [TestCase("281301120000Z", false)]
+    [TestCase("280101250000Z", false)]
+    [TestCase("280101126000Z", false)]
+    [TestCase("2801011200000", false)]
+    [TestCase("28010112+0100", false)]
+    [TestCase("28010112000.Z", false)]
+    [TestCase("500101000000Z", true)]
+    public void TheTimeOfACertificateIsReadStrictly(String time, Boolean accepted)
+    {
+        var certificate = AChargyTests.ReadBinaryFixture("time/ec-tsa.der");
+        var index       = certificate.AsSpan().IndexOf("361209133356Z"u8);
+        Assert.That(index, Is.GreaterThan(0));
+        System.Text.Encoding.ASCII.GetBytes(time).CopyTo(certificate, index);
+        if (accepted) Assert.DoesNotThrow(() => RFC3161.KeyId(certificate));
+        else          Assert.Throws<InvalidDataException>(() => RFC3161.KeyId(certificate));
+    }
+
+    [TestCase(" B")]
+    [TestCase("")]
+    public async Task AHolderNeedsAProperName(String holder)
+    {
+        var authorities = Options.TimeQuorum!.Authorities.ToArray();
+        authorities[1]  = authorities[1] with { Holder = holder };
+        await Assert.CatchAsync(() => Verify(first!, Options with { TimeQuorum = Options.TimeQuorum with { Authorities = authorities } }));
+    }
 }

@@ -186,6 +186,32 @@ namespace cloud.charging.open.chargy.tests.Formats
 
         #endregion
 
+        #region PTBKnowsTheOlderNamesOfAnAddress()
+
+        /// <summary>tests/PTBContainer.tests.ts:217: older containers say "town" and "zipCode".</summary>
+        [Test]
+        public async Task PTBKnowsTheOlderNamesOfAnAddress()
+        {
+
+            var container = ChargyLib.ParseJSON(ReadTextFixture("PTBContainer/ptb-ocmf-testdata-01.json"));
+            container["address"] = new JObject { ["street"] = "Testweg", ["zipCode"] = "10115", ["town"] = "Berlin" };
+
+            var record  = (ChargeTransparencyRecord) await Verify([ new FileInfo("ptb.json", System.Text.Encoding.UTF8.GetBytes(container.ToString()), "application/json") ]);
+            var address = record.ChargingStations[0].Address;
+
+            Assert.That((address?.Street, address?.PostalCode, address?.City), Is.EqualTo(("Testweg", "10115", "Berlin")));
+
+            // The newer names win when a container has both.
+            container["address"]!["postalCode"] = "20095";
+            container["address"]!["city"]       = "Hamburg";
+            record  = (ChargeTransparencyRecord) await Verify([ new FileInfo("ptb.json", System.Text.Encoding.UTF8.GetBytes(container.ToString()), "application/json") ]);
+            address = record.ChargingStations[0].Address;
+            Assert.That((address?.PostalCode, address?.City), Is.EqualTo(("20095", "Hamburg")));
+
+        }
+
+        #endregion
+
         #region PTBReportsEveryContainerViolationAtOnce()
 
         /// <summary>

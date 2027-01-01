@@ -442,6 +442,98 @@ namespace cloud.charging.open.chargy.tests
         #endregion
 
 
+        #region EveryAlgorithmSignsADocument(SuiteName, Algorithm, params KeyIdGeneration)
+
+        /// <summary>
+        /// A document may be signed with every algorithm, and name its keys with
+        /// every digest. A changed document, another key and a changed key id are
+        /// noticed with each of them.
+        /// </summary>
+        [TestCase("ECDSA-P256",  "ECDSA-secp256r1-SHA256",  "raw", "SHA-256", "hex")]
+        [TestCase("ECDSA-P384",  "ECDSA-secp384r1-SHA384",  "raw", "SHA-384", "base64")]
+        [TestCase("ECDSA-P521",  "ECDSA-secp521r1-SHA512",  "raw", "SHA-512", "base64")]
+        [TestCase("Ed25519",     "EdDSA-Ed25519",           "raw", "base64")]
+        [TestCase("Ed448",       "EdDSA-Ed448",             "raw", "base64")]
+        [TestCase("ML-DSA-44",   "ML-DSA-44",               "raw", "base64")]
+        [TestCase("ML-DSA-65",   "ML-DSA-65",               "raw", "SHA-512", "hex")]
+        [TestCase("ML-DSA-87",   "ML-DSA-87",               "raw", "base64")]
+        public void EveryAlgorithmSignsADocument(String SuiteName, String Algorithm, params String[] KeyIdGeneration)
+        {
+
+            var suite    = SignatureSuites.Get(SuiteName);
+            var keyPair  = suite.GenerateKeyPair();
+
+            JObject Signed(Byte[] PublicKey)
+            {
+
+                var document = new JObject {
+                                   ["@id"]                      = "document",
+                                   ["keyIdGeneration"]          = new JArray(KeyIdGeneration),
+                                   ["chargingStationOperator"]  = new JObject {
+                                       ["publicKeys"] = new JArray(new JObject {
+                                           ["algorithm"]  = Algorithm,
+                                           ["encodings"]  = new JArray("raw", "base64"),
+                                           ["value"]      = Convert.ToBase64String(PublicKey),
+                                           ["keyUsage"]   = new JArray("signing")
+                                       })
+                                   }
+                               };
+
+                var id = KeyIdGeneration.Contains("SHA-256") ? SHA256.HashData(PublicKey) :
+                         KeyIdGeneration.Contains("SHA-384") ? SHA384.HashData(PublicKey) :
+                         KeyIdGeneration.Contains("SHA-512") ? SHA512.HashData(PublicKey) : PublicKey;
+
+                var signature = suite.Sign(CanonicalJSON.ToUTF8Bytes(document), keyPair.PrivateKey);
+
+                document["signatures"] = new JArray(new JObject {
+                    ["keyId"]       = KeyIdGeneration[^1] == "hex" ? Convert.ToHexString(id) : Convert.ToBase64String(id),
+                    ["algorithm"]   = Algorithm,
+                    ["encodings"]   = new JArray("base64"),
+                    ["value"]       = Convert.ToBase64String(signature),
+                    ["signedData"]  = new JObject { ["excludedProperties"] = new JArray("signatures") }
+                });
+
+                return document;
+
+            }
+
+            static DocumentSignaturesStatus StatusOf(JObject Document)
+                => DocumentSignatures.VerifyDocumentSignatures(Document).Status;
+
+            Assert.That(StatusOf(Signed(keyPair.PublicKey)), Is.EqualTo(DocumentSignaturesStatus.AllValid));
+
+            var changed = Signed(keyPair.PublicKey);
+            changed["@id"] = "another";
+            Assert.That(StatusOf(changed), Is.EqualTo(DocumentSignaturesStatus.NoneValid));
+
+            Assert.That(StatusOf(Signed(suite.GenerateKeyPair().PublicKey)), Is.EqualTo(DocumentSignaturesStatus.NoneValid));
+
+            var unknown = Signed(keyPair.PublicKey);
+            unknown["signatures"]![0]!["keyId"] = "missing";
+            Assert.That(DocumentSignatures.VerifyDocumentSignatures(unknown).Signatures.Single().Status, Is.EqualTo(DocumentSignatureStatus.UnknownPublicKey));
+
+        }
+
+        #endregion
+
+        #region AnUnknownCanonicalizationIsNotSupported()
+
+        [Test]
+        public void AnUnknownCanonicalizationIsNotSupported()
+        {
+            var document = ChargyLib.ParseJSON("""
+                           {
+                               "@id": "document",
+                               "chargingStationOperator": { "publicKeys": [ { "algorithm": "", "encodings": [ "hex" ], "value": "aa" } ] },
+                               "signatures": [ { "keyId": "missing", "algorithm": "ECDSA-secp256r1-SHA256", "encodings": [ "hex" ], "value": "00", "signedData": { "encodings": [ "XML", "UTF-8" ] } } ]
+                           }
+                           """);
+            Assert.That(DocumentSignatures.VerifyDocumentSignatures(document).Signatures.Single().Status, Is.EqualTo(DocumentSignatureStatus.UnsupportedAlgorithm));
+            Assert.That(DocumentSignatures.VerifyDocumentSignaturesWithKeys(new JObject { ["@id"] = "u" }, []).Status, Is.EqualTo(DocumentSignaturesStatus.Unsigned));
+        }
+
+        #endregion
+
         #region ACOSEKeySignsADocumentLikeAnyOtherKey(SuiteName, Algorithm)
 
         /// <summary>

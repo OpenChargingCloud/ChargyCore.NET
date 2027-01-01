@@ -179,14 +179,21 @@ namespace cloud.charging.open.chargy.IO
 
             #endregion
 
-            var publicKeys     = CollectPublicKeys   (expandedFiles);
+            // The keys of a container are collected first, whatever the order of its files.
+            var handedOver     = new CompanionKeys();
             var processedFiles = new List<ExtendedFileInfo>();
+
+            CompanionKeys CompanionsOf(FileInfo File)
+                => File.Companions ?? handedOver;
+
+            foreach (var expandedFile in expandedFiles)
+                AddPublicKeyOf(expandedFile, CompanionsOf(expandedFile));
 
             foreach (var expandedFile in expandedFiles)
                 processedFiles.Add(
                     await ProcessFile(
                               expandedFile,
-                              publicKeys,
+                              CompanionsOf(expandedFile),
                               CancellationToken
                           ).ConfigureAwait(false)
                 );
@@ -198,21 +205,37 @@ namespace cloud.charging.open.chargy.IO
 
             #endregion
 
-            var detachedKeys = processedFiles.SelectMany(file => file.Result switch {
-                PublicKey key => new[] { key },
-                PublicKeyLookup lookup => lookup.PublicKeys.ToArray(),
-                _ => Array.Empty<PublicKey>()
-            }).ToArray();
+            var detachedKeys = new List<PublicKey>();
+
+            foreach (var file in processedFiles)
+            {
+
+                IReadOnlyList<PublicKey> keys = file.Result switch {
+                                                    PublicKey       key     => [ key ],
+                                                    PublicKeyLookup lookup  => [ .. lookup.PublicKeys ],
+                                                    _                       => []
+                                                };
+
+                detachedKeys.AddRange(keys);
+                CompanionsOf(file.FileInfo).PublicKeys.AddRange(keys);
+
+            }
 
             // Never construct a meter index or resolve an issuer across input files.
             foreach (var file in processedFiles)
                 if (file.Result is ChargeTransparencyRecord original)
                 {
-                    foreach (var key in detachedKeys)
+                    foreach (var key in CompanionsOf(file.FileInfo).PublicKeys)
                         original.AddPublicKey(key);
                     foreach (var session in original.ChargingSessions)
                         session.SourceFile ??= file.FileInfo;
                     Processed(original, dccTrust);
+                    if (HasAmbiguousKey(file.FileInfo, CompanionsOf(file.FileInfo)))
+                        foreach (var session in original.ChargingSessions)
+                            session.VerificationResult?.AddError(new Error(
+                                I18N.GetMultilanguageText("Conflicting detached public keys"),
+                                SeverityLevel.High,
+                                "AMBIGUOUS_EXTERNAL_KEY"));
                     original.Originals = [new RecordOriginal(file.FileInfo, original, EVPublicKeys)];
                 }
 
@@ -226,6 +249,12 @@ namespace cloud.charging.open.chargy.IO
             if (processedFiles.Count > 1 &&
                 MergeChargeTransparencyRecords(processedFiles) is ChargeTransparencyRecord mergedRecord)
             {
+                // The keys of the other containers verified nothing in this record, but
+                // what was handed over is shown.
+                foreach (var key in detachedKeys)
+                    if (!mergedRecord.PublicKeys.Contains(key))
+                        mergedRecord.AddPublicKey(key);
+
                 if (mergedRecord.Originals.Count > 1)
                     foreach (var meterId in EnergyMeterIndex.Of(mergedRecord).ConflictingMeterIds)
                         mergedRecord.AddError(new Error(I18N.GetMultilanguageText(
@@ -589,6 +618,9 @@ namespace cloud.charging.open.chargy.IO
 
                 try
                 {
+
+                    var companions = new CompanionKeys();
+
                     foreach (var attachment in PDFAttachmentExtractor.ExtractAttachments(file.Data))
                         expandedFiles.Add(
                             new FileInfo(
@@ -597,8 +629,9 @@ namespace cloud.charging.open.chargy.IO
                                 attachment.Type,
                                 Files[0].Path,
                                 attachment.Info
-                            )
+                            ) { Companions = companions }
                         );
+
                 }
                 catch (Exception exception)
                 {
@@ -666,31 +699,31 @@ namespace cloud.charging.open.chargy.IO
 
                     if (ContentTypes.IsQRCodeImage(mimeType))
                     {
-                        expandedFiles.Add(new FileInfo(file.Name, file.Data, file.Type ?? mimeType, file.Path, "QR code image file"));
+                        expandedFiles.Add(new FileInfo(file.Name, file.Data, file.Type ?? mimeType, file.Path, "QR code image file") { Companions = file.Companions });
                         continue;
                     }
 
                     if (file.Name.EndsWith(".chargy", StringComparison.OrdinalIgnoreCase))
                     {
-                        expandedFiles.Add(new FileInfo(file.Name, file.Data, file.Type, file.Path, ".chargy file"));
+                        expandedFiles.Add(new FileInfo(file.Name, file.Data, file.Type, file.Path, ".chargy file") { Companions = file.Companions });
                         continue;
                     }
 
                     if (detectedType == ContentTypes.XML)
                     {
-                        expandedFiles.Add(new FileInfo(file.Name, file.Data, file.Type, file.Path, "XML file"));
+                        expandedFiles.Add(new FileInfo(file.Name, file.Data, file.Type, file.Path, "XML file") { Companions = file.Companions });
                         continue;
                     }
 
                     if (detectedType == ContentTypes.JSON)
                     {
-                        expandedFiles.Add(new FileInfo(file.Name, file.Data, file.Type, file.Path, "JSON file"));
+                        expandedFiles.Add(new FileInfo(file.Name, file.Data, file.Type, file.Path, "JSON file") { Companions = file.Companions });
                         continue;
                     }
 
                     if (DCCVerification.IsMcborDCC(file.Data.ToArray()))
                     {
-                        expandedFiles.Add(new FileInfo(file.Name, file.Data, file.Type, file.Path, "mCBOR file"));
+                        expandedFiles.Add(new FileInfo(file.Name, file.Data, file.Type, file.Path, "mCBOR file") { Companions = file.Companions });
                         continue;
                     }
 
@@ -769,7 +802,7 @@ namespace cloud.charging.open.chargy.IO
                                     lastDot > 0 ? file.Name[..lastDot] : file.Name,
                                     entries[0].Data,
                                     Path: file.Path
-                                )
+                                ) { Companions = file.Companions }
                             );
 
                             continue;
@@ -785,13 +818,16 @@ namespace cloud.charging.open.chargy.IO
                             continue;
                         }
 
+                        // Its files belong together, and to no others.
+                        var companions = new CompanionKeys();
+
                         foreach (var entry in entries)
                             expandedFiles.Add(
                                 new FileInfo(
                                     entry.Name,
                                     entry.Data,
                                     Path: file.Path
-                                )
+                                ) { Companions = companions }
                             );
 
                         continue;
@@ -808,7 +844,7 @@ namespace cloud.charging.open.chargy.IO
                             file.Path,
                             file.Info,
                             file.Error ?? "Unknown file type!"
-                        )
+                        ) { Companions = file.Companions }
                     );
 
                 }
@@ -846,7 +882,7 @@ namespace cloud.charging.open.chargy.IO
                    File.Path,
                    File.Info,
                    Error
-               );
+               ) { Companions = File.Companions };
 
         #endregion
 
@@ -895,7 +931,7 @@ namespace cloud.charging.open.chargy.IO
                             file.Type,
                             file.Path,
                             Error: "No QR code with charge transparency data found!"
-                        )
+                        ) { Companions = file.Companions }
                     );
                     continue;
                 }
@@ -907,7 +943,7 @@ namespace cloud.charging.open.chargy.IO
                         ContentTypes.Text,
                         file.Path,
                         "Text extracted from QR code image"
-                    )
+                    ) { Companions = file.Companions }
                 );
 
             }
@@ -922,19 +958,57 @@ namespace cloud.charging.open.chargy.IO
 
         /// <summary>
         /// Collect the public keys that arrived alongside the charging data,
-        /// keyed by the identifier their file names carry.
+        /// keyed by the identifier their file names carry. An identifier that stands
+        /// for different keys is left out.
         /// </summary>
         /// <param name="Files">The files an EV driver handed over.</param>
         public IReadOnlyDictionary<String, String> CollectPublicKeys(IReadOnlyList<FileInfo> Files)
         {
 
-            var publicKeys = new Dictionary<String, String>(StringComparer.Ordinal);
+            var companions = new CompanionKeys();
 
             foreach (var file in Files)
-                if (PublicKeyFiles.TryGetPublicKeyHEX(file.Name, file.AsText()) is String publicKeyHEX)
-                    publicKeys[PublicKeyFiles.IdFromFileName(file.Name)] = publicKeyHEX;
+                AddPublicKeyOf(file, companions);
 
-            return publicKeys;
+            return companions.Unambiguous;
+
+        }
+
+        #endregion
+
+        #region (private, static) AddPublicKeyOf(File, Companions)
+
+        /// <summary>
+        /// Add the public key of a file to those of its container, when it has one.
+        /// </summary>
+        /// <param name="File">A file.</param>
+        /// <param name="Companions">The public keys of the container of this file.</param>
+        private static void AddPublicKeyOf(FileInfo File, CompanionKeys Companions)
+        {
+            if (PublicKeyFiles.TryGetPublicKeyHEX(File.Name, File.AsText()) is String publicKeyHEX)
+                Companions.Add(PublicKeyFiles.IdFromFileName(File.Name), publicKeyHEX);
+        }
+
+        #endregion
+
+        #region (private) HasAmbiguousKey(File, Companions)
+
+        /// <summary>
+        /// Whether different keys came with a document that is verified with one of them.
+        /// </summary>
+        /// <param name="File">A file.</param>
+        /// <param name="Companions">The public keys of the container of this file.</param>
+        private Boolean HasAmbiguousKey(FileInfo File, CompanionKeys Companions)
+        {
+
+            if (Companions.CandidatesFor(PublicKeyFiles.IdFromFileName(File.Name)).Count < 2)
+                return false;
+
+            var text = File.AsText();
+
+            return text.StartsWith("OCMF",   StringComparison.Ordinal) ||
+                   text.StartsWith("\"OCMF", StringComparison.Ordinal) ||
+                   Formats.PCDF?.CanParse(text) == true;
 
         }
 
@@ -951,11 +1025,11 @@ namespace cloud.charging.open.chargy.IO
         /// and a JSON container may match several formats at once.
         /// </summary>
         /// <param name="File">A file.</param>
-        /// <param name="PublicKeys">The public keys that arrived alongside the charging data.</param>
+        /// <param name="PublicKeys">The public keys of the container of this file.</param>
         /// <param name="CancellationToken">An optional token to cancel this operation.</param>
-        private async Task<ExtendedFileInfo> ProcessFile(FileInfo                             File,
-                                                         IReadOnlyDictionary<String, String>  PublicKeys,
-                                                         CancellationToken                    CancellationToken)
+        private async Task<ExtendedFileInfo> ProcessFile(FileInfo           File,
+                                                         CompanionKeys      PublicKeys,
+                                                         CancellationToken  CancellationToken)
         {
 
             var processedFile  = new ExtendedFileInfo(File);
@@ -1315,7 +1389,7 @@ namespace cloud.charging.open.chargy.IO
                                 Type:      PublicKeyParser.KeyFileTypeOf(parsed),
                                 Encoding:  "hex",
                                 Certainty: 0
-                            );
+                            ) { Id = keyId };
 
             return new PublicKeyLookup([ publicKey ]);
 
@@ -1364,26 +1438,26 @@ namespace cloud.charging.open.chargy.IO
         ///
         /// When exactly one key was handed over it is used regardless of its file
         /// name: a user who provides one record and one key has said everything
-        /// there is to say about which belongs to which.
+        /// there is to say about which belongs to which. Of different keys with the
+        /// same name none is used.
         /// </summary>
         /// <param name="Format">A data format, when one is registered.</param>
         /// <param name="Text">The contents of a file.</param>
         /// <param name="File">The file the text came from.</param>
-        /// <param name="PublicKeys">The public keys that arrived alongside the charging data.</param>
-        private Object TryParseText(ITextChargeTransparencyFormat?       Format,
-                                    String                               Text,
-                                    FileInfo                             File,
-                                    IReadOnlyDictionary<String, String>  PublicKeys)
+        /// <param name="PublicKeys">The public keys of the container of this file.</param>
+        private Object TryParseText(ITextChargeTransparencyFormat?  Format,
+                                    String                          Text,
+                                    FileInfo                        File,
+                                    CompanionKeys                   PublicKeys)
         {
 
             if (Format is null)
                 return UnsupportedFormat("UnknownOrInvalidChargeTransparencyRecord");
 
-            var publicKeyHEX = PublicKeys.TryGetValue(PublicKeyFiles.IdFromFileName(File.Name), out var byName)
-                                   ? byName
-                                   : PublicKeys.Count == 1
-                                         ? PublicKeys.Values.First()
-                                         : null;
+            var candidates   = PublicKeys.CandidatesFor(PublicKeyFiles.IdFromFileName(File.Name));
+            var publicKeyHEX = candidates.Count == 1
+                                   ? candidates.First()
+                                   : null;
 
             try
             {
@@ -1512,7 +1586,7 @@ namespace cloud.charging.open.chargy.IO
                            File.Name,
                            System.Text.Encoding.UTF8.GetBytes(json.ToString(Newtonsoft.Json.Formatting.None)),
                            Path: File.Path
-                       );
+                       ) { Companions = File.Companions };
 
             }
             catch (Exception)
