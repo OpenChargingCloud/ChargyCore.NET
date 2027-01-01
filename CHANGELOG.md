@@ -48,6 +48,12 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
 - An OCMF public key whose shown value differs from the coordinates beside it is now
   an `InvalidPublicKey`. OCMF, EDL40 and PCDF documents that were not verified no
   longer keep the status the record claims.
+- **A trust anchor of a roaming network is read completely.** Its URLs were ignored, so
+  one that names user information (`https://hub.example@evil.example/…`), an invalid
+  host or port, a host that is not written in ASCII, or another network was accepted.
+  It is refused now, and the meter key is not confirmed. An anchor that gives one holder
+  several keys is read as well, and that holder counts once for the quorum. Check the
+  anchors an application ships or stores before updating.
 - A measurement or reading with a value of the wrong type, e.g. an object as the unit
   or a scale of 2^32, no longer ends the import with an exception. It is refused like
   any other value that is not the signed one.
@@ -93,6 +99,8 @@ Mennekes meters only the lowest byte of the meter status.
 - An evidence package archives a portable WWCP verifier with its configuration, as
   upstream does, instead of only its digest. `ApprovedPolicySha256` can therefore restore it.
   EV pins (`evPublicKeys`) are restored as well.
+- The trust anchor of a roaming network may also be given as its URL
+  (`https://…/RNs/{RN_Id}?keys=…&minConsensus=…`), not only as the text of its QR code.
 - Uncertainties a calibration certificate states in the deprecated notation of D-SI
   (`si:expandedUnc`, `si:expandedUncXMLList`) count in the energy balance.
 - Reports read a record embedded in a PDF/A-3 invoice.
@@ -105,7 +113,7 @@ Mennekes meters only the lowest byte of the meter status.
   total-energy plausibility decision.
 
 - **The port of [ChargyCore.TS](https://github.com/OpenChargingCloud/ChargyCore.TS)**,
-  following upstream up to `42f39e9` (after v0.27.0). Every one of the shared test fixtures is
+  following upstream up to `2ff6d53` (after v0.27.0). Every one of the shared test fixtures is
   byte-identical with upstream, and the verification reports are compared line by line
   against upstream's golden files.
 

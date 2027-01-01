@@ -169,6 +169,7 @@ internal static class VerifierSource
     internal const String MeterTrust              = Core + "Audit/MeterTrustPolicy.cs";
     internal const String MeterKeys               = Core + "Formats/OCMF/MeterKeyVerification.cs";
     internal const String PublishedMeterEvidence  = Core + "Formats/OCMF/PublishedMeterEvidence.cs";
+    internal const String TrustAnchor             = Core + "Formats/OCMF/RoamingNetworkTrustAnchor.cs";
 
     /// <summary>What decides about an OCMF session, <c>ocmfSources</c> of ChargyCore.TS.</summary>
     internal static readonly IReadOnlyList<String> OCMFSession

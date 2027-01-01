@@ -111,7 +111,7 @@ public class AuditProfileTests : AChargyTests
         var named = typeof(VerifierSource).GetFields(BindingFlags.Static | BindingFlags.NonPublic).
                         Where (field => field.IsLiteral && field.Name != "Core").
                         Select(field => (String?) field.GetRawConstantValue()).ToArray();
-        Assert.That(named, Has.Length.EqualTo(25).And.All.Matches<String?>(known.Contains));
+        Assert.That(named, Has.Length.EqualTo(26).And.All.Matches<String?>(known.Contains));
     }
 
     [Test]
@@ -501,7 +501,7 @@ public class AuditProfileTests : AChargyTests
         Assert.That((String?) report["sessions"]![0]!["dimensions"]!["keyTrust"], Is.EqualTo("verified"));
         Assert.That((String?) report["policy"]!["trust"]!["configurationSha256"], Is.EqualTo(pin));
         Assert.That(report["policy"]!["trust"]!["anchors"]!.Select(anchor => (String?) anchor["kind"]).Distinct(), Is.EqualTo(new[] { "wwcp-root", "wwcp-identity" }));
-        Assert.That(Paths(opened.Report, 0), Does.Contain(VerifierSource.PublishedMeterEvidence));
+        Assert.That(Paths(opened.Report, 0), Does.Contain(VerifierSource.PublishedMeterEvidence).And.Contain(VerifierSource.TrustAnchor));
         // The anchor itself is a matter of the policy, not of the report.
         var anchor = (String) JSON("VerificationReport/poi-trust.json")["trustAnchor"]!;
         Assert.That(report.ToString(),  Does.Not.Contain(anchor));

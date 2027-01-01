@@ -81,14 +81,14 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: Vanaheimr/DCC.NET
-          ref: d76b5d4826f5e842b917dd4ae7c575ff7fa9596e
+          ref: 3a72183818de385e64b673748c505a864e6995a7
           path: DCC.NET
           persist-credentials: false
 
       - uses: actions/checkout@v7
         with:
           repository: Vanaheimr/MetrologicalCBOR.NET
-          ref: 9ba4418c73620e021b4ec9b5df45a2c7789485d5
+          ref: 03376915fdce3120b9b5ef4d587fce05a5163ad7
           path: MetrologicalCBOR.NET
           persist-credentials: false
 

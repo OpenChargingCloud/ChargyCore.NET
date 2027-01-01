@@ -274,6 +274,7 @@ public sealed record MeterTrustPolicy(MeterKeyAssociation Association, DateTimeO
         if (Bindings is not null) return Bindings.ToArray();
         if (original is null) return [];
         used.Add(VerifierSource.PublishedMeterEvidence);
+        used.Add(VerifierSource.TrustAnchor);
         var bytes = original.GetBytes();
         var portable = PortableVerifier is null ? null : ChargyLib.ParseJSONWithoutDuplicateKeys(PortableVerifier);
         var result = PublishedMeterEvidence.VerifyPublication(bytes,Verifier!,EvaluatedAt,portable is not null,(string?)portable?["keyAlgorithm"]);

@@ -50,33 +50,6 @@ public static class PublishedMeterEvidence
         CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal);
     private static Boolean Current(JObject key, DateTimeOffset time) => Time(key["notBefore"]) <= time && time <= Time(key["notAfter"]);
 
-    private static (String Network, Int32 Minimum, HashSet<String> Keys) Anchor(String input)
-    {
-        const String alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
-        Require(input.StartsWith("WWCP/TA-2:", StringComparison.Ordinal) && input.Length <= 16384, "anchor-format");
-        var bytes = new List<Byte>();
-        for (var i = 10; i < input.Length; i += 3)
-        {
-            var n = Math.Min(3, input.Length - i);
-            var value = 0;
-            for (var j = n - 1; j >= 0; j--)
-            {
-                var digit = alphabet.IndexOf(input[i + j]);
-                Require(digit >= 0, "anchor-base45");
-                value = value * 45 + digit;
-            }
-            Require(n == 3 ? value <= 65535 : n == 2 && value <= 255, "anchor-base45");
-            if (n == 3) bytes.Add((Byte)(value >> 8));
-            bytes.Add((Byte)(value & 255));
-        }
-        var anchor = CBORValue.Parse(bytes.ToArray()).AsMap().ToDictionary(p => p.Key.AsText(), p => p.Value);
-        Require(anchor["@context"].AsText() == Prefix + "trustAnchor/v2", "anchor-context");
-        var keys = anchor["keys"].AsArray().Select(k => Convert.ToHexStringLower(k.AsBytes())).ToHashSet();
-        var minimum = anchor.TryGetValue("minConsensus", out var m) ? checked((Int32)m.AsInt64()) : 1;
-        Require(minimum >= 1 && minimum <= keys.Count, "anchor-threshold");
-        return (anchor["@id"].AsText(), minimum, keys);
-    }
-
     private static Boolean Verify(JObject message, JObject signature, String cose, String id)
     {
         if (Text(signature["algorithm"]) != "Ed25519" || Text(signature["keyId"]) != id) return false;
@@ -89,20 +62,21 @@ public static class PublishedMeterEvidence
     private static JObject Message(JObject signature, String context)
         => With(With(signature, "value"), "@context", Prefix + context);
 
-    private static Dictionary<String, JObject> OperatorKeys(JObject op, String network, HashSet<String> pins,
-                                                            Int32 minimum, DateTimeOffset at)
+    private static Dictionary<String, JObject> OperatorKeys(JObject op, RoamingNetworkTrustAnchor anchor, DateTimeOffset at)
     {
         var statement = Obj(op["keyStatement"]);
-        Require(Text(statement["roamingNetworkId"]) == network && Text(statement["roamingNetworkOperatorId"]) == Text(op["@id"]) &&
+        Require(Text(statement["roamingNetworkId"]) == anchor.NetworkId && Text(statement["roamingNetworkOperatorId"]) == Text(op["@id"]) &&
                 JToken.DeepEquals(statement["identityKeys"], op["identityKeys"]) &&
-                (Int32)statement["minConsensus"]! == minimum && (Int32)op["minConsensus"]! == minimum &&
+                (Int32)statement["minConsensus"]! == anchor.MinConsensus && (Int32)op["minConsensus"]! == anchor.MinConsensus &&
                 Time(statement["signedAt"]) <= at && at <= Time(statement["validUntil"]), "statement-binding");
         var identities = Items(op["identityKeys"]).Select(Obj).ToDictionary(k => Text(k["@id"]));
+        // From here on a holder is counted by its name, so the names have to be those of the trust anchor.
+        Require(anchor.NamesTheSameHolders(identities.Select(k => (k.Key, Text(k.Value["holder"])))), "holder-mismatch");
         var holders = new HashSet<String>();
         foreach (var sig in Items(statement["signatures"]).Select(Obj))
         {
             var id = Text(sig["keyId"]);
-            Require(pins.Contains(id), "untrusted-identity");
+            Require(anchor.Keys.Contains(id), "untrusted-identity");
             var key = identities[id];
             var content = With(With(statement, "signatures"), "@context", Prefix + "keyStatement/v3");
             content["algorithm"] = Text(sig["algorithm"]);
@@ -111,7 +85,7 @@ public static class PublishedMeterEvidence
                     "statement-signature");
             holders.Add(Text(key["holder"]));
         }
-        Require(holders.Count >= minimum, "identity-quorum");
+        Require(holders.Count >= anchor.MinConsensus, "identity-quorum");
         var result = new Dictionary<String, JObject>();
         foreach (var certificate in Items(op["signingKeyCertificates"]).Select(Obj))
         {
@@ -119,7 +93,7 @@ public static class PublishedMeterEvidence
             var identity = identities[id];
             var signing = Obj(certificate["signingKey"]);
             var issued = Time(certificate["signedAt"]);
-            Require(pins.Contains(id) && issued <= at && Current(identity, issued) && Current(signing, at) &&
+            Require(anchor.Keys.Contains(id) && issued <= at && Current(identity, issued) && Current(signing, at) &&
                     Text(certificate["roamingNetworkOperatorId"]) == Text(op["@id"]) &&
                     Text(identity["holder"]) == Text(signing["holder"]) &&
                     Verify(Message(certificate, "signingKeyCertificate/v2"), certificate, Text(identity["key"]), id),
@@ -230,9 +204,9 @@ public static class PublishedMeterEvidence
                     JToken.DeepEquals(checkpoint["eTags"], leaf["eTags"]), "checkpoint-binding");
             var tag = new JArray("effectiveTree", "sha256", "hex", hashes["effectiveTree"]);
             Require(Items(leaf["eTags"]).Count(t => JToken.DeepEquals(t, tag)) == 1, "commit-tree");
-            var anchor = Anchor(policy.TrustAnchor);
-            Require(anchor.Network == Text(network["@id"]) && anchor.Network == Text(evidence["roamingNetworkId"]) &&
-                    anchor.Network == Text(checkpoint["roamingNetworkId"]) && anchor.Keys.SetEquals(policy.IdentityKeyIds) &&
+            var anchor = RoamingNetworkTrustAnchor.Parse(policy.TrustAnchor);
+            Require(anchor.NetworkId == Text(network["@id"]) && anchor.NetworkId == Text(evidence["roamingNetworkId"]) &&
+                    anchor.NetworkId == Text(checkpoint["roamingNetworkId"]) && anchor.Keys.SetEquals(policy.IdentityKeyIds) &&
                     policy.RequiredWitnesses >= 0, "trust-anchor");
             var op = Obj(network["operator"]);
             var later = Obj(published["operator"]);
@@ -242,18 +216,18 @@ public static class PublishedMeterEvidence
             foreach (var sig in Items(proof["attestations"]).Select(Obj))
             {
                 var time = Time(sig["signedAt"]);
-                var keys = OperatorKeys(op, anchor.Network, anchor.Keys, anchor.Minimum, time);
+                var keys = OperatorKeys(op, anchor, time);
                 var kid = Text(sig["keyId"]);
                 var signing = keys[kid];
                 Require(time <= times[0] && times[^1] <= Time(sig["validUntil"]) && time <= publicationTime &&
                         Text(sig["role"]) == "roamingNetworkOperator" && Text(sig["signer"]) == Text(op["@id"]) &&
-                        Text(sig["roamingNetworkId"]) == anchor.Network && Text(sig["commitId"]) == Text(leaf["commitId"]) &&
+                        Text(sig["roamingNetworkId"]) == anchor.NetworkId && Text(sig["commitId"]) == Text(leaf["commitId"]) &&
                         JToken.DeepEquals(sig["revision"], leaf["revision"]) && JToken.DeepEquals(sig["eTag"], tag) &&
                         Verify(Message(sig, "attestation/v1"), sig, Text(signing["key"]), kid), "attestation");
                 attestationUntil = new[] { attestationUntil, Time(sig["validUntil"]), Time(signing["notAfter"]) }.Min();
                 holders.Add(Text(signing["holder"]));
             }
-            Require(holders.Count >= anchor.Minimum && times[^1] <= attestationUntil, "attestation-quorum");
+            Require(holders.Count >= anchor.MinConsensus && times[^1] <= attestationUntil, "attestation-quorum");
             holders.Clear();
             var witnessKeys = new HashSet<String>();
             foreach (var sig in Items(signed["signatures"]).Select(Obj))
@@ -271,12 +245,12 @@ public static class PublishedMeterEvidence
                         witnesses.Add(signer);
                     continue;
                 }
-                var signing = OperatorKeys(later, anchor.Network, anchor.Keys, anchor.Minimum, time)[kid];
+                var signing = OperatorKeys(later, anchor, time)[kid];
                 Require(Text(sig["role"]) == "roamingNetworkOperator" && signer == Text(later["@id"]) &&
                         Verify(content, sig, Text(signing["key"]), kid), "checkpoint-signature");
                 holders.Add(Text(signing["holder"]));
             }
-            Require(holders.Count >= anchor.Minimum, "operator-quorum");
+            Require(holders.Count >= anchor.MinConsensus, "operator-quorum");
             Require(witnesses.Count >= policy.RequiredWitnesses, "witness-quorum");
             String[] encodings = ["SubjectPublicKeyInfo","DER","base64"];
             var algorithm = OCMFKeyProfiles.Names.Concat(["ECDSA-secp192k1","ECDSA-secp192r1","ECDSA-secp256k1","ECDSA-secp256r1","ECDSA-secp384r1","ECDSA-secp521r1",
@@ -286,11 +260,11 @@ public static class PublishedMeterEvidence
             static string StatementDigest(JObject descriptor)
                 => Hash(CanonicalJSON.ToUTF8Bytes(With(With(Obj(descriptor["keyStatement"]), "signatures"),
                     "@context", Prefix + "keyStatement/v3")));
-            if (signedCheckpoint) _ = OperatorKeys(later, anchor.Network, anchor.Keys, anchor.Minimum, evaluatedAt);
+            if (signedCheckpoint) _ = OperatorKeys(later, anchor, evaluatedAt);
             var binding = new MeterKeyBinding(id,Text(station["@id"]),Text(meter["@id"]),Text(meter["serialNumber"]),
                 new AuthorizedMeterKey(hashes["spki"],"sha256-spki",hashes["spki"],keyText,encodings,algorithm),
                 new MeterKeyBindingEvidence(evaluatedAt,Time(later["keyStatement"]!["validUntil"]),MeterKeyAssociation.HistoricalAttestation,
-                    anchor.Network,Text(op["@id"]),Text(leaf["commitId"]),(UInt64)leaf["revision"]!,
+                    anchor.NetworkId,Text(op["@id"]),Text(leaf["commitId"]),(UInt64)leaf["revision"]!,
                     "effectiveTree:sha256:hex:"+hashes["effectiveTree"],StatementDigest(later),times,StatementDigest(op),attestationUntil));
             var outcome = signatures.All(s => s == VerificationResult.ValidSignature)
                 ? Result("verified", "published") : Result("invalid-signature", "meter-signature");
@@ -328,12 +302,12 @@ public static class PublishedMeterEvidence
                                         witnesses.Add(signer);
                                     continue;
                                 }
-                                var signing = OperatorKeys(later, anchor.Network, anchor.Keys, anchor.Minimum, time)[kid];
+                                var signing = OperatorKeys(later, anchor, time)[kid];
                                 Require(Text(sig["role"]) == "roamingNetworkOperator" && signer == Text(later["@id"]) &&
                                         Verify(content, sig, Text(signing["key"]), kid), "checkpoint-signature");
                                 holders.Add(Text(signing["holder"]));
                             }
-                            Require(holders.Count >= anchor.Minimum, "operator-quorum");
+                            Require(holders.Count >= anchor.MinConsensus, "operator-quorum");
                             Require(witnesses.Count >= policy.RequiredWitnesses, "witness-quorum");
                             return (holders.Order(StringComparer.Ordinal).ToArray(), witnesses.Order(StringComparer.Ordinal).ToArray());
                         }

@@ -2190,6 +2190,40 @@ three entries of §8 are gone. Two documents are copied byte for byte.
 
 1882 tests pass.
 
+### `42f39e9`…`2ff6d53` — trust anchors that mislead, and negative zeros
+
+Baseline moves to `2ff6d53`. Nine documents are copied byte for byte, `Development.md` and
+`Usage.md` among them are new.
+
+* `d5795df` — **WWCP-POI 0.10.0 refuses misleading trust anchors.** Upstream only changed a
+  dependency. Here the rules are ported, as `PublishedMeterEvidence` read a trust anchor by
+  itself and took nothing but its name, keys and quorum from the QR code.
+  `RoamingNetworkTrustAnchor` reads it as `TrustAnchor` of WWCP_POI.TS `b0bfe25` does:
+  * URLs with user information, white space, an invalid host or port, or a host not in ASCII
+    are refused, as are URLs that name another network. Before, this port ignored them.
+  * The URL form is read as well. Before, only the QR code was.
+  * Only the deterministic CBOR of a QR code is read.
+  * One holder may have several keys. A key statement has to name the holders as the trust
+    anchor does, otherwise one holder could count twice for the quorum (`holder-mismatch`).
+
+  ✅ `RoamingNetworkTrustAnchorTests` with the cases of upstream's `trustAnchor.test.ts`, and
+  `PublishedMeterEvidenceTests` with the URL form of the anchor of the fixture.
+* `9fefab3` — **a calibration certificate with a reading of "-0.000".** DCC.NET keeps the sign
+  of a zero since `a573ce6`, as DCC.TS 0.7.0 does, and converts neither such a reading nor the
+  list it is in. Without this change a certificate would state 0.15 % instead of 0.17 %
+  uncertainty and no systematic bias. `DCCMetrologicalProfile` drops the sign before the conversion.
+  ✅ `DCCVerificationTests.ANegativeZero_IsReadLikeAZero`: lists, intervals, single readings and hybrid quantities.
+* `2ff6d53` — the copyright notices extend to 2027.
+* `92ec128`, `f4d9b50`, `c908743` — development tools, Noble post-quantum 0.8.2 and the README
+  of upstream. Nothing to port.
+
+**Siblings.** Styx `677bee7`, COSE.NET `81fac46`, Hermod `7c5a71f`, DCC.NET `3a72183`,
+MetrologicalCBOR.NET `0337691`; TOTP.NET was current. The pins in `ci.yml` and `nightly.yml`
+follow. Besides the negative zero no code had to change. The lock file names version 0.1.0 of
+TOTP.NET and MetrologicalCBOR.NET, which both declare.
+
+1994 tests pass.
+
 ---
 
 ## 7c. Known limitations of this port

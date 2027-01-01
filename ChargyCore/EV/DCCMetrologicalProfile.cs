@@ -131,23 +131,41 @@ internal sealed partial class DCCMetrologicalProfile
                id == UnitOfMeasure.Watt. Numeric ? new(false, Magnitude(value), u) : null;
     }
 
+    /// <summary>
+    /// The value a laboratory states, also when it is written as "-0.00". CBOR tag 44252 has no negative zero, so
+    /// DCC.NET converts neither such a reading nor the list it is in. Without them the certificate would seem to state
+    /// a smaller uncertainty, no bias or a narrower range. Here only the amount counts, not the sign of a zero.
+    /// </summary>
+    private static MetrologicalValue? Value(DSIReal real)
+    {
+        var reading = DSIXmlFormatting.IsNegativeZero(real.Value) ? real with { Value = Decimal.Abs(real.Value) } : real;
+        return reading.TryToMetrologicalValue(out var value, allowStandardUncertaintyFallback: true) ? value : null;
+    }
+
+    /// <summary>All or none, as the positions pair the reference with the measured values.</summary>
+    private static IReadOnlyList<MetrologicalValue> AllValues(IReadOnlyList<DSIReal> reals)
+    {
+        var values = reals.Select(Value).OfType<MetrologicalValue>().ToArray();
+        return values.Length == reals.Count ? values : [];
+    }
+
     private static IReadOnlyList<MetrologicalValue> Values(IDSIQuantity? quantity)
     {
         switch (quantity)
         {
             case DSIReal real:
-                return real.TryToMetrologicalValue(out var single, allowStandardUncertaintyFallback: true) ? [ single ] : [];
+                return Value(real) is { } single ? [ single ] : [];
             case DSIRealInterval interval:
                 return [ .. new[] { interval.LowerBound, interval.UpperBound }.SelectMany(bound => Values(new DSIReal(bound, interval.Unit))) ];
             case DSIRealListXmlList list:
-                return list.TryToMetrologicalValues(out var values, allowStandardUncertaintyFallback: true) ? values : [];
+                return AllValues(list.ExpandToReals());
             case DSIRealList list:
-                var items = list.Items.SelectMany(Values).ToArray();
-                return items.Length == list.Items.Count ? items : [];
+                return AllValues(list.Items);
             case DSIList list:
                 return [ .. list.Children.SelectMany(Values) ];
             case DSIHybrid hybrid:
-                return hybrid.TryGetMetrologicalValue(out var first) ? [ first ] : [];
+                // The same quantity in several units: the first that can be converted.
+                return [ .. hybrid.Representations.OfType<DSIReal>().Select(Value).OfType<MetrologicalValue>().Take(1) ];
             case DSIConstant constant:
                 return constant.TryToMetrologicalValue(out var fixedValue) ? [ fixedValue ] : [];
             default:

@@ -386,7 +386,7 @@ With an explicit `meterKeyTrust` policy, [MeterKeyTrust](../src/MeterKeyTrust.ts
 For [v3](VerificationReport.md#embedded-proofs-in-v3), run `npm run test:node -- tests/PublicKeyEvidence.tests.ts tests/OCMFComposite.tests.ts`. Compare `proofChecks` in the [reference report](../tests/fixtures/VerificationReport/historical.embedded.report.json) against the original proof and local test policy. Check that changing the anchor or commit prevents authorization. For each [hybrid OCMF profile](OCMF/README.md#hybrid-ocmf-signatures), altering either component must invalidate the signature. The fixture keys are for tests only.
 
 For [composite meter keys](VerificationReport.md#hybrid-meter-key-evidence), run
-`npm run test:node -- tests/WWCPComposite.tests.ts` with the locked WWCP/POI 0.9.0.
+`npm run test:node -- tests/WWCPComposite.tests.ts` with the locked WWCP/POI 0.10.0.
 For each of the five profiles, compare the SHA-256 digest of the complete DER SPKI
 at both readings with the `canonicalId` in the [fixture manifest](../tests/fixtures/POISession/composite/manifest.json).
 The published checkpoint must identify the independently authorized witness.
@@ -477,7 +477,7 @@ renewal covers the full base and every prior round before retirement.
 3. Run `reproduceEvidencePackage` with local settings or an independently approved
    full policy digest. Never approve the digest from the package itself.
    Remove local trust anchors and inspect the `keyTrust` difference. A negative finding can reproduce.
-4. Resolve the [decision log](VerificationEvidencePackage.md#decision-log-v1)
+4. Resolve the [decision log](VerificationEvidencePackage.md#decision-log-v1-and-v2)
    JSON Pointers against the report. Check that the chargeIT exclusion rule
    `>= 648.4 Wh` triggers at exactly 2334240 J while the signature remains valid.
    Run `npm run test:node -- tests/VerificationEvidencePackage.tests.ts tests/VerificationDecisionLog.tests.ts`.

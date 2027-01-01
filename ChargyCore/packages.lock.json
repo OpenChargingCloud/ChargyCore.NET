@@ -240,7 +240,7 @@
         "type": "Project",
         "dependencies": {
           "BouncyCastle.Cryptography": "[2.7.0, )",
-          "org.GraphDefined.Vanaheimr.MetrologicalCBOR": "[1.0.0, )"
+          "org.GraphDefined.Vanaheimr.MetrologicalCBOR": "[0.1.0, )"
         }
       },
       "org.GraphDefined.Vanaheimr.DCC": {
@@ -248,7 +248,7 @@
         "dependencies": {
           "System.Security.Cryptography.Pkcs": "[11.0.1, )",
           "System.Security.Cryptography.Xml": "[11.0.1, )",
-          "org.GraphDefined.Vanaheimr.MetrologicalCBOR": "[1.0.0, )"
+          "org.GraphDefined.Vanaheimr.MetrologicalCBOR": "[0.1.0, )"
         }
       },
       "org.GraphDefined.Vanaheimr.DCC.Portable": {
@@ -268,7 +268,7 @@
           "Newtonsoft.Json": "[13.0.4, )",
           "Styx": "[1.0.0, )",
           "System.IO.Ports": "[11.0.1, )",
-          "org.GraphDefined.Vanaheimr.TOTP": "[1.0.0, )"
+          "org.GraphDefined.Vanaheimr.TOTP": "[0.1.0, )"
         }
       },
       "org.GraphDefined.Vanaheimr.MetrologicalCBOR": {
@@ -288,7 +288,7 @@
         "dependencies": {
           "BouncyCastle.Cryptography": "[2.7.0, )",
           "Newtonsoft.Json": "[13.0.4, )",
-          "org.GraphDefined.Vanaheimr.MetrologicalCBOR": "[1.0.0, )"
+          "org.GraphDefined.Vanaheimr.MetrologicalCBOR": "[0.1.0, )"
         }
       }
     }

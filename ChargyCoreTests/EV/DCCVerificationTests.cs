@@ -252,6 +252,60 @@ public partial class DCCVerificationTests : AChargyTests
 
     }
 
+    /// <summary>
+    /// A laboratory may state a reading as "-0.000". DCC.NET no longer converts such a reading, nor the list, interval
+    /// or hybrid quantity it is in, and the certificate would seem to state a smaller uncertainty, no bias or a narrower range.
+    /// </summary>
+    [TestCase("0.000")]
+    [TestCase("-0.000")]
+    public void ANegativeZero_IsReadLikeAZero(String zero)
+    {
+
+        const String uncertainty = "<si:measurementUncertaintyUnivariateXMLList><si:expandedMUXMLList><si:valueExpandedMUXMLList>0.03</si:valueExpandedMUXMLList>" +
+                                   "<si:coverageFactorXMLList>2</si:coverageFactorXMLList><si:coverageProbabilityXMLList>0.95</si:coverageProbabilityXMLList>" +
+                                   "</si:expandedMUXMLList></si:measurementUncertaintyUnivariateXMLList>";
+
+        static DCCMeterVerification Read(String certificate, String folder, String meterId)
+            => DCCVerification.Verify(new(Encoding.UTF8.GetBytes(certificate)), Trust(folder), new() { MeterId = meterId });
+
+        // The meter shows nothing at the load point without energy.
+        var v2g          = Text(V2G+"/v2g-station-meter-dcc.xml").Replace(">10.000 ", ">0.000 ");
+        v2g              = Regex.Replace(v2g, @">(?:10\.140|9\.860) ", $">{zero} ");
+        v2g              = Regex.Replace(v2g, "<dcc:quantity refType=\"basic_(?:reference|measured)Value\">.*?</si:unitXMLList>", match => match.Value + uncertainty);
+        var list         = Read(v2g, V2G, "DE-V2G-METER-7703");
+
+        var intervals    = 0;
+        var interval     = Read(Regex.Replace(Text(Overbilling+"/station-meter-dcc.xml"), "(<si:valueLowerBoundIncluded>)[^<]*",
+                                              match => { intervals++; return match.Groups[1].Value + zero; }), Overbilling, StationMeter);
+
+        var single       = Text(HPC+"/hpc-station-cable-dcc.xml").Replace("<si:value>1.10<", $"<si:value>{zero}<");
+        var hybrids      = 0;
+        var hybrid       = new Regex(@"<si:real>(?:(?!</si:real>).)*\\milli\\ohm.*?</si:real>").Replace(single, real => {
+                               hybrids++;
+                               return $"<si:hybrid>{real.Value}{real.Value.Replace(@"\milli\ohm", @"\ohm").Replace(">0.05<", ">0.00005<")}</si:hybrid>";
+                           }, 1);
+
+        Assert.Multiple(() => {
+
+            // sqrt(0.03^2 + 0.03^2) kWh at the load point of 25 kWh
+            Assert.That(list.ChargeCalibration?.   RelativePercent,        Is.EqualTo("0.169706 %"));
+            Assert.That(list.ChargeCalibration?.   SystematicBiasPercent,  Is.EqualTo("1.4 %"));
+            Assert.That(list.DischargeCalibration?.RelativePercent,        Is.EqualTo("0.169706 %"));
+            Assert.That(list.DischargeCalibration?.SystematicBiasPercent,  Is.EqualTo("-1.4 %"));
+
+            Assert.That(intervals,                                         Is.EqualTo(3));
+            Assert.That(interval.CalibratedRanges.Select(range => $"{range.Quantity} {range.Min}…{range.Max} {range.Unit}"),
+                        Is.EqualTo(new[] { "current 0…500 A", "voltage 0…1000 V", "temperature 273.15…328.15 K" }));
+
+            Assert.That(Read(single, HPC, HPCMeter).CableResistance?.DisplayText,  Is.EqualTo("(0 ±0.05) mΩ, k=2"));
+
+            Assert.That(hybrids,                                           Is.EqualTo(1));
+            Assert.That(Read(hybrid, HPC, HPCMeter).CableResistance?.DisplayText,  Is.EqualTo("(0 ±0.05) mΩ, k=2"));
+
+        });
+
+    }
+
     #endregion
 
     #region Trust

@@ -38,6 +38,14 @@ public class PublishedMeterEvidenceTests : AChargyTests
         Assert.That(trace.Witnesses, Has.Count.EqualTo(1));
         Assert.That(PublishedMeterEvidence.Evaluate(data, pins with { RequiredWitnesses = 2 }, at).Reason, Is.EqualTo("witness-quorum"));
         Assert.That(PublishedMeterEvidence.Evaluate(data, pins with { IdentityKeyIds = [] }, at).Reason, Is.EqualTo("trust-anchor"));
+        // The URL form of the same anchor. A host in front of "@" would only pretend to be the server.
+        var anchorURL = $"https://poi.example/RNs/CHARGY-POI-DEMO?keys={String.Join(',', pins.IdentityKeyIds)}&minConsensus=2";
+        Assert.That(PublishedMeterEvidence.Evaluate(data, pins with { TrustAnchor = anchorURL }, at).Status, Is.EqualTo("verified"));
+        foreach (var (anchor, reason) in new[] { (anchorURL.Replace("//", "//hub.example@"), "anchor-url"), (anchorURL.Replace(',', ';').Replace("=2", "=1"), "statement-binding"), ("malformed", "anchor-format") })
+        {
+            var refused = PublishedMeterEvidence.Evaluate(data, pins with { TrustAnchor = anchor }, at);
+            Assert.That((refused.Status, refused.Reason), Is.EqualTo(("invalid-evidence", reason)));
+        }
         Assert.That(PublishedMeterEvidence.Evaluate(data, pins, DateTimeOffset.Parse("2026-06-01T15:00:00Z")).Status, Is.EqualTo("invalid-evidence"));
     }
 }
