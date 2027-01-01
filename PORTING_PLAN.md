@@ -2190,9 +2190,9 @@ three entries of §8 are gone. Two documents are copied byte for byte.
 
 1882 tests pass.
 
-### `42f39e9`…`2ff6d53` — trust anchors that mislead, and negative zeros
+### `42f39e9`…`927ac2c` — trust anchors that mislead, and negative zeros
 
-Baseline moves to `2ff6d53`. Nine documents are copied byte for byte, `Development.md` and
+Baseline moves to `927ac2c`. Nine documents are copied byte for byte, `Development.md` and
 `Usage.md` among them are new.
 
 * `d5795df` — **WWCP-POI 0.10.0 refuses misleading trust anchors.** Upstream only changed a
@@ -2214,8 +2214,9 @@ Baseline moves to `2ff6d53`. Nine documents are copied byte for byte, `Developme
   uncertainty and no systematic bias. `DCCMetrologicalProfile` drops the sign before the conversion.
   ✅ `DCCVerificationTests.ANegativeZero_IsReadLikeAZero`: lists, intervals, single readings and hybrid quantities.
 * `2ff6d53` — the copyright notices extend to 2027.
-* `92ec128`, `f4d9b50`, `c908743` — development tools, Noble post-quantum 0.8.2 and the README
-  of upstream. Nothing to port.
+* `57440a1` — upstream's CI compares with `1a97207` of this port.
+* `92ec128`, `f4d9b50`, `c908743`, `036b3e2`, `8422928` — development tools, Noble post-quantum
+  0.8.2, the README and `.gitignore` of upstream. Nothing to port.
 
 **Siblings.** Styx `677bee7`, COSE.NET `81fac46`, Hermod `7c5a71f`, DCC.NET `3a72183`,
 MetrologicalCBOR.NET `0337691`; TOTP.NET was current. The pins in `ci.yml` and `nightly.yml`
