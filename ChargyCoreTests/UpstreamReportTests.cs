@@ -103,7 +103,7 @@ public class UpstreamReportTests : AChargyTests
         var at = DateTimeOffset.Parse("2026-11-01T00:16:21Z");
         JObject With(JObject historical) { var policy = JSON(Folder+"poi-trust.json"); policy["historical"] = historical; return policy; }
         Assert.That(MeterTrustPolicy.HistoricalWWCP(With(new() { ["requirePublication"] = true }), at).Verifier!.RequiredWitnesses, Is.Zero);
-        foreach (var value in new JToken[] { "1", 1.5, JValue.CreateNull(), 1, -1 })
+        foreach (var value in new JToken[] { "1", 1.5, JValue.CreateNull(), -1 })
             Assert.Throws<ArgumentException>(() => MeterTrustPolicy.HistoricalWWCP(With(new() { ["requirePublication"] = true, ["requiredWitnesses"] = value }), at), value.ToString());
         Assert.Throws<ArgumentException>(() => MeterTrustPolicy.HistoricalWWCP(With(new() { ["requirePublication"] = false }), at));
     }

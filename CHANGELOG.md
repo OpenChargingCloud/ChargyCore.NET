@@ -333,6 +333,9 @@ Mennekes meters only the lowest byte of the meter status.
 
 ### Fixed
 
+- **A WWCP policy may require more witnesses than it lists.** `MeterTrustPolicy.HistoricalWWCP`
+  threw an `ArgumentException`, so there was no report at all. Now the key trust of the
+  session is `invalid-evidence`, as upstream reports it. Such a proof is still never accepted.
 - Every error message has a German and an English text. Many were English only,
   e.g. `Invalid charging station manufacturer!`.
 - The newer chargeIT container is checked like an `ocpi-2.1` container: charging
