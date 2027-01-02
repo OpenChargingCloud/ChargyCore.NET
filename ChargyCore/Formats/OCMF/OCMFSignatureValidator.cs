@@ -136,8 +136,11 @@ namespace cloud.charging.open.chargy.Formats.OCMF
             if (best < PublicKeys.Count - 1)
                 bestResult = Attempt(Document, PublicKeys[best], PublicKeyEncoding);
 
-            // Nobody can tell a missing key from changed data.
-            if (Document.Errors.FirstOrDefault()?.Code is "Verification_SignatureMismatch" or "Verification_PublicKeyDecodingFailed")
+            // Nobody can tell a missing key from changed data. A single key gets no second
+            // error: it would say nothing new, and packages of older versions have only
+            // the first.
+            if (PublicKeys.Count > 1 &&
+                Document.Errors.FirstOrDefault()?.Code is "Verification_SignatureMismatch" or "Verification_PublicKeyDecodingFailed")
                 AddError(Document, "Verification_NoSuppliedKeyFits", PublicKeys.Count.ToString(CultureInfo.InvariantCulture));
 
             return bestResult;

@@ -25,8 +25,10 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
 - **Public key files are tried, not assigned by their names.** An OCMF document or a
   ChargePoint session is checked with every key file that came with it, and the signature
   decides. File names and order no longer matter, and several documents can share one key.
-  - When no key fits, the error is `Verification_NoSuppliedKeyFits`: either the right key
-    is missing or the data was changed. Signed readings of a live link have it as well.
+  - When several keys were tried and none fits, the error is
+    `Verification_NoSuppliedKeyFits`: either the right key is missing or the data was
+    changed. Signed readings of a live link have it as well, and a ChargePoint payload
+    even with a single key.
   - A ChargePoint key that states another EVSE itself is not used.
   - A PCDF document contains its key. Only a key file with its name is compared, or one
     without a name of its own beside a single document.
@@ -155,7 +157,7 @@ Mennekes meters only the lowest byte of the meter status.
   total-energy plausibility decision.
 
 - **The port of [ChargyCore.TS](https://github.com/OpenChargingCloud/ChargyCore.TS)**,
-  following upstream up to `cef8282` (after v0.28.0). Every one of the shared test fixtures is
+  following upstream up to `df4a8aa` (after v0.28.0). Every one of the shared test fixtures is
   byte-identical with upstream, and the verification reports are compared line by line
   against upstream's golden files.
 
@@ -366,6 +368,11 @@ Mennekes meters only the lowest byte of the meter status.
 - **An OCMF signature that cannot be checked states why.** An unknown algorithm or encoding
   is `UnknownSignatureFormat` with `Verification_UnknownSignatureFormat`, and a signature
   that cannot be read has `Verification_SignatureMalformed`.
+- The text for `Verification_SignatureMismatch` names both possible reasons: the data was
+  changed, or the public key is not the right one.
+- **White space around the signature of an OCMF document is allowed**, as in every other
+  Chargy. An empty EdDSA or ML-DSA signature is `Verification_SignatureMalformed`. It was
+  reported for its key.
 - **A WWCP policy may require more witnesses than it lists.** `MeterTrustPolicy.HistoricalWWCP`
   threw an `ArgumentException`, so there was no report at all. Now the key trust of the
   session is `invalid-evidence`, as upstream reports it. Such a proof is still never accepted.

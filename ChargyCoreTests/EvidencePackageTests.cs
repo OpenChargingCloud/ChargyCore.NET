@@ -261,6 +261,34 @@ namespace cloud.charging.open.chargy.tests
         }
 
         /// <summary>
+        /// A package of ChargyCore.TS 0.22.2 with a changed record and its key file has
+        /// the same findings today.
+        /// </summary>
+        [Test]
+        public async Task TheFindingsOnAChangedRecordOfAnOlderVersionAreRepeated()
+        {
+
+            var trust   = new EvidencePackageTrust(
+                              Convert.FromHexString("a501020338222002215830c41da4a2af8dccb4d454d2ee04ed9f7a160cd7d8e7304a711e390a3784c535d51ac0d4ac94de9746750e1147184c4a312258306995f590ae51e54cc423a6c0d63d41b67504038a8f804e67bb076d2d31a5264bc4035899bd3f8529746d5ece9db828c9"),
+                              Convert.FromHexString("a501020338222002215830e5144d40fd1eb3c01a48b64f0d1f9567609988efee351080b8cfd582bc6d3fd223d7e691eff5e3d456beb0d25473274c225830e28505c985677cb152f9f2dcafec4380129c6df067aad57dd80b7e622110de1ee94b1194375c1169af245d4c2fc6d52f")
+                          );
+            var replay  = await VerificationEvidencePackage.Reproduce(
+                              ReadBinaryFixture("VerificationReport/changed-record-v0-22-2.vep"),
+                              trust,
+                              new EvidenceReplayOptions { ApprovedPolicySha256 = "84742f62a70f47a89e65c4220e66d8c660c76d1c8bbe054abea7505077797d6e" }
+                          );
+
+            Assert.Multiple(() => {
+                Assert.That(replay.FindingsMatch,  Is.True);
+                Assert.That(replay.PolicyMatches,  Is.True);
+                Assert.That(replay.Differences,    Is.EqualTo(new[] { "/software/name", "/software/version" }));
+                Assert.That(replay.ActualReport.ToJSON().SelectToken("sessions[0].measurements[0].readings[0].errorCodes")!.Values<String>(),
+                                                   Is.EqualTo(new[] { "Verification_SignatureMismatch" }));
+            });
+
+        }
+
+        /// <summary>
         /// The records within a package are evidence and no import.
         /// </summary>
         [Test]

@@ -326,22 +326,13 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
                 var encoding = Document.SignatureEncoding?.ToLowerInvariant();
 
-                if (encoding is null && Signature("SE") is not (null or JTokenType.Null))
+                if (encoding is null && Document.Signature["SE"]?.Type is not (null or JTokenType.Null))
                     throw new FormatException("The signature encoding is not a text.");
-
-                var encoded = encoding switch {
-                                  null or "" or "hex"  => Convert.FromHexString   (Document.SignatureData),
-                                  "base64"             => Convert.FromBase64String(Document.SignatureData),
-                                  _                    => null
-                              };
 
                 var isComposite = OCMFKeyProfiles.Names.Contains(Algorithm.Name);
 
-                if (encoded is null)
+                if (!isComposite && encoding is not (null or "" or "hex" or "base64"))
                 {
-
-                    if (isComposite)
-                        throw new FormatException("Unsupported composite signature encoding");
 
                     Document.ValidationStatus = VerificationResult.UnknownSignatureFormat;
                     Document.RefusalDetail    = $"Unsupported signature encoding '{Document.SignatureEncoding}'.";
@@ -349,9 +340,9 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
                 }
 
-                if (Signature("SD") != JTokenType.String)
-                    throw new FormatException("The signature is missing.");
+                var encoded = OCMFSignatureDisplay.Decode(Document.Signature["SD"], encoding);
 
+                // A composite signature has no white space and no spare bits either.
                 if (isComposite && !(encoding == "base64"
                                          ? Convert.ToBase64String  (encoded) == Document.SignatureData
                                          : Convert.ToHexStringLower(encoded) == Document.SignatureData.ToLowerInvariant()))
@@ -383,9 +374,6 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                 Document.RefusalDetail    = exception.Message;
                 return false;
             }
-
-            JTokenType? Signature(String Field)
-                => Document.Signature[Field]?.Type;
 
         }
 

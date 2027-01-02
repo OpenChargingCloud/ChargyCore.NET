@@ -2308,10 +2308,33 @@ byte for byte.
   ✅ `CompanionKeysTests`.
 
 1824 documents with broken signatures, with and without keys, and the records they export, were
-compared with upstream and ChargyCore.RS. They only differ in how strictly the signature text is
-read, see §8.
+compared with upstream and ChargyCore.RS. They only differed in how strictly the signature text was
+read. Upstream is strict as well since its next commit.
 
 2696 tests pass.
+
+### `cef8282`…`df4a8aa` — signature data has to be readable completely
+
+Baseline moves to `df4a8aa`, which is in no upstream release yet. Three documents, `i18n.json`
+and one fixture (`changed-record-v0-22-2.vep`) are copied byte for byte.
+
+* `df4a8aa`
+  * `SD` is a text that is hexadecimal or Base64 from the first to the last character. This port
+    already refused everything else. New here: white space around it is allowed, and an empty
+    signature is unreadable for EdDSA and ML-DSA as well.
+  * `Verification_NoSuppliedKeyFits` only when several keys were tried. With a single one it said
+    nothing new, and packages of older versions with a changed record could not be reproduced.
+    A ChargePoint payload still has it with one key, since it has no other error.
+  * `Verification_SignatureMismatch` names both possible reasons in its text.
+  * Not ported: the details of a reading without `expectedSignature`. This port has no
+    `BuildMeasurementDetails`, see above.
+
+  ✅ `CompanionKeysTests`, `EvidencePackageTests`.
+
+3300 notations of a signature, and the records they export, give the same results as upstream and
+ChargyCore.RS.
+
+2699 tests pass.
 
 ---
 
@@ -2379,7 +2402,6 @@ short and reviewable, because every entry weakens the golden-file parity contrac
 | A gzip file that decompresses to nothing | No entry here, an empty one upstream | An empty file carries no record either way |
 | Energy plausibility arithmetic | `decimal`: 28 significant digits, saturating | Upstream uses `Decimal.js` with arbitrary exponents. No meter reading comes near the limit; a threshold beyond it compares as the largest decimal instead of overflowing |
 | BSM reading without `RCR` | Scale 0 here, the phenomenon's scale upstream | A BSM snapshot without `RCR` does not verify, so the plausibility of its energy is moot |
-| OCMF signature `SD` that is not entirely hexadecimal or Base64, or is a JSON list | `InvalidSignature`, `Verification_SignatureMalformed` | `Buffer.from` of Node.js skips or cuts off what it cannot read, and makes bytes of a list. Upstream calls such a signature valid when the remaining bytes are right. What was signed is the same, so nothing can be forged. Whether upstream becomes stricter is open |
 | Key file without a valid `algorithm` | Read, but fits no session | Upstream refuses the file (`InvalidPublicKey`). The session is `PublicKeyNotFound` in both, here `UnknownSessionFormat` when the exported record is read again. Older than `8308651` |
 | Meters of a record | Also the station meters below operators and pools are indexed; upstream also indexes operator-level EVSEs | Both look in every place their own record model has; no fixture declares a meter where only one of them looks |
 | Merge instants | `DateTimeOffset.TryParse` with `AssumeUniversal`, after replacing the first `,` | Upstream uses `Date.parse`. Both read ISO 8601 alike, a bare date-time as UTC; they may disagree on non-ISO text, which no format writes |

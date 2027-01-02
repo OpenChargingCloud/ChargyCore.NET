@@ -34,7 +34,7 @@ namespace cloud.charging.open.chargy.tests
 
     /// <summary>
     /// Public key files that come with a document: each one is tried, and the
-    /// signature decides (tests/CompanionKeys.tests.ts as of ChargyCore.TS cef8282).
+    /// signature decides (tests/CompanionKeys.tests.ts as of ChargyCore.TS df4a8aa).
     /// </summary>
     [TestFixture]
     public class CompanionKeysTests : AChargyTests
@@ -146,7 +146,7 @@ namespace cloud.charging.open.chargy.tests
         }
 
         [Test]
-        public async Task AChangedDocumentStaysInvalidBesideItsKeyAndNamesBothReasons()
+        public async Task AChangedDocumentStaysInvalidBesideItsKeyAndSaysSoWhenSeveralKeysWereTried()
         {
             foreach (var keys in new FileInfo[][] {
                                      [ a.Key("a_publicKey.txt") ],
@@ -156,7 +156,7 @@ namespace cloud.charging.open.chargy.tests
                                  })
             {
                 Assert.That(await Signatures([ a.File("a.ocmf", 9, 2), .. keys ]), Is.EqualTo("invalid"));
-                Assert.That(await Reading   ([ a.File("a.ocmf", 9, 2), .. keys ]), Is.EqualTo((VerificationResult.InvalidSignature, $"{Mismatch},{NoKeyFits}")));
+                Assert.That(await Reading   ([ a.File("a.ocmf", 9, 2), .. keys ]), Is.EqualTo((VerificationResult.InvalidSignature, keys.Length > 1 ? $"{Mismatch},{NoKeyFits}" : Mismatch)));
             }
         }
 
@@ -174,7 +174,8 @@ namespace cloud.charging.open.chargy.tests
                     Assert.That(session.Measurements[0].Values[0].Result!.Errors[1].Details, Is.EqualTo("2"));
                 }
 
-            Assert.That(await Reading(a.File("a.ocmf"), b.Key("b_publicKey.txt")), Is.EqualTo((VerificationResult.InvalidPublicKey, $"{DecodingFailed},{NoKeyFits}")));
+            Assert.That(await Reading(a.File("a.ocmf"), b.Key("b_publicKey.txt")),                           Is.EqualTo((VerificationResult.InvalidPublicKey, DecodingFailed)));
+            Assert.That(await Reading(a.File("a.ocmf"), b.Key("b_publicKey.txt"), c.Key("c_publicKey.txt")),  Is.EqualTo((VerificationResult.InvalidPublicKey, $"{DecodingFailed},{NoKeyFits}")));
 
         }
 
@@ -194,7 +195,7 @@ namespace cloud.charging.open.chargy.tests
             var stated = (ChargeTransparencyRecord) format.TryParse([ a.Document(9, 2) ], a.KeyHEX,     "hex", null);
             var listed = (ChargeTransparencyRecord) format.TryParse([ a.Document(9, 2) ], [ a.KeyHEX ], "hex", null);
             Assert.That(ReadingOf(stated.ChargingSessions[0]), Is.EqualTo((VerificationResult.InvalidSignature, Mismatch)));
-            Assert.That(ReadingOf(listed.ChargingSessions[0]), Is.EqualTo((VerificationResult.InvalidSignature, $"{Mismatch},{NoKeyFits}")));
+            Assert.That(ReadingOf(listed.ChargingSessions[0]), Is.EqualTo((VerificationResult.InvalidSignature, Mismatch)));
 
         }
 
@@ -354,7 +355,7 @@ namespace cloud.charging.open.chargy.tests
 
             FileInfo[] files = [ SignedBy(Algorithm, Signature), b.Key("publicKey.txt") ];
 
-            Assert.That(await Reading(files), Is.EqualTo((Status, Code == DecodingFailed ? $"{Code},{NoKeyFits}" : Code)));
+            Assert.That(await Reading(files), Is.EqualTo((Status, Code)));
 
             var record = ((ChargeTransparencyRecord) await Verify(files)).ToJSON().ToString();
             Assert.That(record,                                        Does.Contain(b.KeyHEX));
@@ -379,6 +380,66 @@ namespace cloud.charging.open.chargy.tests
                                              SignedBy("MLDSA44-Ed25519-SHA512", "aabb", "rot13") })
                 foreach (var files in new FileInfo[][] { [ document ], [ document, a.Key("publicKey.txt") ] })
                     Assert.That(await Reading(files), Is.EqualTo((VerificationResult.InvalidSignature, Malformed)));
+        }
+
+        /// <summary>The signature of a document with its key, written in different ways.</summary>
+        private static async Task<(VerificationResult?, String)> Written(Meter Meter, JToken? SD, String? SE)
+        {
+
+            var parts      = Meter.Document().Split('|');
+            var signature  = JObject.Parse(parts[2]);
+
+            signature["SD"] = SD;
+
+            if (SE is not null)
+                signature["SE"] = SE;
+
+            return await Reading(Text("a.ocmf", $"OCMF|{parts[1]}|{signature.ToString(Newtonsoft.Json.Formatting.None)}"), Meter.Key("publicKey.txt"));
+
+        }
+
+        private static (String Hex, String Base64) SignatureOf(Meter Meter)
+        {
+            var hex = (String) JObject.Parse(Meter.Document().Split('|')[2])["SD"]!;
+            return (hex, Convert.ToBase64String(Convert.FromHexString(hex)));
+        }
+
+        /// <summary>Only what belongs to the encoding is read. Nothing is skipped or cut off.</summary>
+        [Test]
+        public async Task ASignatureInAnotherNotationIsUnreadable()
+        {
+            foreach (var meter in new[] { a, c })
+            {
+
+                var (hex, base64)  = SignatureOf(meter);
+                var list           = new JArray(Convert.FromHexString(hex).Select(value => (Int32) value));
+
+                foreach (var (sd, se) in new (JToken?, String?)[] {
+                                             (hex + "ZZ", null), (hex + "a", null), (hex[..20] + " " + hex[20..], null), ("0x" + hex, "hex"), (base64, null),
+                                             (base64[..20] + "!" + base64[20..], "base64"), (base64 + "!!", "base64"), (base64.TrimEnd('=') + (base64.EndsWith('=') ? "" : "A"), "base64"),
+                                             (base64[..20] + "-" + base64[21..], "base64"), (hex + "\u00a0", null), (list, null), (list, "base64"), (5, null),
+                                             (new JObject(new JProperty("value", hex)), null), (JValue.CreateNull(), null), ("", null), (" \n", "base64")
+                                         })
+                    Assert.That(await Written(meter, sd, se), Is.EqualTo((VerificationResult.InvalidSignature, Malformed)), $"{sd} {se}");
+
+            }
+        }
+
+        [Test]
+        public async Task WhiteSpaceAroundASignatureIsAllowed()
+        {
+            foreach (var meter in new[] { a, c })
+            {
+
+                var (hex, base64) = SignatureOf(meter);
+
+                foreach (var (sd, se) in new (String, String?)[] {
+                                             (hex, null), (hex.ToUpperInvariant(), "HEX"), (hex, ""), (" \t" + hex + "\r\n", null), (base64, "base64"),
+                                             ("\n" + base64 + " ", "Base64"), (Regex.Replace(base64, ".{64}", "$&\r\n"), "base64")
+                                         })
+                    Assert.That(await Written(meter, sd, se), Is.EqualTo((VerificationResult.ValidSignature, "")), $"{sd} {se}");
+
+            }
         }
 
         #endregion
@@ -407,7 +468,7 @@ namespace cloud.charging.open.chargy.tests
 
             Assert.That(await Stored(a.Document(),     b, a),  Is.EqualTo((VerificationResult.ValidSignature,    "")));
             Assert.That(await Stored(a.Document(9, 2), b, a),  Is.EqualTo((VerificationResult.InvalidSignature,  $"{Mismatch},{NoKeyFits}")));
-            Assert.That(await Stored(a.Document(),     b),     Is.EqualTo((VerificationResult.InvalidPublicKey,  $"{DecodingFailed},{NoKeyFits}")));
+            Assert.That(await Stored(a.Document(),     b),     Is.EqualTo((VerificationResult.InvalidPublicKey,  DecodingFailed)));
 
         }
 

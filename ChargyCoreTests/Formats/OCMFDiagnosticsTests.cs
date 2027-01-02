@@ -94,8 +94,8 @@ namespace cloud.charging.open.chargy.tests.Formats
 
                 Assert.That(error,                 Is.Not.Null);
                 Assert.That(error?.Code,           Is.EqualTo("Verification_SignatureMismatch"));
-                Assert.That(error?.Message?[Languages.en],  Is.EqualTo("The signature does not match the signed data!"));
-                Assert.That(error?.Message?[Languages.de],  Is.EqualTo("Die Signatur passt nicht zu den signierten Daten!"));
+                Assert.That(error?.Message?[Languages.en],  Is.EqualTo("The signature does not match the data. Either the data was changed, or the public key is not the right one!"));
+                Assert.That(error?.Message?[Languages.de],  Is.EqualTo("Die Signatur passt nicht zu den Daten. Entweder wurden die Daten verändert, oder der öffentliche Schlüssel ist nicht der richtige!"));
 
                 // No technical detail: nothing went wrong technically. The
                 // signature was checked and it did not match, and there is

@@ -116,8 +116,8 @@ namespace cloud.charging.open.chargy.Formats.OCMF
             var rawHex     = Convert.ToHexString(
                                  SignatureBytes is not null && SignatureBytes.Length > 0
                                      ? SignatureBytes
-                                     : DecodeRaw(
-                                           Signature["SD"]?.Value<String>() ?? "",
+                                     : Decode(
+                                           Signature["SD"],
                                            Signature["SE"]?.Value<String>()
                                        )
                              );
@@ -171,37 +171,45 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
         #endregion
 
-        #region (private, static) DecodeRaw(Value, Encoding)
+        #region (internal, static) Decode(Value, Encoding)
 
         /// <summary>
-        /// Decode a signature that has not been decoded yet.
-        ///
-        /// OCMF states the encoding in "SE", and where it does not, the value is
-        /// read as hexadecimal when it could be and as base64 otherwise.
+        /// Read the signature data "SD" of an OCMF document. Without an encoding it
+        /// is hexadecimal. White space around it is allowed, in Base64 also between
+        /// its characters. Anything else that is not part of the encoding is
+        /// refused, and so is a value that is not a text.
         /// </summary>
         /// <param name="Value">The signature, as the document wrote it.</param>
         /// <param name="Encoding">How it is encoded, when the document said.</param>
-        private static Byte[] DecodeRaw(String   Value,
-                                        String?  Encoding)
+        internal static Byte[] Decode(JToken?  Value,
+                                      String?  Encoding)
         {
 
-            var encoding = Encoding?.ToLowerInvariant();
+            if (Value?.Type != JTokenType.String)
+                throw new FormatException("The signature data is not a text.");
 
-            if (encoding == "hex" ||
-                (encoding is null && HexRegex().IsMatch(Value)))
+            var text = Value.Value<String>()!;
+
+            switch (Encoding?.ToLowerInvariant() ?? "")
             {
 
-                if (Value.Length % 2 != 0)
-                    throw new FormatException("Raw hexadecimal signature data is malformed.");
+                case "":
+                case "hex":
+                    text = text.Trim(' ', '\t', '\r', '\n');
+                    return HexRegex().IsMatch(text)
+                               ? Convert.FromHexString(text)
+                               : throw new FormatException("The signature data is not hexadecimal.");
 
-                return Convert.FromHexString(Value);
+                case "base64":
+                    text = WhiteSpaceRegex().Replace(text, "");
+                    return text.Length % 4 == 0 && Base64Regex().IsMatch(text)
+                               ? ChargyLib.FromLenientBase64(text)
+                               : throw new FormatException("The signature data is not Base64.");
+
+                default:
+                    throw new FormatException($"Unsupported signature encoding '{Encoding}'.");
 
             }
-
-            if (encoding is null or "base64")
-                return Convert.FromBase64String(Value);
-
-            throw new FormatException($"Unsupported raw signature encoding '{Encoding}'.");
 
         }
 
@@ -221,8 +229,14 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
         #region (private) Regular expressions
 
-        [GeneratedRegex("^[0-9a-fA-F]+$")]
+        [GeneratedRegex(@"\A(?:[0-9a-fA-F]{2})+\z")]
         private static partial Regex HexRegex();
+
+        [GeneratedRegex(@"\A[A-Za-z0-9+/]+={0,2}\z")]
+        private static partial Regex Base64Regex();
+
+        [GeneratedRegex(@"[ \t\r\n]+")]
+        private static partial Regex WhiteSpaceRegex();
 
         #endregion
 

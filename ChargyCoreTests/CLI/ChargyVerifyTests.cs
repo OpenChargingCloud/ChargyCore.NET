@@ -302,7 +302,7 @@ namespace cloud.charging.open.chargy.tests.CLI
 
                 Assert.That(Printed,   Does.Contain("NOT verified — the signature does not match"));
                 Assert.That(Printed,   Does.Contain("0 with a valid signature"));
-                Assert.That(Printed,   Does.Contain("The signature does not match the signed data!"));
+                Assert.That(Printed,   Does.Contain("The signature does not match the data. Either the data was changed, or the public key is not the right one!"));
 
             });
 
