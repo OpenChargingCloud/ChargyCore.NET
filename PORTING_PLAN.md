@@ -2286,10 +2286,32 @@ are copied byte for byte.
     ✅ `CompanionKeysTests`, and `ImportIsolationTests.OfTwoDetachedKeysWithTheSameNameTheFittingOneIsTaken`.
 
 616 imports with random documents, keys, names and archives, and the records they export, were
-compared with upstream and ChargyCore.RS. Three differences remain, see §8. None of them makes
-a session valid.
+compared with upstream and ChargyCore.RS. Three differences remained. The next commit settled
+two of them, for the third see §8.
 
 2687 tests pass.
+
+### `8308651`…`cef8282` — a refused key stays, and a signature that cannot be checked states why
+
+Baseline moves to `cef8282`, which is in no upstream release yet. Three documents are copied
+byte for byte.
+
+* `cef8282` — both came up in the comparison above:
+  * The record keeps the refused key, also when no key was tried. Only an empty one is left out.
+    An exported record then gives the same status and reason again. Here it was lost for the
+    brainpool curves, for an unknown algorithm and for a signature that cannot be read.
+  * An unknown algorithm or encoding is always `UnknownSignatureFormat` with
+    `Verification_UnknownSignatureFormat`, and a signature that cannot be read is
+    `InvalidSignature` with `Verification_SignatureMalformed`. The scanner gave no reason.
+* A `null` instead of an algorithm is unknown, and no longer the default, as upstream.
+
+  ✅ `CompanionKeysTests`.
+
+1824 documents with broken signatures, with and without keys, and the records they export, were
+compared with upstream and ChargyCore.RS. They only differ in how strictly the signature text is
+read, see §8.
+
+2696 tests pass.
 
 ---
 
@@ -2357,8 +2379,7 @@ short and reviewable, because every entry weakens the golden-file parity contrac
 | A gzip file that decompresses to nothing | No entry here, an empty one upstream | An empty file carries no record either way |
 | Energy plausibility arithmetic | `decimal`: 28 significant digits, saturating | Upstream uses `Decimal.js` with arbitrary exponents. No meter reading comes near the limit; a threshold beyond it compares as the largest decimal instead of overflowing |
 | BSM reading without `RCR` | Scale 0 here, the phenomenon's scale upstream | A BSM snapshot without `RCR` does not verify, so the plausibility of its energy is moot |
-| Refused raw key of an OCMF document (EdDSA, ML-DSA) from a key file | Shown, and written with the record | Upstream `8308651` leaves it out when the key came in a list. An exported record then has no key and is `Unvalidated` when it is read again, instead of `InvalidPublicKey`. Reported upstream. `CompanionKeysTests` |
-| Unknown OCMF signature algorithm with a signature that is not DER | `UnknownSignatureFormat` | Upstream reads the signature as DER first and answers `InvalidSignature` without a reason. Reported upstream |
+| OCMF signature `SD` that is not entirely hexadecimal or Base64, or is a JSON list | `InvalidSignature`, `Verification_SignatureMalformed` | `Buffer.from` of Node.js skips or cuts off what it cannot read, and makes bytes of a list. Upstream calls such a signature valid when the remaining bytes are right. What was signed is the same, so nothing can be forged. Whether upstream becomes stricter is open |
 | Key file without a valid `algorithm` | Read, but fits no session | Upstream refuses the file (`InvalidPublicKey`). The session is `PublicKeyNotFound` in both, here `UnknownSessionFormat` when the exported record is read again. Older than `8308651` |
 | Meters of a record | Also the station meters below operators and pools are indexed; upstream also indexes operator-level EVSEs | Both look in every place their own record model has; no fixture declares a meter where only one of them looks |
 | Merge instants | `DateTimeOffset.TryParse` with `AssumeUniversal`, after replacing the first `,` | Upstream uses `Date.parse`. Both read ISO 8601 alike, a bare date-time as UTC; they may disagree on non-ISO text, which no format writes |

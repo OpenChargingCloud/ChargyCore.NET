@@ -34,7 +34,7 @@ namespace cloud.charging.open.chargy.tests
 
     /// <summary>
     /// Public key files that come with a document: each one is tried, and the
-    /// signature decides (tests/CompanionKeys.tests.ts as of ChargyCore.TS 8308651).
+    /// signature decides (tests/CompanionKeys.tests.ts as of ChargyCore.TS cef8282).
     /// </summary>
     [TestFixture]
     public class CompanionKeysTests : AChargyTests
@@ -321,6 +321,65 @@ namespace cloud.charging.open.chargy.tests
         [Test]
         public async Task KeysForOtherAlgorithmsOnlyMeanThatTheKeyIsMissing()
             => Assert.That(await Session(payload, c.Key("c_publicKey.txt")),                        Is.EqualTo((SessionVerificationResult.PublicKeyNotFound, "")));
+
+        #endregion
+
+        #region Signatures that cannot be checked
+
+        private const String UnknownFormat  = "Verification_UnknownSignatureFormat";
+        private const String Malformed      = "Verification_SignatureMalformed";
+
+        /// <summary>A document with a signature that nobody made.</summary>
+        private static FileInfo SignedBy(String SA, JToken SD, JToken? SE = null)
+        {
+
+            var signature = new JObject(new JProperty("SA", SA), new JProperty("SD", SD));
+
+            if (SE is not null)
+                signature.Add("SE", SE);
+
+            return Text("a.ocmf", $"OCMF|{a.Document().Split('|')[1]}|{signature.ToString(Newtonsoft.Json.Formatting.None)}");
+
+        }
+
+        /// <summary>A refused key stays in the record, so that an exported record gives the same reason again.</summary>
+        [TestCase("EdDSA-Ed25519",                "3006020101020101", VerificationResult.InvalidPublicKey,       DecodingFailed)]
+        [TestCase("ML-DSA-44",                    "3006020101020101", VerificationResult.InvalidPublicKey,       DecodingFailed)]
+        [TestCase("ECDSA-secp256r1-SHA256",       "3006020101020101", VerificationResult.InvalidPublicKey,       DecodingFailed)]
+        [TestCase("ECDSA-brainpool256r1-SHA256",  "3006020101020101", VerificationResult.UnknownSignatureFormat, UnknownFormat)]
+        [TestCase("RSA-PSS-2048",                 "3006020101020101", VerificationResult.UnknownSignatureFormat, UnknownFormat)]
+        [TestCase("ECDSA-secp256r1-SHA256",       "aabb",             VerificationResult.InvalidSignature,       Malformed)]
+        public async Task ARefusedKeyIsKept(String Algorithm, String Signature, VerificationResult Status, String Code)
+        {
+
+            FileInfo[] files = [ SignedBy(Algorithm, Signature), b.Key("publicKey.txt") ];
+
+            Assert.That(await Reading(files), Is.EqualTo((Status, Code == DecodingFailed ? $"{Code},{NoKeyFits}" : Code)));
+
+            var record = ((ChargeTransparencyRecord) await Verify(files)).ToJSON().ToString();
+            Assert.That(record,                                        Does.Contain(b.KeyHEX));
+            Assert.That(await Reading(Text("record.chargy", record)),  Is.EqualTo((Status, Code)));
+
+        }
+
+        /// <summary>An unknown algorithm or encoding is named as such, whatever the signature looks like.</summary>
+        [TestCase("aabb")]
+        [TestCase("3006020101020101")]
+        public async Task AnUnknownSignatureFormatStatesWhy(String Signature)
+        {
+            foreach (var document in new[] { SignedBy("RSA-PSS-2048", Signature), SignedBy("ECDSA-secp256r1-SHA256", Signature, "rot13"), SignedBy("EdDSA-Ed25519", Signature, "rot13") })
+                foreach (var files in new FileInfo[][] { [ document ], [ document, a.Key("publicKey.txt") ] })
+                    Assert.That(await Reading(files), Is.EqualTo((VerificationResult.UnknownSignatureFormat, UnknownFormat)));
+        }
+
+        [Test]
+        public async Task AnUnreadableSignatureStatesWhy()
+        {
+            foreach (var document in new[] { SignedBy("ECDSA-secp256r1-SHA256", "aabb"), SignedBy("ECDSA-secp256r1-SHA256", 5), SignedBy("ECDSA-secp256r1-SHA256", "3006020101020101", 5),
+                                             SignedBy("MLDSA44-Ed25519-SHA512", "aabb", "rot13") })
+                foreach (var files in new FileInfo[][] { [ document ], [ document, a.Key("publicKey.txt") ] })
+                    Assert.That(await Reading(files), Is.EqualTo((VerificationResult.InvalidSignature, Malformed)));
+        }
 
         #endregion
 

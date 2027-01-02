@@ -62,19 +62,19 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         /// The signature itself, as the document wrote it.
         /// </summary>
         public String                SignatureData
-            => Signature["SD"]?.Value<String>() ?? "";
+            => SignedReadings.TextOf(Signature["SD"]) ?? "";
 
         /// <summary>
         /// How the signature was encoded: "hex", "base64", or absent.
         /// </summary>
         public String?               SignatureEncoding
-            => Signature["SE"]?.Value<String>();
+            => SignedReadings.TextOf(Signature["SE"]);
 
         /// <summary>
         /// The signature algorithm the document names.
         /// </summary>
         public String?               SignatureAlgorithmName
-            => Signature["SA"]?.Value<String>();
+            => SignedReadings.TextOf(Signature["SA"]);
 
         /// <summary>
         /// The signature algorithm, when Chargy recognises it.
@@ -139,6 +139,12 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         /// Everything that made the verification of this document fail.
         /// </summary>
         public List<Error>           Errors                { get; }               = [];
+
+        /// <summary>
+        /// Why no key can check the signature of this document, when the scanner
+        /// turned it down.
+        /// </summary>
+        internal String?             RefusalDetail         { get; set; }
 
         #endregion
 

@@ -266,11 +266,12 @@ namespace cloud.charging.open.chargy.Formats.OCMF
             // signature that is no DER — keeps that verdict: trying keys on it
             // would only replace the reason with a vaguer one.
             foreach (var document in scanned.Documents)
-                if (document.ValidationStatus == VerificationResult.Unvalidated)
-                    if (PublicKey is JArray publicKeys)
-                        validator.Validate(document, publicKeys, PublicKeyEncoding);
-                    else
-                        validator.Validate(document, PublicKey,  PublicKeyEncoding);
+                if (document.ValidationStatus != VerificationResult.Unvalidated)
+                    validator.Refuse  (document, PublicKey,  PublicKeyEncoding);
+                else if (PublicKey is JArray publicKeys)
+                    validator.Validate(document, publicKeys, PublicKeyEncoding);
+                else
+                    validator.Validate(document, PublicKey,  PublicKeyEncoding);
 
             // Documents that disagree about who was charging, on which meter, are
             // not one charging session however they arrived, and neither are two

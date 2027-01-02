@@ -223,13 +223,50 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         #endregion
 
 
+        #region (internal) Refuse    (Document, PublicKey, PublicKeyEncoding)
+
+        /// <summary>
+        /// State why the signature of a document the scanner turned down cannot be
+        /// checked. No key is tried, but the document keeps the first one: without
+        /// it, an exported record could not be checked again.
+        /// </summary>
+        /// <param name="Document">An OCMF document.</param>
+        /// <param name="PublicKey">The public key of the energy meter, or an array of candidates.</param>
+        /// <param name="PublicKeyEncoding">How the public key is encoded, when known.</param>
+        internal void Refuse(OCMFDocument  Document,
+                             JToken?       PublicKey,
+                             String?       PublicKeyEncoding)
+        {
+
+            AddError(
+                Document,
+                Document.ValidationStatus == VerificationResult.UnknownSignatureFormat
+                    ? "Verification_UnknownSignatureFormat"
+                    : "Verification_SignatureMalformed",
+                Document.RefusalDetail
+            );
+
+            Keep(Document, PublicKey is JArray publicKeys ? publicKeys.FirstOrDefault() : PublicKey);
+            Document.PublicKeyEncoding = PublicKeyEncoding;
+
+        }
+
+        private static void Keep(OCMFDocument  Document,
+                                 JToken?       PublicKey)
+        {
+            Document.PublicKey        = TextOf(PublicKey);
+            Document.StatedPublicKey  = Document.PublicKey is null ? PublicKey : null;
+        }
+
+        #endregion
+
         #region (private) IsMissing  (Document, PublicKey)
 
         /// <summary>
         /// Whether the public key is stated, but empty. Without a key nothing was
         /// verified, so this is not an invalid signature.
         ///
-        /// Keeps the key as it was stated, too: whatever becomes of it, it is what
+        /// Any other key is kept as it was stated: whatever becomes of it, it is what
         /// the document was checked with.
         /// </summary>
         /// <param name="Document">An OCMF document.</param>
@@ -241,14 +278,15 @@ namespace cloud.charging.open.chargy.Formats.OCMF
             var text = TextOf(PublicKey) ??
                        (HasCoordinates(PublicKey) ? null : TextOf((PublicKey as JObject)?["value"]));
 
-            Document.PublicKey        = TextOf(PublicKey);
-            Document.StatedPublicKey  = Document.PublicKey is null ? PublicKey : null;
+            if (text?.All(ChargyLib.IsJavaScriptWhiteSpace) == true)
+            {
+                Document.PublicKey        = null;
+                Document.ValidationStatus = VerificationResult.PublicKeyNotFound;
+                return true;
+            }
 
-            if (text is null || !text.All(ChargyLib.IsJavaScriptWhiteSpace))
-                return false;
-
-            Document.ValidationStatus = VerificationResult.PublicKeyNotFound;
-            return true;
+            Keep(Document, PublicKey);
+            return false;
 
         }
 
@@ -413,6 +451,8 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
             // That is a statement about the signature format, not about the key:
             // nothing is known to be wrong with a key that was never looked at.
+            var isMissing = IsMissing(Document, PublicKey);
+
             if (curve is null)
             {
                 AddError(Document, "Verification_UnknownSignatureFormat", $"Unsupported ECC curve '{Algorithm.Name}'!");
@@ -422,7 +462,7 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
             #endregion
 
-            if (IsMissing(Document, PublicKey))
+            if (isMissing)
                 return Document.ValidationStatus;
 
             #region The public key

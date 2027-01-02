@@ -155,7 +155,7 @@ Mennekes meters only the lowest byte of the meter status.
   total-energy plausibility decision.
 
 - **The port of [ChargyCore.TS](https://github.com/OpenChargingCloud/ChargyCore.TS)**,
-  following upstream up to `8308651` (after v0.28.0). Every one of the shared test fixtures is
+  following upstream up to `cef8282` (after v0.28.0). Every one of the shared test fixtures is
   byte-identical with upstream, and the verification reports are compared line by line
   against upstream's golden files.
 
@@ -361,6 +361,11 @@ Mennekes meters only the lowest byte of the meter status.
 
 ### Fixed
 
+- **A refused OCMF key stays in the record**, unless it is empty. An exported record gives
+  the same result with the same reason when it is read again.
+- **An OCMF signature that cannot be checked states why.** An unknown algorithm or encoding
+  is `UnknownSignatureFormat` with `Verification_UnknownSignatureFormat`, and a signature
+  that cannot be read has `Verification_SignatureMalformed`.
 - **A WWCP policy may require more witnesses than it lists.** `MeterTrustPolicy.HistoricalWWCP`
   threw an `ArgumentException`, so there was no report at all. Now the key trust of the
   session is `invalid-evidence`, as upstream reports it. Such a proof is still never accepted.

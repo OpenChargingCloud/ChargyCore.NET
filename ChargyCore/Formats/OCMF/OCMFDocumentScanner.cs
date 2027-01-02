@@ -268,13 +268,17 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
             #region Which algorithm, and therefore which digest?
 
-            var algorithm = OCMFSignatureAlgorithm.TryGet(document.SignatureAlgorithmName);
+            // Only a missing name means the default algorithm.
+            var algorithm = Signature["SA"] is not null && document.SignatureAlgorithmName is null
+                                ? null
+                                : OCMFSignatureAlgorithm.TryGet(document.SignatureAlgorithmName);
 
             if (algorithm is null)
             {
                 document.HashAlgorithm     = "?";
                 document.HashValue         = "?";
                 document.ValidationStatus  = VerificationResult.UnknownSignatureFormat;
+                document.RefusalDetail     = $"Unsupported signature algorithm '{document.SignatureAlgorithmName}'.";
                 return document;
             }
 
@@ -320,18 +324,38 @@ namespace cloud.charging.open.chargy.Formats.OCMF
             try
             {
 
-                var encoded = (Document.SignatureEncoding?.ToLowerInvariant() ?? "") switch {
-                                  ""        => Convert.FromHexString(Document.SignatureData),
-                                  "hex"     => Convert.FromHexString(Document.SignatureData),
-                                  "base64"  => Convert.FromBase64String(Document.SignatureData),
-                                  _         => null
+                var encoding = Document.SignatureEncoding?.ToLowerInvariant();
+
+                if (encoding is null && Signature("SE") is not (null or JTokenType.Null))
+                    throw new FormatException("The signature encoding is not a text.");
+
+                var encoded = encoding switch {
+                                  null or "" or "hex"  => Convert.FromHexString   (Document.SignatureData),
+                                  "base64"             => Convert.FromBase64String(Document.SignatureData),
+                                  _                    => null
                               };
+
+                var isComposite = OCMFKeyProfiles.Names.Contains(Algorithm.Name);
 
                 if (encoded is null)
                 {
+
+                    if (isComposite)
+                        throw new FormatException("Unsupported composite signature encoding");
+
                     Document.ValidationStatus = VerificationResult.UnknownSignatureFormat;
+                    Document.RefusalDetail    = $"Unsupported signature encoding '{Document.SignatureEncoding}'.";
                     return false;
+
                 }
+
+                if (Signature("SD") != JTokenType.String)
+                    throw new FormatException("The signature is missing.");
+
+                if (isComposite && !(encoding == "base64"
+                                         ? Convert.ToBase64String  (encoded) == Document.SignatureData
+                                         : Convert.ToHexStringLower(encoded) == Document.SignatureData.ToLowerInvariant()))
+                    throw new FormatException("Non-canonical composite signature encoding");
 
                 if (Algorithm.SignsMessageDirectly)
                 {
@@ -342,10 +366,7 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                 var rs = Crypto.ECCurveVerifier.TryDecodeDERSignature(encoded);
 
                 if (rs is null)
-                {
-                    Document.ValidationStatus = VerificationResult.InvalidSignature;
-                    return false;
-                }
+                    throw new FormatException("The signature is not DER encoded.");
 
                 Document.SignatureRS = new SignatureRS(
                                            rs.Value.R,
@@ -356,11 +377,15 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                 return true;
 
             }
-            catch (Exception)
+            catch (Exception exception)
             {
                 Document.ValidationStatus = VerificationResult.InvalidSignature;
+                Document.RefusalDetail    = exception.Message;
                 return false;
             }
+
+            JTokenType? Signature(String Field)
+                => Document.Signature[Field]?.Type;
 
         }
 
