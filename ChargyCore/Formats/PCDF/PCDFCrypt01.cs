@@ -177,26 +177,24 @@ namespace cloud.charging.open.chargy.Formats.PCDF
 
             var shown        = measurement?.Shown;
 
-            var sameReading  = shown is not null                                                     &&
-                               SignedReadings.TextOf   (shown["obis"]) == PCDFDocument.Prefix        &&
+            var sameUnit     = shown is not null                                                     &&
                                SignedReadings.TextOf   (shown["unit"]) == document.ReadingUnit       &&
                                SignedReadings.IsBoolean(shown["alreadyScaled"], true)                &&
                               (SignedReadings.IsAbsent (shown["scale"]) ||
                                SignedReadings.IsInteger(shown["scale"], PCDFDocument.Scale))         &&
-                              !SignedReadings.StatesPhenomena(shown)                                 &&
+                              !SignedReadings.StatesPhenomena(shown);
+
+            var sameReading  = shown is not null                                                     &&
+                               SignedReadings.TextOf   (shown["obis"]) == PCDFDocument.Prefix        &&
                                SignedReadings.IsSignedMeter(shown, measurement!.ChargingSession?.Shown ?? [], document.HardwareSerial) &&
                                MeasurementValue.Timestamp  == document.StopTime                      &&
                                MeasurementValue.StatusMeter == (document.StopPresent ? "G" : "E")    &&
                                MeasurementValue.Value      == document.ReadingValue                  &&
                                meterKeys.All(key => IsKey(key.Value, document.PublicKeyHEX));
 
-            var result = new CryptoResult(
-                             document.ValidationStatus == VerificationResult.ValidSignature && !sameReading
-                                 ? VerificationResult.InvalidMeasurement
-                                 : document.ValidationStatus
-                         );
-
-            return Remember(result, document);
+            return document.ValidationStatus == VerificationResult.ValidSignature && !(sameUnit && sameReading)
+                       ? NotTheSignedReading(sameUnit)
+                       : Remember(new CryptoResult(document.ValidationStatus), document);
 
             static Boolean IsKey(String PublicKeyHEX, String DocumentKeyHEX)
             {

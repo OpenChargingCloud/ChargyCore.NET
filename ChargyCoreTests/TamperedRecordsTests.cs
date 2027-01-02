@@ -575,6 +575,97 @@ namespace cloud.charging.open.chargy.tests
 
         #endregion
 
+        #region NamesTheReason(...)
+
+        private const String unitMismatch       = "Verification_UnitDescriptorMismatch";
+        private const String signatureMismatch  = "Verification_SignatureMismatch";
+
+        private static IEnumerable<String?> CodesOf(ChargeTransparencyRecord Record)
+
+            => ReadingsOf(Record)[^1].Result?.Errors.Select(error => error.Code) ?? [];
+
+        private static readonly Dictionary<String, (String Code, Change Change)> reasons = new() {
+            { "the unit",                 (unitMismatch,       Common["the unit"]) },
+            { "the scale",                (unitMismatch,       (measurement, _, _, _) => measurement["scale"] = 5) },
+            { "a phenomenon",             (unitMismatch,       Phenomena["an additional phenomenon"]) },
+            { "the unit and the value",   (unitMismatch,       (measurement, readings, session, record) => {
+                                                                   Common["the unit"] (measurement, readings, session, record);
+                                                                   Common["the value"](measurement, readings, session, record);
+                                                               }) },
+            { "the timestamp",            (signatureMismatch,  Common["the timestamp"]) },
+            { "the OBIS code",            (signatureMismatch,  Common["the OBIS code"]) },
+            { "the meter of the session", (signatureMismatch,  Common["the meter of the session"]) }
+        };
+
+        private static IEnumerable<TestCaseData> Reasons
+
+            => new[] { "OCMF", "EDL40", "PCDF" }.SelectMany(format => reasons.Keys.Select(change => new TestCaseData(format, change)));
+
+        [TestCaseSource(nameof(Formats))]
+        public async Task NamesTheReasonWhenTheValueWasChanged(String Format)
+        {
+
+            var record = await Changed(Format, Common["the value"]);
+
+            Assert.That(CodesOf(record), Is.EqualTo(new[] { signatureMismatch }), VerificationReport.Format(record));
+
+        }
+
+        /// <summary>
+        /// The signature of these documents is valid, but the reading shown is not the one
+        /// they sign. A changed unit or scale is named first, even beside a changed value.
+        /// </summary>
+        [TestCaseSource(nameof(Reasons))]
+        public async Task NamesTheReasonWhenTheDocumentSignsAnotherReading(String Format, String Name)
+        {
+
+            var record = await Changed(Format, reasons[Name].Change);
+
+            Assert.Multiple(() => {
+                Assert.That(ReadingsOf(record)[^1].Result?.Status,  Is.EqualTo(VerificationResult.InvalidMeasurement));
+                Assert.That(CodesOf(record),                        Is.EqualTo(new[] { reasons[Name].Code }));
+            });
+
+        }
+
+        /// <summary>
+        /// The reasons found when the document is verified again are not lost.
+        /// </summary>
+        [TestCase("the signature",  "InvalidSignature",  signatureMismatch)]
+        [TestCase("the key",        "InvalidPublicKey",  "Verification_PublicKeyDecodingFailed")]
+        public async Task KeepsTheReasonOfAnInvalidOCMFDocument(String Name, String Status, String Code)
+        {
+
+            var record = await Changed("OCMF", Name == "the key"
+                                                   ? changes["OCMF"][^1]["the public key shown"]
+                                                   : (_, readings, _, _) => {
+
+                                                         foreach (var reading in readings)
+                                                         {
+                                                             var document  = (JObject) reading["ocmfDocument"]!;
+                                                             var raw       = document["raw"]!.Value<String>()!;
+                                                             var end       = raw.LastIndexOf('"') - 1;
+                                                             document["raw"] = raw[..end] + (raw[end] == '1' ? "2" : "1") + raw[(end + 1)..];
+                                                         }
+
+                                                     });
+
+            Assert.Multiple(() => {
+                Assert.That(ReadingsOf(record)[^1].Result?.Status.ToString(),  Is.EqualTo(Status));
+                Assert.That(CodesOf(record),                                   Is.EqualTo(new[] { Code }));
+            });
+
+        }
+
+        [TestCase("OCMF")]
+        [TestCase("EDL40")]
+        [TestCase("PCDF")]
+        public async Task StatesNoReasonInAnUnchangedRecord(String Format)
+
+            => Assert.That(CodesOf(await Changed(Format, (_, _, _, _) => { })), Is.Empty);
+
+        #endregion
+
         #region MarksOnlyTheChargePointReadingThatIsNotSigned()
 
         [Test]

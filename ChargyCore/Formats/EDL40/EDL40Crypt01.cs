@@ -159,7 +159,7 @@ namespace cloud.charging.open.chargy.Formats.EDL40
         /// former status, hash and signature fields are replaced by those found now.
         /// </summary>
         /// <param name="MeasurementValue">A reading read from JSON.</param>
-        private static CryptoResult VerifyAgainstSignedData(MeasurementValue MeasurementValue)
+        private CryptoResult VerifyAgainstSignedData(MeasurementValue MeasurementValue)
         {
 
             var stored = MeasurementValue.FormatProperties?["edl40Document"] as JObject;
@@ -205,8 +205,7 @@ namespace cloud.charging.open.chargy.Formats.EDL40
             var shownServer      = shown?["serverId"];
             var shownKey         = shown?["publicKey"];
 
-            var sameMeasurement  = shown is not null                                                                      &&
-                                   SignedReadings.TextOf   (shown["obis"]) == EDL40Format.OBIS                            &&
+            var sameUnit         = shown is not null                                                                      &&
                                    SignedReadings.TextOf   (shown["unit"]) == "kWh"                                       &&
                                    SignedReadings.IsBoolean(shown["alreadyScaled"], true)                                 &&
 
@@ -215,8 +214,10 @@ namespace cloud.charging.open.chargy.Formats.EDL40
                                    SignedReadings.IsInteger(shown["unitEncoded"], 30))                                    &&
                                   (SignedReadings.IsAbsent (shown["scale"]) ||
                                    SignedReadings.IsInteger(shown["scale"], EDL40Format.Scale))                           &&
-                                  !SignedReadings.StatesPhenomena(shown)                                                  &&
+                                  !SignedReadings.StatesPhenomena(shown);
 
+            var sameMeasurement  = shown is not null                                                                      &&
+                                   SignedReadings.TextOf   (shown["obis"]) == EDL40Format.OBIS                            &&
                                    SignedReadings.IsSignedMeter(shown, measurement!.ChargingSession?.Shown ?? [], document.ServerId) &&
                                   (shownServer is null ||
                                    SignedReadings.TextOf(shownServer) == document.ServerId)                               &&
@@ -230,13 +231,9 @@ namespace cloud.charging.open.chargy.Formats.EDL40
                                                      signed.PaginationId == MeasurementValue.PaginationId &&
                                                      signed.Value        == MeasurementValue.Value);
 
-            var result = new CryptoResult(
-                             sameMeasurement && signedReading
-                                 ? VerificationResult.ValidSignature
-                                 : VerificationResult.InvalidMeasurement
-                         );
-
-            return Remember(result, document);
+            return sameUnit && sameMeasurement && signedReading
+                       ? Remember(new CryptoResult(VerificationResult.ValidSignature), document)
+                       : NotTheSignedReading(sameUnit);
 
         }
 

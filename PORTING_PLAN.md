@@ -2251,6 +2251,23 @@ Baseline moves to `dc8c3e3`, upstream v0.28.0. Five documents and the eight file
 
 2603 tests pass.
 
+### `dc8c3e3`…`759c444` — why an edited reading is refused
+
+Baseline moves to `759c444`, which is in no upstream release yet. Seven documents are copied
+byte for byte.
+
+* `759c444` — **OCMF, EDL40 and PCDF name the reason.** A reading shown that is not the signed one
+  was `InvalidMeasurement` without an error, here as well. It now has
+  `Verification_UnitDescriptorMismatch` when the unit or scale differs, otherwise
+  `Verification_SignatureMismatch`. The results do not change.
+  ✅ `TamperedRecordsTests.NamesTheReasonWhenTheValueWasChanged` and
+  `NamesTheReasonWhenTheDocumentSignsAnotherReading`.
+* **Only here:** an OCMF reading of a record read as JSON lost the errors of an invalid signature
+  or key, which upstream keeps. ✅ `TamperedRecordsTests.KeepsTheReasonOfAnInvalidOCMFDocument`.
+* `e73a102`, `f6aff19` — upstream's guides and its CI. Nothing to port.
+
+2639 tests pass.
+
 ---
 
 ## 7c. Known limitations of this port

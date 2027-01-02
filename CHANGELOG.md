@@ -41,10 +41,13 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
   the signed one. After a signature was verified, the shown value, time, unit,
   scale, OBIS code, status, counters and meter id must now be the signed ones.
   Otherwise the reading is `InvalidMeasurement`, with the error
-  `Verification_UnitDescriptorMismatch` or `Verification_SignatureMismatch` where
-  the format reports one, and the session is not valid. This applies to Alfen,
+  `Verification_UnitDescriptorMismatch` when the unit or scale is not the signed one,
+  otherwise `Verification_SignatureMismatch`, and the session is not valid. This applies to Alfen,
   BSM, chargeIT/EMH, ChargePoint, EDL40, GDF, Mennekes, OCMF and PCDF. The results
   for original files do not change.
+- **An OCMF record read as JSON keeps the reasons of an invalid signature or key.**
+  Its readings had the right status, but the errors found when the document was
+  verified again were lost.
 - **An OCMF session is no longer valid when a reading was not verified.** A
   reading without its signed document took over the result of the reading before,
   so a last value with an invented amount was accepted. The session is now
@@ -134,7 +137,7 @@ Mennekes meters only the lowest byte of the meter status.
   total-energy plausibility decision.
 
 - **The port of [ChargyCore.TS](https://github.com/OpenChargingCloud/ChargyCore.TS)**,
-  following upstream up to `dc8c3e3` (v0.28.0). Every one of the shared test fixtures is
+  following upstream up to `759c444` (after v0.28.0). Every one of the shared test fixtures is
   byte-identical with upstream, and the verification reports are compared line by line
   against upstream's golden files.
 

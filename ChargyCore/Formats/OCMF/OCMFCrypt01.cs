@@ -214,7 +214,9 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                    (String.IsNullOrEmpty(x) || String.IsNullOrEmpty(y) || !IsPublicKeyOf(key["value"], coordinates)))
                 {
                     stored["validationStatus"] = VerificationResult.InvalidPublicKey.AsText();
-                    return new CryptoResult(VerificationResult.InvalidPublicKey);
+                    var invalidKey = new CryptoResult(VerificationResult.InvalidPublicKey);
+                    AddVerificationError(invalidKey, "Verification_PublicKeyDecodingFailed");
+                    return invalidKey;
                 }
 
                 publicKey = Text(key, "value");
@@ -249,6 +251,11 @@ namespace cloud.charging.open.chargy.Formats.OCMF
             var shown        = MeasurementValue.Shown;
             var candidates   = record.ChargingSessions.SelectMany(session => session.Measurements).ToArray();
 
+            // The value is given in the signed unit.
+            var scaled       = measurement is not null &&
+                               (!IsAbsent(measurement["scale"]) && !SignedReadings.IsInteger(measurement["scale"], 0) ||
+                                SignedReadings.StatesPhenomena(measurement));
+
             foreach (var signedMeasurement in candidates)
             {
 
@@ -260,10 +267,7 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                     !SignedReadings.IsSignedMeter(measurement,
                                                   MeasurementValue.Measurement!.ChargingSession?.Shown ?? [],
                                                   signedMeasurement.EnergyMeterId)             ||
-
-                    // The value is given in the signed unit.
-                    !IsAbsent(measurement["scale"]) && !SignedReadings.IsInteger(measurement["scale"], 0) ||
-                    SignedReadings.StatesPhenomena(measurement))
+                    scaled)
                 {
                     continue;
                 }
@@ -275,7 +279,14 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                         // Show the document as it was read and verified now.
                         MeasurementValue.ReverifiedOCMF = signed;
                         MeasurementValue.SetFormatProperty("ocmfDocument", signed.Document.ToJSON());
-                        return new CryptoResult(signed.Result?.Status ?? VerificationResult.Unvalidated);
+
+                        var result = new CryptoResult(signed.Result?.Status ?? VerificationResult.Unvalidated);
+
+                        foreach (var error in signed.Result?.Errors ?? [])
+                            result.AddError(error);
+
+                        return result;
+
                     }
                 }
 
@@ -292,11 +303,16 @@ namespace cloud.charging.open.chargy.Formats.OCMF
             else
                 stored["validationStatus"] = VerificationResult.Unvalidated.AsText();
 
+            if (documentStatus is not null and not VerificationResult.ValidSignature)
+                return new CryptoResult(documentStatus.Value);
+
             // A document that verifies, but does not sign the reading shown.
-            return new CryptoResult(
-                       documentStatus is null or VerificationResult.ValidSignature
-                           ? VerificationResult.InvalidMeasurement
-                           : documentStatus.Value
+            var sameRegister   = candidates.Where(signed => IsText(measurement?["obis"], signed.OBIS)).ToArray();
+
+            return NotTheSignedReading(
+                       !scaled &&
+                       (sameRegister.Length == 0 ||
+                        sameRegister.Any(signed => IsText(measurement?["unit"], signed.Unit)))
                    );
 
         }

@@ -211,6 +211,28 @@ namespace cloud.charging.open.chargy.Crypto
 
         #endregion
 
+        #region (protected) NotTheSignedReading(SameUnit)
+
+        /// <summary>
+        /// The result when the signature is valid, but does not cover the reading shown:
+        /// its unit and scale are named first, then any other signed field.
+        /// </summary>
+        /// <param name="SameUnit">Whether the unit and scale shown are the signed ones.</param>
+        protected CryptoResult NotTheSignedReading(Boolean SameUnit)
+        {
+
+            var result = new CryptoResult(VerificationResult.InvalidMeasurement);
+
+            AddVerificationError(result, SameUnit
+                                             ? "Verification_SignatureMismatch"
+                                             : "Verification_UnitDescriptorMismatch");
+
+            return result;
+
+        }
+
+        #endregion
+
         #region (protected) AddVerificationError(SessionCryptoResult, ReasonKey, Detail = null)
 
         /// <summary>
