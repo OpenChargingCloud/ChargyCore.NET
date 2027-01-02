@@ -79,6 +79,17 @@ namespace cloud.charging.open.chargy.IO
                                        DCCTrustPolicy?                    DCCTrust                = null)
     {
 
+        #region Data
+
+        /// <summary>
+        /// How many signatures are checked with separate public key files: the keys
+        /// times the documents they are tried on. Above it, only the key with the name
+        /// of the document is used.
+        /// </summary>
+        public const Int32 MaxKeyAttempts = 2_000;
+
+        #endregion
+
         #region Properties
 
         /// <summary>
@@ -188,7 +199,10 @@ namespace cloud.charging.open.chargy.IO
                 => File.Companions ?? handedOver;
 
             foreach (var expandedFile in expandedFiles)
-                AddPublicKeyOf(expandedFile, CompanionsOf(expandedFile));
+            {
+                AddPublicKeyOf  (expandedFile, CompanionsOf(expandedFile));
+                CountDocumentsOf(expandedFile, CompanionsOf(expandedFile));
+            }
 
             foreach (var expandedFile in expandedFiles)
                 processedFiles.Add(
@@ -222,21 +236,20 @@ namespace cloud.charging.open.chargy.IO
 
             }
 
+            var sessionCount = processedFiles.Sum(file => (Int64) ((file.Result as ChargeTransparencyRecord)?.ChargingSessions.Count ?? 0));
+
             // Never construct a meter index or resolve an issuer across input files.
             foreach (var file in processedFiles)
                 if (file.Result is ChargeTransparencyRecord original)
                 {
-                    foreach (var key in CompanionsOf(file.FileInfo).PublicKeys)
+                    var separateKeys = CompanionsOf(file.FileInfo).PublicKeys;
+                    foreach (var key in separateKeys)
                         original.AddPublicKey(key);
+                    original.SeparateKeys       = separateKeys;
+                    original.TryAllSeparateKeys = separateKeys.Count * sessionCount <= MaxKeyAttempts;
                     foreach (var session in original.ChargingSessions)
                         session.SourceFile ??= file.FileInfo;
                     Processed(original, dccTrust);
-                    if (HasAmbiguousKey(file.FileInfo, CompanionsOf(file.FileInfo)))
-                        foreach (var session in original.ChargingSessions)
-                            session.VerificationResult?.AddError(new Error(
-                                I18N.GetMultilanguageText("Conflicting detached public keys"),
-                                SeverityLevel.High,
-                                "AMBIGUOUS_EXTERNAL_KEY"));
                     original.Originals = [new RecordOriginal(file.FileInfo, original, EVPublicKeys)];
                 }
 
@@ -992,29 +1005,31 @@ namespace cloud.charging.open.chargy.IO
 
         #endregion
 
-        #region (private) HasAmbiguousKey(File, Companions)
+        #region (private) CountDocumentsOf(File, Companions)
 
         /// <summary>
-        /// Whether different keys came with a document that is verified with one of them.
+        /// Count what could need a public key file, which limits the attempts.
         /// </summary>
         /// <param name="File">A file.</param>
         /// <param name="Companions">The public keys of the container of this file.</param>
-        private Boolean HasAmbiguousKey(FileInfo File, CompanionKeys Companions)
+        private void CountDocumentsOf(FileInfo File, CompanionKeys Companions)
         {
-
-            if (Companions.CandidatesFor(PublicKeyFiles.IdFromFileName(File.Name)).Count < 2)
-                return false;
 
             var text = File.AsText();
 
-            return text.StartsWith("OCMF",   StringComparison.Ordinal) ||
-                   text.StartsWith("\"OCMF", StringComparison.Ordinal) ||
-                   Formats.PCDF?.CanParse(text) == true;
+            if (Formats.PCDF?.CanParse(text) == true)
+                Companions.Documents++;
+
+            else if (text.StartsWith("OCMF",   StringComparison.Ordinal) ||
+                     text.StartsWith("\"OCMF", StringComparison.Ordinal))
+            {
+                Companions.Documents++;
+                Companions.OCMFDocuments += text.AsSpan().Count("OCMF");
+            }
 
         }
 
         #endregion
-
 
         #region (private) ProcessFile(File, PublicKeys, CancellationToken)
 
@@ -1035,6 +1050,7 @@ namespace cloud.charging.open.chargy.IO
 
             var processedFile  = new ExtendedFileInfo(File);
             var text           = File.AsText();
+            var publicKeyId    = PublicKeyFiles.IdFromFileName(File.Name);
 
             #region XML
 
@@ -1051,14 +1067,14 @@ namespace cloud.charging.open.chargy.IO
 
             if (text.StartsWith("OCMF", StringComparison.Ordinal))
             {
-                processedFile.Result = TryParseText(Formats.OCMF, text, File, PublicKeys);
+                processedFile.Result = TryParseText(Formats.OCMF, text, PublicKeys.ForOCMF(publicKeyId));
                 return processedFile;
             }
 
             if (text.StartsWith("\"OCMF", StringComparison.Ordinal) &&
                 text.EndsWith  ("\"",     StringComparison.Ordinal))
             {
-                processedFile.Result = TryParseText(Formats.OCMF, Unquote(text), File, PublicKeys);
+                processedFile.Result = TryParseText(Formats.OCMF, Unquote(text), PublicKeys.ForOCMF(publicKeyId));
                 return processedFile;
             }
 
@@ -1068,7 +1084,7 @@ namespace cloud.charging.open.chargy.IO
 
             if (Formats.PCDF?.CanParse(text) == true)
             {
-                processedFile.Result = TryParseText(Formats.PCDF, text, File, PublicKeys);
+                processedFile.Result = TryParseText(Formats.PCDF, text, PublicKeys.For(publicKeyId));
                 return processedFile;
             }
 
@@ -1078,14 +1094,14 @@ namespace cloud.charging.open.chargy.IO
 
             if (text.StartsWith("AP;", StringComparison.Ordinal))
             {
-                processedFile.Result = TryParseText(Formats.Alfen, text, File, PublicKeys);
+                processedFile.Result = TryParseText(Formats.Alfen, text, []);
                 return processedFile;
             }
 
             if (text.StartsWith("\"AP;", StringComparison.Ordinal) &&
                 text.EndsWith  ("\"",    StringComparison.Ordinal))
             {
-                processedFile.Result = TryParseText(Formats.Alfen, Unquote(text), File, PublicKeys);
+                processedFile.Result = TryParseText(Formats.Alfen, Unquote(text), []);
                 return processedFile;
             }
 
@@ -1431,38 +1447,26 @@ namespace cloud.charging.open.chargy.IO
 
         #endregion
 
-        #region (private) TryParseText (Format, Text, File, PublicKeys)
+        #region (private) TryParseText (Format, Text, PublicKeys)
 
         /// <summary>
-        /// Hand text to a data format, together with whichever public key belongs
-        /// to it.
-        ///
-        /// When exactly one key was handed over it is used regardless of its file
-        /// name: a user who provides one record and one key has said everything
-        /// there is to say about which belongs to which. Of different keys with the
-        /// same name none is used.
+        /// Hand text to a data format, together with the public key files that could
+        /// belong to it.
         /// </summary>
         /// <param name="Format">A data format, when one is registered.</param>
         /// <param name="Text">The contents of a file.</param>
-        /// <param name="File">The file the text came from.</param>
-        /// <param name="PublicKeys">The public keys of the container of this file.</param>
+        /// <param name="PublicKeys">The public keys to try, hexadecimal.</param>
         private Object TryParseText(ITextChargeTransparencyFormat?  Format,
                                     String                          Text,
-                                    FileInfo                        File,
-                                    CompanionKeys                   PublicKeys)
+                                    IReadOnlyList<String>           PublicKeys)
         {
 
             if (Format is null)
                 return UnsupportedFormat("UnknownOrInvalidChargeTransparencyRecord");
 
-            var candidates   = PublicKeys.CandidatesFor(PublicKeyFiles.IdFromFileName(File.Name));
-            var publicKeyHEX = candidates.Count == 1
-                                   ? candidates.First()
-                                   : null;
-
             try
             {
-                return Format.TryParseText(Text, publicKeyHEX);
+                return Format.TryParseTextWithAnyOf(Text, PublicKeys);
             }
             catch (Exception exception)
             {

@@ -558,6 +558,27 @@ namespace cloud.charging.open.chargy.Formats.PCDF
 
         #endregion
 
+        #region (internal, static) IsPublicKey(PublicKeyHEX, DocumentKeyHEX)
+
+        /// <summary>
+        /// Whether a public key, which can be one of any kind, is the given PCDF key.
+        /// </summary>
+        /// <param name="PublicKeyHEX">A public key, hexadecimal.</param>
+        /// <param name="DocumentKeyHEX">The normalized public key of a PCDF document.</param>
+        internal static Boolean IsPublicKey(String PublicKeyHEX, String DocumentKeyHEX)
+        {
+            try
+            {
+                return NormalizePublicKeyHEX(PublicKeyHEX) == DocumentKeyHEX;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        #endregion
+
         #region (static) ParseSignature (SignatureHEX)
 
         /// <summary>

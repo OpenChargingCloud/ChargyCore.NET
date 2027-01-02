@@ -42,6 +42,24 @@ namespace cloud.charging.open.chargy.IO
         Object TryParseText(String   Text,
                             String?  PublicKeyHEX = null);
 
+        /// <summary>
+        /// Try to read a charge transparency record from text that arrived together
+        /// with several public key files. Nobody said which of them belongs to it.
+        ///
+        /// A format that cannot tell either gets a key only when there is just one.
+        /// </summary>
+        /// <param name="Text">The contents of a file.</param>
+        /// <param name="PublicKeysHEX">The public keys, hexadecimal.</param>
+        Object TryParseTextWithAnyOf(String                 Text,
+                                     IReadOnlyList<String>  PublicKeysHEX)
+
+            => TryParseText(
+                   Text,
+                   PublicKeysHEX.Count == 1
+                       ? PublicKeysHEX[0]
+                       : null
+               );
+
     }
 
 }

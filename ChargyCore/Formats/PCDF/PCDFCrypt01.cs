@@ -190,23 +190,11 @@ namespace cloud.charging.open.chargy.Formats.PCDF
                                MeasurementValue.Timestamp  == document.StopTime                      &&
                                MeasurementValue.StatusMeter == (document.StopPresent ? "G" : "E")    &&
                                MeasurementValue.Value      == document.ReadingValue                  &&
-                               meterKeys.All(key => IsKey(key.Value, document.PublicKeyHEX));
+                               meterKeys.All(key => PCDFDocument.IsPublicKey(key.Value, document.PublicKeyHEX));
 
             return document.ValidationStatus == VerificationResult.ValidSignature && !(sameUnit && sameReading)
                        ? NotTheSignedReading(sameUnit)
                        : Remember(new CryptoResult(document.ValidationStatus), document);
-
-            static Boolean IsKey(String PublicKeyHEX, String DocumentKeyHEX)
-            {
-                try
-                {
-                    return PCDFDocument.NormalizePublicKeyHEX(PublicKeyHEX) == DocumentKeyHEX;
-                }
-                catch
-                {
-                    return false;
-                }
-            }
 
         }
 

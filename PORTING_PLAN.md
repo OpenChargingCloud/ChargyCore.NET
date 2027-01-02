@@ -2268,6 +2268,29 @@ byte for byte.
 
 2639 tests pass.
 
+### `759c444`…`8308651` — which key belongs to a document
+
+Baseline moves to `8308651`, which is in no upstream release yet. Ten documents and `i18n.json`
+are copied byte for byte.
+
+* `8308651` — **two rules about public keys**, in this port in two commits:
+  * An unusable OCMF key is reported as such for every algorithm, and an empty one as missing.
+    Here, the encoding stated for a key was replaced by a guess when it did not fit, and Base64
+    had to be strict. Both are now as upstream.
+    ✅ `OCMFPublicKeyValidationTests`.
+  * Separate key files are tried, and the signature decides. `CompanionKeys` keeps the keys of a
+    container, `ITextChargeTransparencyFormat.TryParseTextWithAnyOf` hands several to a format,
+    and `ChargeTransparencyRecord.SeparateKeys` tells the ChargePoint verification which keys the
+    record does not vouch for. This port used the only key of a container whatever its name was.
+    For a PCDF document it no longer does, as upstream.
+    ✅ `CompanionKeysTests`, and `ImportIsolationTests.OfTwoDetachedKeysWithTheSameNameTheFittingOneIsTaken`.
+
+616 imports with random documents, keys, names and archives, and the records they export, were
+compared with upstream and ChargyCore.RS. Three differences remain, see §8. None of them makes
+a session valid.
+
+2687 tests pass.
+
 ---
 
 ## 7c. Known limitations of this port
@@ -2334,6 +2357,9 @@ short and reviewable, because every entry weakens the golden-file parity contrac
 | A gzip file that decompresses to nothing | No entry here, an empty one upstream | An empty file carries no record either way |
 | Energy plausibility arithmetic | `decimal`: 28 significant digits, saturating | Upstream uses `Decimal.js` with arbitrary exponents. No meter reading comes near the limit; a threshold beyond it compares as the largest decimal instead of overflowing |
 | BSM reading without `RCR` | Scale 0 here, the phenomenon's scale upstream | A BSM snapshot without `RCR` does not verify, so the plausibility of its energy is moot |
+| Refused raw key of an OCMF document (EdDSA, ML-DSA) from a key file | Shown, and written with the record | Upstream `8308651` leaves it out when the key came in a list. An exported record then has no key and is `Unvalidated` when it is read again, instead of `InvalidPublicKey`. Reported upstream. `CompanionKeysTests` |
+| Unknown OCMF signature algorithm with a signature that is not DER | `UnknownSignatureFormat` | Upstream reads the signature as DER first and answers `InvalidSignature` without a reason. Reported upstream |
+| Key file without a valid `algorithm` | Read, but fits no session | Upstream refuses the file (`InvalidPublicKey`). The session is `PublicKeyNotFound` in both, here `UnknownSessionFormat` when the exported record is read again. Older than `8308651` |
 | Meters of a record | Also the station meters below operators and pools are indexed; upstream also indexes operator-level EVSEs | Both look in every place their own record model has; no fixture declares a meter where only one of them looks |
 | Merge instants | `DateTimeOffset.TryParse` with `AssumeUniversal`, after replacing the first `,` | Upstream uses `Date.parse`. Both read ISO 8601 alike, a bare date-time as UTC; they may disagree on non-ISO text, which no format writes |
 | Alfen verification of a measurement without a signing adapter | `InvalidMeasurement` with an error | Upstream reads whatever fields the plain object has. Without the three adapter fields it is no Alfen measurement |

@@ -46,24 +46,66 @@ namespace cloud.charging.open.chargy.IO
         {
 
             if (!keys.TryGetValue(Id, out var candidates))
-                keys.Add(Id, candidates = new HashSet<String>(StringComparer.OrdinalIgnoreCase));
+                keys.Add(Id, candidates = new HashSet<String>(StringComparer.Ordinal));
 
-            candidates.Add(PublicKeyHEX);
+            candidates.Add(PublicKeyHEX.ToLowerInvariant());
 
         }
 
         /// <summary>
-        /// The keys that could belong to a document: those with its name or, when all
-        /// keys of the container have one name, those. More than one contradict each other.
+        /// How many files there are that could need one of the keys.
+        /// </summary>
+        public Int32            Documents     { get; set; }
+
+        /// <summary>
+        /// How many OCMF documents there are. One file can contain several.
+        /// </summary>
+        public Int32            OCMFDocuments { get; set; }
+
+        /// <summary>
+        /// The keys to try on an OCMF document. The signature decides which of them
+        /// belongs to it. The name of the file only says which one to try first.
+        ///
+        /// With more attempts than <see cref="ContentFormatDetector.MaxKeyAttempts"/>
+        /// only the key with the name of the document is left.
         /// </summary>
         /// <param name="Id">The identification within the file name of the document.</param>
-        public IReadOnlyCollection<String> CandidatesFor(String Id)
+        public IReadOnlyList<String> ForOCMF(String Id)
+        {
 
-            => keys.TryGetValue(Id, out var byName)
-                   ? byName
-                   : keys.Count == 1
-                         ? keys.Values.First()
-                         : [];
+            var named  = ByName(Id);
+            var all    = named.Concat(Sorted(keys.Values.SelectMany(candidates => candidates))).
+                               Distinct().
+                               ToArray();
+
+            return (Int64) all.Length * OCMFDocuments <= ContentFormatDetector.MaxKeyAttempts
+                       ? all
+                       : named.Length == 1
+                             ? named
+                             : [];
+
+        }
+
+        /// <summary>
+        /// The key files for a document that contains its key: those with its name, or
+        /// one without a name of its own beside the only document.
+        /// </summary>
+        /// <param name="Id">The identification within the file name of the document.</param>
+        public IReadOnlyList<String> For(String Id)
+
+            => keys.ContainsKey(Id) || Documents != 1 || keys.Count != 1
+                   ? ByName(Id)
+                   : ByName("");
+
+        private String[] ByName(String Id)
+
+            => keys.TryGetValue(Id, out var candidates)
+                   ? Sorted(candidates)
+                   : [];
+
+        private static String[] Sorted(IEnumerable<String> Keys)
+
+            => [.. Keys.Order(StringComparer.Ordinal)];
 
         /// <summary>
         /// The keys by their names, without the names that stand for different keys.

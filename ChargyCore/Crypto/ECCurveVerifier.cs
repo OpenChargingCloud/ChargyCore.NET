@@ -208,6 +208,21 @@ namespace cloud.charging.open.chargy.Crypto
 
         #endregion
 
+        #region (internal) IsUncompressed(PublicKeyHEX)
+
+        /// <summary>
+        /// Whether the text has the form of an uncompressed point of this curve. That
+        /// does not mean that it is one.
+        /// </summary>
+        /// <param name="PublicKeyHEX">A public key, hexadecimal.</param>
+        internal Boolean IsUncompressed(String? PublicKeyHEX)
+
+            => PublicKeyHEX is not null                     &&
+               TryParseHex(PublicKeyHEX) is [ 0x04, .. ] bytes &&
+               bytes.Length == 1 + 2 * CoordinateLength;
+
+        #endregion
+
         #region ParsePublicKey(X, Y)
 
         /// <summary>

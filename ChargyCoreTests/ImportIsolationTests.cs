@@ -131,28 +131,18 @@ public class ImportIsolationTests : AChargyTests
         Assert.That((await Sessions(b, a)).ToString(), Is.EqualTo(new JArray(bad, good).ToString()));
     }
 
-    /// <summary>tests/ImportIsolation.tests.ts:158, second half: two keys with the same name, and none of them is believed.</summary>
+    /// <summary>tests/ImportIsolation.tests.ts:157, second half: of two keys with the same name the fitting one is taken.</summary>
     [Test]
-    public async Task TwoDetachedKeysWithTheSameNameAreAmbiguousInEitherOrder()
+    public async Task OfTwoDetachedKeysWithTheSameNameTheFittingOneIsTaken()
     {
-        foreach (var keys in new[] { new[] { RightKey, ForeignKey }, [ ForeignKey, RightKey ] })
+        var upper = new FileInfo(RightKey.Name, Encoding.UTF8.GetBytes(RightKey.AsText().ToUpperInvariant()));
+        foreach (var keys in new[] { new[] { RightKey, ForeignKey }, [ ForeignKey, RightKey ], [ RightKey, upper ] })
             foreach (var files in new[] { new[] { Document, keys[0], keys[1] }, [ TarGz("a.tar.gz", Document, keys[0], keys[1]) ] })
             {
                 var session = (await Sessions(files)).Single();
-                Assert.That(session["errorCodes"]!.Values<String>(),        Does.Contain("AMBIGUOUS_EXTERNAL_KEY"));
-                Assert.That((String?) session["dimensions"]!["signature"],  Is.Not.EqualTo("valid"));
-
-                var record = (ChargeTransparencyRecord) await Verify(files);
-                var error  = record.ChargingSessions.Single().VerificationResult!.Errors.Single(item => item.Code == "AMBIGUOUS_EXTERNAL_KEY");
-                Assert.That(error.Level,              Is.EqualTo(SeverityLevel.High));
-                Assert.That(error.Message.ToString(), Does.Contain("Conflicting detached public keys"));
+                Assert.That(session["errorCodes"],                          Is.Empty);
+                Assert.That((String?) session["dimensions"]!["signature"],  Is.EqualTo("valid"));
             }
-
-        // The same key twice contradicts nothing.
-        var upper = new FileInfo(RightKey.Name, Encoding.UTF8.GetBytes(RightKey.AsText().ToUpperInvariant()));
-        var twice = (await Sessions(Document, RightKey, upper)).Single();
-        Assert.That(twice["errorCodes"], Is.Empty);
-        Assert.That((String?) twice["dimensions"]!["signature"], Is.EqualTo("valid"));
     }
 
     /// <summary>A key beside an archive, or in another one, is not a key of the documents within.</summary>

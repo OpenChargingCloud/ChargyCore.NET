@@ -17,6 +17,7 @@
 
 #region Usings
 
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -85,17 +86,17 @@ namespace cloud.charging.open.chargy.Formats.ChargePoint
 
                 #endregion
 
-                #region Which keys could have signed this? The ones naming this EVSE, or all of them
+                #region Which keys could have signed this?
 
                 var publicKeyId  = ChargingSession.EVSEId?.Replace(":", "").Replace("-", "_");
 
-                var publicKeys   = ChargingSession.CTR.PublicKeys.
-                                       Where(publicKey => IsKeyOf(publicKey, publicKeyId)).
-                                       ToArray();
+                var separateKeys = ChargingSession.CTR.SeparateKeys;
+                var embedded     = ChargingSession.CTR.PublicKeys.Where(publicKey => !separateKeys.Contains(publicKey, ReferenceEqualityComparer.Instance)).ToArray();
+                var matches      = embedded.Where(publicKey => IsKeyOf(publicKey, publicKeyId)).ToArray();
 
                 // Two different keys for one EVSE contradict each other. Which of them
                 // fits the signature must not decide which claim is believed.
-                if (publicKeys.Select(publicKey => publicKey.Value.ToLowerInvariant()).Distinct().Count() > 1)
+                if (matches.Select(publicKey => publicKey.Value.ToLowerInvariant()).Distinct().Count() > 1)
                     return new SessionCryptoResult(SessionVerificationResult.InvalidPublicKey).
                                AddError(new Error(
                                             I18N.GetMultilanguageText("Conflicting ChargePoint keys"),
@@ -103,17 +104,34 @@ namespace cloud.charging.open.chargy.Formats.ChargePoint
                                             "AMBIGUOUS_EXTERNAL_KEY"
                                         ));
 
-                // No key claims this EVSE, so every available key is tried instead.
-                // A key that verifies the document proves it belongs to it, whatever
-                // the key file says about itself.
-                if (publicKeys.Length == 0)
-                    publicKeys = [.. ChargingSession.CTR.PublicKeys];
+                // Separate key files are tried, and the signature decides. Those for
+                // this EVSE come first. A key that states another EVSE is not used.
+                var separate     = separateKeys.
+                                       Where            (publicKey => sessionCurves.Contains(publicKey.Algorithm?.Name ?? "") &&
+                                                                     (IsKeyOf(publicKey, publicKeyId) ||
+                                                                     (ChargingSession.CTR.TryAllSeparateKeys && StatedEVSE(publicKey) is null))).
+                                       OrderByDescending(publicKey => IsKeyOf(publicKey, publicKeyId)).
+                                       ToArray();
 
-                if (publicKeys.Length == 0)
+                // When no key claims this EVSE, every key of the record is tried. A key
+                // that verifies the document proves it belongs to it, whatever it says
+                // about itself.
+                PublicKey[] candidates = [
+                                             .. matches.Length > 0 || separate.Any(publicKey => IsKeyOf(publicKey, publicKeyId))
+                                                    ? matches
+                                                    : embedded,
+                                             .. separate
+                                         ];
+
+                if (candidates.Length == 0)
                     return new SessionCryptoResult(
                                SessionVerificationResult.PublicKeyNotFound,
                                I18N.GetMultilanguageText("Public key notFound")
                            );
+
+                // A broken key must not prevent the next one from being tried.
+                var readable     = candidates.Where(IsReadable).ToArray();
+                var publicKeys   = readable.Length > 0 ? readable : candidates;
 
                 #endregion
 
@@ -121,6 +139,10 @@ namespace cloud.charging.open.chargy.Formats.ChargePoint
 
                 if (plainText.Length > 0 && signature is not null)
                     sessionResult = VerifyDocument(ChargingSession, plainText, signature, publicKeys);
+
+                // With separate key files nobody can tell a missing key from changed data.
+                var noKeyFits = separate.Length > 0 && readable.Length > 0 &&
+                                sessionResult == SessionVerificationResult.InvalidSignature;
 
                 #endregion
 
@@ -152,10 +174,10 @@ namespace cloud.charging.open.chargy.Formats.ChargePoint
                         if (measurementValue.Result?.Status != VerificationResult.ValidSignature &&
                             measurementValue.Result?.Status != VerificationResult.NoOperation)
                         {
-                            return new SessionCryptoResult(
-                                       SessionVerificationResult.InvalidSignature,
-                                       I18N.GetMultilanguageText("InvalidSignature")
-                                   );
+                            return WithReason(new SessionCryptoResult(
+                                                  SessionVerificationResult.InvalidSignature,
+                                                  I18N.GetMultilanguageText("InvalidSignature")
+                                              ));
                         }
 
                     LabelValuesByPosition(measurement);
@@ -184,10 +206,20 @@ namespace cloud.charging.open.chargy.Formats.ChargePoint
 
                 #endregion
 
-                return new SessionCryptoResult(
-                           sessionResult,
-                           Certainty: 0.5
-                       );
+                return WithReason(new SessionCryptoResult(
+                                      sessionResult,
+                                      Certainty: 0.5
+                                  ));
+
+                SessionCryptoResult WithReason(SessionCryptoResult Result)
+                {
+
+                    if (noKeyFits)
+                        AddVerificationError(Result, "Verification_NoSuppliedKeyFits", publicKeys.Length.ToString(CultureInfo.InvariantCulture));
+
+                    return Result;
+
+                }
 
             }
             catch (Exception exception)
@@ -227,7 +259,12 @@ namespace cloud.charging.open.chargy.Formats.ChargePoint
         #endregion
 
 
-        #region (private, static) IsKeyOf(PublicKey, EVSEName)
+        #region (private, static) IsKeyOf(PublicKey, EVSEName), StatedEVSE(PublicKey), IsReadable(PublicKey)
+
+        /// <summary>
+        /// The curves a charging station signs with.
+        /// </summary>
+        private static readonly HashSet<String> sessionCurves = [ "secp224k1", "secp256r1", "secp384r1", "secp521r1" ];
 
         /// <summary>
         /// Whether a public key is the one of the given EVSE: by the EVSE its subject
@@ -238,9 +275,29 @@ namespace cloud.charging.open.chargy.Formats.ChargePoint
         private static Boolean IsKeyOf(PublicKey PublicKey, String? EVSEName)
 
             => EVSEName is not null &&
-               ((PublicKey.Subject as JObject)?.Property("EVSEId") is { } subject
-                    ? SignedReadings.TextOf(subject.Value) == EVSEName
-                    : PublicKey.Id                         == EVSEName);
+               (StatedEVSE(PublicKey) is { Type: not JTokenType.Null } stated
+                    ? SignedReadings.TextOf(stated) == EVSEName
+                    : PublicKey.Id                  == EVSEName);
+
+        /// <summary>
+        /// The EVSE the subject of a public key names, if any.
+        /// </summary>
+        /// <param name="PublicKey">A public key.</param>
+        private static JToken? StatedEVSE(PublicKey PublicKey)
+
+            => (PublicKey.Subject as JObject)?.Property("EVSEId")?.Value;
+
+        /// <summary>
+        /// Whether a public key can be read, which says nothing about a signature yet.
+        /// On secp224k1 only the form is checked. Other points fit no signature.
+        /// </summary>
+        /// <param name="PublicKey">A public key.</param>
+        private static Boolean IsReadable(PublicKey PublicKey)
+
+            => sessionCurves.Contains(PublicKey.Algorithm?.Name ?? "")        &&
+               ECCurveVerifier.TryGet(PublicKey.Algorithm?.Name) is { } curve &&
+               (curve.ParsePublicKey(PublicKey.Value) is not null ||
+               (curve.CurveName == "secp224k1" && curve.IsUncompressed(PublicKey.Value)));
 
         #endregion
 
@@ -415,6 +472,10 @@ namespace cloud.charging.open.chargy.Formats.ChargePoint
                 #endregion
 
                 var verificationKey = curve.ParsePublicKey(publicKey.Value);
+
+                // No other key could be read either, so nothing was compared.
+                if (!IsReadable(publicKey))
+                    throw new FormatException("Public key is not a valid point on the selected curve.");
 
                 if (verificationKey is null)
                 {

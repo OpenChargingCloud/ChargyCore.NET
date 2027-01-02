@@ -125,6 +125,24 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
         #endregion
 
+        #region TryParseTextWithAnyOf(Text, PublicKeysHEX)
+
+        /// <summary>
+        /// Try to read a charge transparency record from OCMF text. The signature
+        /// decides which of the public keys belongs to it.
+        /// </summary>
+        /// <param name="Text">The contents of a file.</param>
+        /// <param name="PublicKeysHEX">The public keys that arrived alongside the data, hexadecimal.</param>
+        public Object TryParseTextWithAnyOf(String                 Text,
+                                            IReadOnlyList<String>  PublicKeysHEX)
+
+            => TryParseTexts(
+                   [ Text ],
+                   PublicKeysHEX.Count > 0 ? PublicKeysHEX : null
+               );
+
+        #endregion
+
         #region TryParseTexts(Texts, PublicKeysHEX = null)
 
         /// <summary>

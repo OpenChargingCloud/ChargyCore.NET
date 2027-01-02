@@ -236,12 +236,12 @@ namespace cloud.charging.open.chargy.tests.Formats
             => ((ChargeTransparencyRecord) await Verify(Files)).ChargingSessions.Single();
 
         /// <summary>
-        /// Two different keys for one EVSE contradict each other. Which of them fits
-        /// the signature must not decide which one is believed (src/chargePoint.ts).
+        /// Of two key files for one EVSE the fitting one is taken. They are only tried,
+        /// so they do not contradict each other (src/chargePoint.ts).
         /// </summary>
         [TestCase(false)]
         [TestCase(true)]
-        public async Task TwoDifferentKeysForOneEVSEAreRefusedInEitherOrder(Boolean ForeignFirst)
+        public async Task OfTwoKeyFilesForOneEVSETheFittingOneIsTaken(Boolean ForeignFirst)
         {
 
             var right     = File(EVSEName + ".pem", KeyFile);
@@ -251,13 +251,9 @@ namespace cloud.charging.open.chargy.tests.Formats
                                               : [ File("payload.tar.bz2", Payload), right, foreign ]);
 
             Assert.Multiple(() => {
-                Assert.That(session.VerificationResult?.Status,                                     Is.EqualTo(SessionVerificationResult.InvalidPublicKey));
-                Assert.That(session.VerificationResult?.Errors.Select(error => error.Code),         Is.EqualTo(new[] { "AMBIGUOUS_EXTERNAL_KEY" }));
-                Assert.That(session.VerificationResult?.Errors[0].Level,                            Is.EqualTo(SeverityLevel.High));
-                Assert.That(session.VerificationResult?.Errors[0].Message.ToString(),               Does.Contain("Conflicting ChargePoint keys"));
-                Assert.That(session.Dimensions?.Signature,                                          Is.EqualTo("not-evaluated"));
-                Assert.That(session.Dimensions?.PublicKey,                                          Is.EqualTo("invalid"));
-                Assert.That(session.PublicKey,                                                      Is.Null);
+                Assert.That(session.VerificationResult?.Status,   Is.EqualTo(SessionVerificationResult.ValidSignature));
+                Assert.That(session.VerificationResult?.Errors,   Is.Empty);
+                Assert.That(session.PublicKey?.Value,             Is.Not.Null.And.Not.EqualTo(foreignKey));
             });
 
         }
@@ -274,7 +270,11 @@ namespace cloud.charging.open.chargy.tests.Formats
             }
 
             var single    = await Session(File("payload.tar.bz2", Payload), Key("a.chargy", OnlyTheId));
-            var conflict  = await Session(File("payload.tar.bz2", Payload), Key("a.chargy", OnlyTheId), Key("b.chargy", OnlyTheId, Foreign: true));
+            var record    = ((ChargeTransparencyRecord) await Verify([ File("payload.tar.bz2", Payload), Key("a.chargy", OnlyTheId) ])).ToJSON();
+
+            ((JArray) record["publicKeys"]!).Add(ChargyLib.ParseJSON(Key("b.chargy", OnlyTheId, Foreign: true).AsText()));
+
+            var conflict  = await Session(File("ctr.json", record));
 
             Assert.That(single.  VerificationResult?.Status,  Is.EqualTo(SessionVerificationResult.ValidSignature));
             Assert.That(conflict.VerificationResult?.Status,  Is.EqualTo(SessionVerificationResult.InvalidPublicKey));
@@ -317,8 +317,16 @@ namespace cloud.charging.open.chargy.tests.Formats
             var twice     = await Session(File("ctr.json", ((ChargeTransparencyRecord) await Verify([ File("ctr.json", record) ])).ToJSON()));
 
             Assert.That(exported.VerificationResult?.Status,  Is.EqualTo(SessionVerificationResult.ValidSignature));
-            Assert.That(conflict.VerificationResult?.Status,  Is.EqualTo(SessionVerificationResult.InvalidPublicKey));
             Assert.That(twice.   VerificationResult?.Status,  Is.EqualTo(SessionVerificationResult.InvalidPublicKey));
+
+            Assert.Multiple(() => {
+                Assert.That(conflict.VerificationResult?.Status,                                     Is.EqualTo(SessionVerificationResult.InvalidPublicKey));
+                Assert.That(conflict.VerificationResult?.Errors.Select(error => error.Code),         Is.EqualTo(new[] { "AMBIGUOUS_EXTERNAL_KEY" }));
+                Assert.That(conflict.VerificationResult?.Errors[0].Level,                            Is.EqualTo(SeverityLevel.High));
+                Assert.That(conflict.VerificationResult?.Errors[0].Message.ToString(),               Does.Contain("Conflicting ChargePoint keys"));
+                Assert.That(conflict.Dimensions?.Signature,                                          Is.EqualTo("not-evaluated"));
+                Assert.That(conflict.Dimensions?.PublicKey,                                          Is.EqualTo("invalid"));
+            });
 
         }
 

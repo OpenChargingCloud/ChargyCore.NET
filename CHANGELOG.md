@@ -17,13 +17,21 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
 
 ### Security
 
-- **Two different public keys for one ChargePoint EVSE are refused.** The session is
-  `InvalidPublicKey` with the error `AMBIGUOUS_EXTERNAL_KEY`, whichever of the keys
-  fits the signature. The same key twice, and a key of another EVSE, are no conflict.
+- **A record with two different public keys for one ChargePoint EVSE is refused.** The
+  session is `InvalidPublicKey` with the error `AMBIGUOUS_EXTERNAL_KEY`, whichever of the
+  keys fits the signature. The same key twice, and a key of another EVSE, are no conflict.
 - **Public key files belong to the archive they came in.** They are used for the
   documents beside them and no longer for those of other archives in the same import.
-  When one archive has different keys under the same name, none of them is used, and
-  the session has the error `AMBIGUOUS_EXTERNAL_KEY`.
+- **Public key files are tried, not assigned by their names.** An OCMF document or a
+  ChargePoint session is checked with every key file that came with it, and the signature
+  decides. File names and order no longer matter, and several documents can share one key.
+  - When no key fits, the error is `Verification_NoSuppliedKeyFits`: either the right key
+    is missing or the data was changed. Signed readings of a live link have it as well.
+  - A ChargePoint key that states another EVSE itself is not used.
+  - A PCDF document contains its key. Only a key file with its name is compared, or one
+    without a name of its own beside a single document.
+  - Above 2,000 combinations of keys and documents (`ContentFormatDetector.MaxKeyAttempts`)
+    only the key with the name of the document is used.
 - **The check of a meter key compares every displayed field of an OCMF reading with
   the signed document.** A record that shows anything else is a `RecordConflict`
   (`record-conflict` in reports). In return, an exported and unchanged record can now
@@ -147,7 +155,7 @@ Mennekes meters only the lowest byte of the meter status.
   total-energy plausibility decision.
 
 - **The port of [ChargyCore.TS](https://github.com/OpenChargingCloud/ChargyCore.TS)**,
-  following upstream up to `759c444` (after v0.28.0). Every one of the shared test fixtures is
+  following upstream up to `8308651` (after v0.28.0). Every one of the shared test fixtures is
   byte-identical with upstream, and the verification reports are compared line by line
   against upstream's golden files.
 

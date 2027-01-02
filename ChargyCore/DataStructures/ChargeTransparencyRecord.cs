@@ -144,6 +144,17 @@ namespace cloud.charging.open.chargy
         public IReadOnlyList<RecordOriginal> Originals { get; internal set; } = [];
 
         /// <summary>
+        /// Those of the public keys that came as files of their own beside the record.
+        /// The record does not vouch for them, so they are only tried.
+        /// </summary>
+        internal IReadOnlyCollection<PublicKey>  SeparateKeys        { get; set; } = [];
+
+        /// <summary>
+        /// Whether all separate keys are tried, or only those for the EVSE of a session.
+        /// </summary>
+        internal Boolean                         TryAllSeparateKeys  { get; set; } = true;
+
+        /// <summary>
         /// The electric vehicles, their energy meters and keys (CTR-EV), as written.
         /// </summary>
         public JArray?                          ElectricVehicles

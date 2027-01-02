@@ -17,6 +17,7 @@
 
 #region Usings
 
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -72,7 +73,8 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
         /// <summary>
         /// Check the signature of an OCMF document against several candidate
-        /// public keys, keeping the first one that verifies.
+        /// public keys, keeping the first one that verifies. When none does, the result
+        /// of the first key is kept, or of the first one that could be used.
         ///
         /// A charging session is regularly signed by more than one key: some
         /// meters sign their start and end values with a different key than the
@@ -108,29 +110,57 @@ namespace cloud.charging.open.chargy.Formats.OCMF
             if (PublicKeys.Count == 0)
                 return Validate(Document, null as JToken, PublicKeyEncoding);
 
-            var lastResult  = VerificationResult.Unvalidated;
+            var best        = 0;
+            var bestResult  = VerificationResult.Unvalidated;
 
-            foreach (var publicKey in PublicKeys)
+            for (var index = 0; index < PublicKeys.Count; index++)
             {
 
-                // A failed attempt must not leave its verdict, its errors or its
-                // key behind for the next one — nor for the report, if the last
-                // candidate is the one that verifies.
-                Document.ValidationStatus   = VerificationResult.Unvalidated;
-                Document.PublicKey          = null;
-                Document.PublicKeyEncoding  = null;
-                Document.PublicKeyX         = null;
-                Document.PublicKeyY         = null;
-                Document.Errors.Clear();
+                var result = Attempt(Document, PublicKeys[index], PublicKeyEncoding);
 
-                lastResult = Validate(Document, publicKey, PublicKeyEncoding);
+                if (result == VerificationResult.ValidSignature)
+                    return result;
 
-                if (lastResult == VerificationResult.ValidSignature)
-                    return lastResult;
+                // A key that could be used and was refused says more than one that
+                // could not.
+                if (index == 0 ||
+                    result == VerificationResult.InvalidSignature && bestResult != result)
+                {
+                    best        = index;
+                    bestResult  = result;
+                }
 
             }
 
-            return lastResult;
+            // What is reported has to come from one and the same attempt.
+            if (best < PublicKeys.Count - 1)
+                bestResult = Attempt(Document, PublicKeys[best], PublicKeyEncoding);
+
+            // Nobody can tell a missing key from changed data.
+            if (Document.Errors.FirstOrDefault()?.Code is "Verification_SignatureMismatch" or "Verification_PublicKeyDecodingFailed")
+                AddError(Document, "Verification_NoSuppliedKeyFits", PublicKeys.Count.ToString(CultureInfo.InvariantCulture));
+
+            return bestResult;
+
+        }
+
+        /// <summary>
+        /// Check the signature against one of several keys. A failed attempt must not
+        /// leave its verdict, its errors or its key behind for the next one.
+        /// </summary>
+        private VerificationResult Attempt(OCMFDocument  Document,
+                                           JToken        PublicKey,
+                                           String?       PublicKeyEncoding)
+        {
+
+            Document.ValidationStatus   = VerificationResult.Unvalidated;
+            Document.PublicKey          = null;
+            Document.PublicKeyEncoding  = null;
+            Document.PublicKeyX         = null;
+            Document.PublicKeyY         = null;
+            Document.Errors.Clear();
+
+            return Validate(Document, PublicKey, PublicKeyEncoding);
 
         }
 

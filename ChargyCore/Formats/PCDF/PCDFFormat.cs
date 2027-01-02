@@ -98,6 +98,26 @@ namespace cloud.charging.open.chargy.Formats.PCDF
         /// </param>
         public Object TryParseText(String   Text,
                                    String?  PublicKeyHEX = null)
+
+            => TryParseTextWithAnyOf(
+                   Text,
+                   PublicKeyHEX is not null ? [ PublicKeyHEX ] : []
+               );
+
+        #endregion
+
+        #region TryParseTextWithAnyOf(Text, PublicKeysHEX)
+
+        /// <summary>
+        /// Try to read a charge transparency record from a PCDF document.
+        /// </summary>
+        /// <param name="Text">The contents of a file.</param>
+        /// <param name="PublicKeysHEX">
+        /// The public keys that were filed for this document. They can be of any kind,
+        /// but when there are some, one of them must be the key of the document.
+        /// </param>
+        public Object TryParseTextWithAnyOf(String                 Text,
+                                            IReadOnlyList<String>  PublicKeysHEX)
         {
 
             try
@@ -107,8 +127,8 @@ namespace cloud.charging.open.chargy.Formats.PCDF
 
                 #region A separately filed key that disagrees is a reason to stop, not to choose
 
-                if (PublicKeyHEX is not null &&
-                    PCDFDocument.NormalizePublicKeyHEX(PublicKeyHEX) != document.PublicKeyHEX)
+                if (PublicKeysHEX.Count > 0 &&
+                   !PublicKeysHEX.Any(publicKeyHEX => PCDFDocument.IsPublicKey(publicKeyHEX, document.PublicKeyHEX)))
                 {
                     return new SessionCryptoResult(
                                SessionVerificationResult.InvalidPublicKey,
