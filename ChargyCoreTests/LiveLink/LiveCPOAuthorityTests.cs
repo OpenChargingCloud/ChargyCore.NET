@@ -226,7 +226,7 @@ namespace cloud.charging.open.chargy.tests.LiveLink
 
             Change?.Invoke(json);
 
-            var signedBytes = CanonicalJSON.ToUTF8Bytes(json);
+            var signedBytes = JCS.ToUTF8Bytes(json);
 
             json["signatures"] = new JArray(
                                      signers.Select(signer => {

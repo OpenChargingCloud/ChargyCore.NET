@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using org.GraphDefined.Vanaheimr.Illias;
 using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
@@ -27,6 +28,7 @@ public sealed record PublicationResult(String Status, String Reason, IReadOnlyDi
 public static class PublishedMeterEvidence
 {
     private const String Prefix = "https://open.charging.cloud/contexts/wwcp/roamingNetwork/";
+    // WWCP hashes and signs the canonical JSON of Styx, which is not the one of RFC 8785: never JCS here.
     private static String Hash(Byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
     private static String Leaf(JToken json) => Hash([0, ..CanonicalJSON.ToUTF8Bytes(json)]);
     private static JObject Head(String hash, Int32 size = 1) => new() { ["@merkleRoot"] = hash, ["@size"] = size };
@@ -139,7 +141,8 @@ public static class PublishedMeterEvidence
         try
         {
             Require(original.Length <= 16 * 1024 * 1024, "input-limit");
-            var data = ChargyLib.ParseJSONWithoutDuplicateKeys(new UTF8Encoding(false, true).GetString(original.Span));
+            // WWCP hashes a price of 0.50 as it was written, not as 0.5.
+            var data = ChargyLib.ParseJSONWithoutDuplicateKeys(new UTF8Encoding(false, true).GetString(original.Span), FloatParseHandling.Decimal);
             var evidence = Obj(data["poiEvidence"]);
             Require(Text(evidence["@context"]) == "https://open.charging.cloud/contexts/chargy/poiEvidence/v1", "evidence-context");
             var history = Obj(evidence["historicalEvidence"]);

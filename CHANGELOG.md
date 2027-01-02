@@ -363,6 +363,17 @@ Mennekes meters only the lowest byte of the meter status.
 
 ### Fixed
 
+- **JSON is signed, hashed and archived as RFC 8785 requires.** Chargy used the canonical
+  JSON of Styx, which is a format of its own. So a valid signature was refused when the
+  document had an emoji, a no-break space or a similar character, a negative zero, a number
+  such as `1e-7` or `1e21`, or an integer above 2^53. Reports and evidence packages with such
+  content were refused as well, and an OCMF session had another id than in ChargyCore.TS and
+  ChargyCore.RS. `JCS.Serialize` and `JCS.ToUTF8Bytes` are public. Published proofs of a meter
+  key come from WWCP and still use the format of Styx, as WWCP does. What this port itself
+  wrote before with such content has to be written again.
+- **A published proof of a meter key may contain decimals with a zero at the end**, e.g. a
+  price of `0.50`. WWCP hashes them as they are written. They were read as `0.5`, and the
+  valid proof was refused.
 - **A refused OCMF key stays in the record**, unless it is empty. An exported record gives
   the same result with the same reason when it is read again.
 - **An OCMF signature that cannot be checked states why.** An unknown algorithm or encoding

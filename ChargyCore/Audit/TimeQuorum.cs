@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using Newtonsoft.Json.Linq;
-using org.GraphDefined.Vanaheimr.Illias;
+using cloud.charging.open.chargy.Crypto;
 using org.GraphDefined.Vanaheimr.COSE;
 
 namespace cloud.charging.open.chargy.Audit;
@@ -160,7 +160,7 @@ internal static class TimeQuorum
             }
             rounds.Insert(0, AssessRound(round, votes, timeline, quorum.Required, quorum.MaxUncertaintyMs, now, rounds.FirstOrDefault()));
         }
-        return new(timePolicy, Hash256(CanonicalJSON.ToUTF8Bytes(timePolicy)), rounds);
+        return new(timePolicy, Hash256(JCS.ToUTF8Bytes(timePolicy)), rounds);
     }
 
     internal static JArray Decisions(IReadOnlyList<RoundAssessment> rounds, String preservation, JObject replay)

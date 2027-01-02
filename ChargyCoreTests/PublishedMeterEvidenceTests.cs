@@ -49,6 +49,23 @@ public class PublishedMeterEvidenceTests : AChargyTests
         Assert.That(PublishedMeterEvidence.Evaluate(data, pins, DateTimeOffset.Parse("2026-06-01T15:00:00Z")).Status, Is.EqualTo("invalid-evidence"));
     }
 
+    /// <summary>
+    /// WWCP hashes the canonical JSON of Styx: 0.50 is not 0.5, and an emoji is escaped.
+    /// The hashes were computed with @open-charging-cloud/wwcp-poi 0.10.0.
+    /// </summary>
+    [TestCase("",                                       "9b1ec036c1110d2f766d377f3ab080ccec1949d12e09ef281b2f47d8bd52da8f")]
+    [TestCase("\"price\":0.50,\"note\":\"\U0001F50B\",", "4c53a2c84200a9a550ada6326f072ff81ba8ff1bb375d5af8a72ed754c6483fd")]
+    [TestCase("\"price\":0.5,\"note\":\"\U0001F50B\",",  "4474f68f35d3cff7f4861e1f39a3a5aa7ef4ff14e47e3879cbb802d9d9637178")]
+    public void ATariffIsHashedAsWWCPDoes(String members, String expected)
+    {
+        var text   = System.Text.RegularExpressions.Regex.Replace(ReadTextFixture("POISession/composite/MLDSA44-Ed25519-SHA512.chargy"),
+                                                                  "\"chargingTariffs\"\\s*:\\s*\\[\\s*\\{", match => match.Value + members);
+        var pins   = new PublicationPolicy("", [], "", "", 0, []);
+        var result = PublishedMeterEvidence.Evaluate(System.Text.Encoding.UTF8.GetBytes(text), pins, evaluatedAt);
+
+        Assert.That(result.Hashes["tariff"], Is.EqualTo(expected), result.Reason);
+    }
+
     #region What the proof within a file can and cannot decide
 
     private const String Composite  = "POISession/composite/MLDSA44-Ed25519-SHA512.chargy";

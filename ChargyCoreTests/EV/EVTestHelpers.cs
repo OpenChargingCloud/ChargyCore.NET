@@ -206,7 +206,7 @@ namespace cloud.charging.open.chargy.tests.EV
             signature.Add("encodings",   Algorithm == "EdDSA-Ed448"
                                              ? new JArray("raw", "base64")
                                              : new JArray("Ecdsa-Sig-Value", "DER", "base64"));
-            signature.Add("value",       Convert.ToBase64String(suite.Sign(CanonicalJSON.ToUTF8Bytes(payload), PrivateKey)));
+            signature.Add("value",       Convert.ToBase64String(suite.Sign(JCS.ToUTF8Bytes(payload), PrivateKey)));
 
             return signature;
 

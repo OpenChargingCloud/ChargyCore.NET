@@ -27,6 +27,8 @@ using org.GraphDefined.Vanaheimr.Illias;
 using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 using org.GraphDefined.Vanaheimr.COSE;
 
+using cloud.charging.open.chargy.Crypto;
+
 #endregion
 
 namespace cloud.charging.open.chargy.EV
@@ -475,7 +477,7 @@ namespace cloud.charging.open.chargy.EV
 
                 var roundTripped = CBORJSON.ToJSON(CBORValue.Parse(encoded));
 
-                if (!CanonicalJSON.ToUTF8Bytes(target).AsSpan().SequenceEqual(CanonicalJSON.ToUTF8Bytes(roundTripped)))
+                if (!JCS.ToUTF8Bytes(target).AsSpan().SequenceEqual(JCS.ToUTF8Bytes(roundTripped)))
                 {
                     var issue = new EVMcborFieldIssue(
                                     "",

@@ -97,7 +97,7 @@ public class AuditReportTests : AChargyTests
         Assert.That((await VerificationEvidencePackage.Reproduce(archive,keys,new() { ApprovedPolicySha256 = pin })).Reproduced);
         Assert.That((await VerificationEvidencePackage.Reproduce(archive,keys,new() { Rules = new(), Balance = policy with { Tolerance = "121 Wh" } })).PolicyMatches, Is.False);
         charge["budget"]!["varianceJoulesSquared"] = "999999999";
-        Assert.Throws<InvalidDataException>(() => Report.Read(org.GraphDefined.Vanaheimr.Illias.CanonicalJSON.ToUTF8Bytes(json)));
+        Assert.Throws<InvalidDataException>(() => Report.Read(cloud.charging.open.chargy.Crypto.JCS.ToUTF8Bytes(json)));
     }
 
     private static readonly cloud.charging.open.chargy.EV.BalancePolicy ReferencePolicy =
@@ -129,7 +129,7 @@ public class AuditReportTests : AChargyTests
         return json;
     }
 
-    private static Report Read(JObject json) => Report.Read(org.GraphDefined.Vanaheimr.Illias.CanonicalJSON.ToUTF8Bytes(json));
+    private static Report Read(JObject json) => Report.Read(cloud.charging.open.chargy.Crypto.JCS.ToUTF8Bytes(json));
 
     [Test]
     public async Task InletBudgetStaysOpenWithoutUnsignedLosses()

@@ -483,7 +483,7 @@ namespace cloud.charging.open.chargy.tests
                          KeyIdGeneration.Contains("SHA-384") ? SHA384.HashData(PublicKey) :
                          KeyIdGeneration.Contains("SHA-512") ? SHA512.HashData(PublicKey) : PublicKey;
 
-                var signature = suite.Sign(CanonicalJSON.ToUTF8Bytes(document), keyPair.PrivateKey);
+                var signature = suite.Sign(JCS.ToUTF8Bytes(document), keyPair.PrivateKey);
 
                 document["signatures"] = new JArray(new JObject {
                     ["keyId"]       = KeyIdGeneration[^1] == "hex" ? Convert.ToHexString(id) : Convert.ToBase64String(id),
@@ -574,7 +574,7 @@ namespace cloud.charging.open.chargy.tests
                                  ))
                              );
 
-            var signature  = suite.Sign(CanonicalJSON.ToUTF8Bytes(document), keyPair.PrivateKey);
+            var signature  = suite.Sign(JCS.ToUTF8Bytes(document), keyPair.PrivateKey);
 
             document.Add(new JProperty("signatures", new JArray(new JObject(
                 new JProperty("keyId",       Convert.ToHexString(SHA256.HashData(spki))),

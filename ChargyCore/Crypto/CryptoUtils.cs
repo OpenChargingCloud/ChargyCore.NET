@@ -357,7 +357,7 @@ namespace cloud.charging.open.chargy.Crypto
 
             clone.Remove("signatures");
 
-            return CanonicalJSON.ToUTF8Bytes(clone);
+            return JCS.ToUTF8Bytes(clone);
 
         }
 

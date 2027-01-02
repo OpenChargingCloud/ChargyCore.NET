@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Newtonsoft.Json.Linq;
-using org.GraphDefined.Vanaheimr.Illias;
+using cloud.charging.open.chargy.Crypto;
 using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 using org.GraphDefined.Vanaheimr.COSE;
 
@@ -120,7 +120,7 @@ public static class TimeRounds
     {
         var json = request.ToJSON();
         json["@context"] = Context;
-        return CanonicalJSON.ToUTF8Bytes(json);
+        return JCS.ToUTF8Bytes(json);
     }
 
     private static Byte[] TimePayload(TimeRoundRequest request, Int64 issuedAt, Int64 uncertaintyMs)
@@ -170,7 +170,7 @@ public static class TimeRounds
                 throw new InvalidDataException("Invalid or repeated time token");
             list.Add(new JObject { ["format"] = token.Format, ["keyId"] = token.KeyId, ["hex"] = Convert.ToHexStringLower(token.Bytes) });
         }
-        return CanonicalJSON.ToUTF8Bytes(new JObject { ["request"] = request.ToJSON(), ["tokens"] = list });
+        return JCS.ToUTF8Bytes(new JObject { ["request"] = request.ToJSON(), ["tokens"] = list });
     }
 
     private static void ReadRound(Archive archive, Byte[] raw, ChainDigestCache cache)

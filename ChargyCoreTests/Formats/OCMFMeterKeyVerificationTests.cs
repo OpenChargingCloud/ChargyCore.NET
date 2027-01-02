@@ -105,7 +105,7 @@ namespace cloud.charging.open.chargy.tests.Formats
             Assert.That((String?)v4.ToJSON()["sessions"]![0]!["dimensions"]!["keyTrust"], Is.EqualTo("current-only"));
             var json = report.ToJSON();
             json["sessions"]![0]!["dimensions"]!["keyEvidence"]!["minimumOperators"] = 2;
-            Assert.Throws<InvalidDataException>(() => Audit.VerificationReport.Read(org.GraphDefined.Vanaheimr.Illias.CanonicalJSON.ToUTF8Bytes(json)));
+            Assert.Throws<InvalidDataException>(() => Audit.VerificationReport.Read(cloud.charging.open.chargy.Crypto.JCS.ToUTF8Bytes(json)));
         }
 
         #region Explicit authorized meter-key handoff to Core

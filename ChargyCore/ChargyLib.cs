@@ -631,11 +631,21 @@ namespace cloud.charging.open.chargy
         /// <param name="Text">A JSON document.</param>
         /// <exception cref="Newtonsoft.Json.JsonReaderException">When the text is not valid JSON.</exception>
         public static JObject ParseJSON(String Text)
+
+            => ParseJSON(Text, FloatParseHandling.Double);
+
+
+        /// <summary>
+        /// Parse JSON, but choose how numbers with a fraction or an exponent are held.
+        /// Only what is hashed as the canonical JSON of WWCP needs decimals: there
+        /// "0.50" and "0.5" are different numbers.
+        /// </summary>
+        private static JObject ParseJSON(String Text, FloatParseHandling Numbers)
         {
 
             using var reader = new JsonTextReader(new StringReader(Text)) {
                                    DateParseHandling  = DateParseHandling.None,
-                                   FloatParseHandling = FloatParseHandling.Double
+                                   FloatParseHandling = Numbers
                                };
 
             var json = JObject.Load(reader);
@@ -654,7 +664,7 @@ namespace cloud.charging.open.chargy
         #region ParseJSONWithoutDuplicateKeys(Text)
 
         /// <summary>
-        /// Parse JSON exactly like <see cref="ParseJSON"/>, but refuse any object
+        /// Parse JSON exactly like <see cref="ParseJSON(String)"/>, but refuse any object
         /// that names a member twice — also when one of the two spellings uses a
         /// Unicode escape, since that is the same name once decoded.
         ///
@@ -667,9 +677,17 @@ namespace cloud.charging.open.chargy
         /// <param name="Text">A JSON document.</param>
         /// <exception cref="JsonReaderException">When the text is not valid JSON, or an object holds a member name twice ("Duplicate JSON property key: ...").</exception>
         public static JObject ParseJSONWithoutDuplicateKeys(String Text)
+
+            => ParseJSONWithoutDuplicateKeys(Text, FloatParseHandling.Double);
+
+
+        /// <summary>
+        /// The same, but choose how numbers with a fraction or an exponent are held.
+        /// </summary>
+        internal static JObject ParseJSONWithoutDuplicateKeys(String Text, FloatParseHandling Numbers)
         {
 
-            var json = ParseJSON(Text);
+            var json = ParseJSON(Text, Numbers);
 
             // A second pass over the tokens, where the reader has already decoded
             // every escape in the member names.

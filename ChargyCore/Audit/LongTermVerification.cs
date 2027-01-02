@@ -74,7 +74,7 @@ public sealed class LongTermVerificationReport
     /// <summary>Owned JSON copy.</summary>
     public JObject ToJSON() => (JObject)value.DeepClone();
     /// <summary>Canonical JSON.</summary>
-    public String Serialize() => CanonicalJSON.Serialize(value);
+    public String Serialize() => JCS.Serialize(value);
     internal Byte[] ToMcbor() => Mcbor(value);
 }
 

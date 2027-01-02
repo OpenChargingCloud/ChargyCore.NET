@@ -388,7 +388,7 @@ namespace cloud.charging.open.chargy.Crypto
                                       Select(property => new JProperty(property.Name, property.Value.DeepClone()))
                             );
 
-            return "sha256:" + Convert.ToHexStringLower(SHA256.HashData(CanonicalJSON.ToUTF8Bytes(filtered)));
+            return "sha256:" + Convert.ToHexStringLower(SHA256.HashData(JCS.ToUTF8Bytes(filtered)));
 
         }
 
@@ -505,7 +505,7 @@ namespace cloud.charging.open.chargy.Crypto
                                                Select(property => new JProperty(property.Name, property.Value.DeepClone()))
                               );
 
-                signedBytes = CanonicalJSON.ToUTF8Bytes(covered);
+                signedBytes = JCS.ToUTF8Bytes(covered);
 
             }
             catch (Exception exception)

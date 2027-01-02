@@ -2,7 +2,7 @@ using System.Text;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Newtonsoft.Json.Linq;
-using org.GraphDefined.Vanaheimr.Illias;
+using cloud.charging.open.chargy.Crypto;
 using org.GraphDefined.Vanaheimr.MetrologicalCBOR;
 using cloud.charging.open.chargy.EV;
 
@@ -10,7 +10,7 @@ namespace cloud.charging.open.chargy.Audit;
 
 internal static class AuditEncoding
 {
-    internal static Byte[] Json(JToken value) => CanonicalJSON.ToUTF8Bytes(value);
+    internal static Byte[] Json(JToken value) => JCS.ToUTF8Bytes(value);
     internal static String Digest(Byte[] value) => Convert.ToHexStringLower(SHA256.HashData(value));
     internal static JObject Parse(Byte[] bytes)
     {

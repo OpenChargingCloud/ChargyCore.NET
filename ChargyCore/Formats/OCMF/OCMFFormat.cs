@@ -26,6 +26,7 @@ using Newtonsoft.Json.Linq;
 
 using org.GraphDefined.Vanaheimr.Illias;
 
+using cloud.charging.open.chargy.Crypto;
 using cloud.charging.open.chargy.IO;
 
 #endregion
@@ -1112,7 +1113,7 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                                  Encoding.UTF8.GetBytes(
                                      String.Join(
                                          "\n",
-                                         Documents.Select(document => CanonicalJSON.Serialize(
+                                         Documents.Select(document => JCS.Serialize(
                                                                           new JObject(
                                                                               new JProperty("payload",   document.Payload),
                                                                               new JProperty("signature", document.Signature)

@@ -148,7 +148,7 @@ namespace cloud.charging.open.chargy.LiveLink
                        Text(evse["@id"]),
                        Text(meter["serialNumber"]),
                        readings,
-                       Convert.ToHexStringLower(SHA256.HashData(CanonicalJSON.ToUTF8Bytes(json)))
+                       Convert.ToHexStringLower(SHA256.HashData(JCS.ToUTF8Bytes(json)))
                    );
 
         }

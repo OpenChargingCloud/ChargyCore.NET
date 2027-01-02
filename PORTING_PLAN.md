@@ -178,7 +178,7 @@ tests live in `cloud.charging.open.chargy.tests`.
 | `moment` | `DateTimeOffset` + `Illias.Timestamp` / `DateTimeExtensions` |
 | `DOMParser` | `System.Xml.Linq.XDocument` with namespace-agnostic local-name lookups |
 | `JSON.parse` / JSON-LD | `Newtonsoft.Json.Linq.JObject` (what Illias' JSON helpers and `CanonicalJSON` are built on) |
-| own `canonicalJSONStringify` | **`Illias.CanonicalJSON.Serialize()`** — already implemented and unit-tested in Styx |
+| own `canonicalJSONStringify` | **`Crypto.JCS`** (RFC 8785). Until 2027-01-02 `Illias.CanonicalJSON` of Styx was used, which is another format, §7b. It stays for the proofs of WWCP in `PublishedMeterEvidence` only |
 | own `I18NString` | **`Illias.I18NString`** |
 | `IGeoLocation` | **`Aegir.GeoCoordinate`** |
 | `fetch` (URL resolver, live link) | **Hermod** `HTTPClient` / SSE / WebSocket clients |
@@ -351,7 +351,7 @@ as a hard, automatically-checked contract — not a hope.
 | `chargeIT.tests.ts` | `Containers/ChargeITTests` | 11 |
 | `CryptoUtils.test.ts` | `Crypto/CryptoUtilsTests` | 11 |
 | `ALFEN.tests.ts` | `Formats/AlfenTests` | 9 |
-| `SAFE.tests.ts`, `CanonicalJSON.test.ts` | `Containers/SAFEXMLTests`, `Crypto/CanonicalJSONTests` | 8 each |
+| `SAFE.tests.ts`, `CanonicalJSON.test.ts` | `Containers/SAFEXMLTests`, `JCSTests` | 8 each |
 | `Mennekes` | … | 7 |
 | `SimpleURLs` | `IO/SimpleURLTests` | 7 → 9 |
 | `ChargeTransparencyLiveLink` | `ChargeTransparencyLiveLinkTests` | 3 → 10 |
@@ -422,8 +422,8 @@ loading, validation rules.
 ### Phase 2 — Cryptography ✅ **done**
 `ISignatureSuite` + ECDSA/EdDSA/ML-DSA suites over BouncyCastle, `Secp224k1`,
 `PublicKeyParser` (DER/PEM/HEX), `CryptoUtils` signed-JSON messages on top of
-`Illias.CanonicalJSON`, `ACrypt` base class, `VerificationTrace`.
-*Exit:* `CryptoUtilsTests`, `CanonicalJSONTests`, `PublicKeyFilesTests` green (~24 cases).
+canonical JSON, `ACrypt` base class, `VerificationTrace`.
+*Exit:* `CryptoUtilsTests`, `JCSTests`, `PublicKeyFilesTests` green (~24 cases).
 
 ### Phase 3 — I/O & container pipeline ✅ **done**
 `ContentTypes` (magic-byte sniffing), `ArchiveReader` (zip/tar/gz/bz2),
@@ -821,7 +821,7 @@ Styx.
 |---|---|
 | **Timestamp formatting drift** between `moment` and `DateTimeOffset` breaks golden files | Dedicated `ChargyLib.FormatTimestamp` with per-format behaviour + focused unit tests, tackled in Phase 1 before any format work |
 | **Decimal formatting drift** (`decimal.js` `toString()` vs `System.Decimal.ToString()`), e.g. trailing zeros in `value 1.1.1 value: 268.978` | Explicit `FormatDecimal` helper mirroring `decimal.js` semantics + unit tests |
-| **JSON property order / JSON-LD `@id`, `@context` keys** | `JObject` preserves insertion order; `CanonicalJSON` used wherever signatures depend on serialization |
+| **JSON property order / JSON-LD `@id`, `@context` keys** | `JObject` preserves insertion order; `Crypto.JCS` used wherever signatures depend on serialization |
 | PDF/A-3 edge cases in the hand-rolled extractor | Interface-based; swap in PdfPig if the fixtures demand it — decision deferred to Phase 3 with a concrete fallback |
 | Scope: ~24k LOC TS → multi-week effort | Strict phase boundaries; every phase leaves a building solution with more green golden tests than the previous one |
 | Semantic drift from ChargyCore.TS over time | The 25 shared `*.expected.txt` files are the contract; any future TS change shows up as a .NET test failure |
@@ -2336,6 +2336,35 @@ ChargyCore.RS.
 
 2699 tests pass.
 
+### Canonical JSON is RFC 8785, not the format of Styx
+
+No upstream change. The vectors `keys:ocmf-notation/…-no-break-space-behind` of
+ChargyConformanceTests gave a session another id here. `Illias.CanonicalJSON` was taken for the
+counterpart of `canonicalJSONStringify`, but it is a format of its own, specified in
+`Styx/Illias/JSON/README.md`. WWCP signs and hashes with it, so Styx must not change.
+
+| | RFC 8785, `Crypto.JCS` | Styx, `Illias.CanonicalJSON` |
+|---|---|---|
+| Escaped | `"`, `\` and U+0000…U+001F | also U+007F…U+009F, all space separators but the space, private use, unassigned, and everything beyond the BMP |
+| Hexadecimal digits of an escape | lower case | upper case |
+| Numbers | IEEE 754 doubles as ECMAScript writes them: `1.5`, `1e-7`, `0` | decimals with their scale: `1.50`; a double is written as `1E-07` and `-0` |
+
+* `Crypto.JCS` is used wherever upstream uses `canonicalJSONStringify` or `canonicalJSONBytes`:
+  signed messages, document signatures and hash chains, the JCS check of mCBOR, live session
+  references, reports, evidence packages, time rounds and the id of an OCMF session.
+* `PublishedMeterEvidence` keeps `Illias.CanonicalJSON`. Upstream leaves these proofs to
+  `@open-charging-cloud/wwcp-poi`, which writes the format of Styx as well.
+* These proofs are now read with decimals, as upstream's `parseJSONObject` does. WWCP hashes
+  `0.50` as it was written. It became `0.5` here, and the valid proof was refused. No fixture
+  had such a number.
+* An unpaired surrogate is written as its escape, as upstream does. Styx writes U+FFFD, so two
+  different texts could have the same signature.
+
+✅ `JCSTests`: the numbers of RFC 8785 Appendix B, every kind of character, and messages signed
+by upstream. `ATariffIsHashedAsWWCPDoes`, with hashes of `wwcp-poi`. 123488 random and systematic JSON texts are written alike by all three Cores.
+
+2742 tests pass.
+
 ---
 
 ## 7c. Known limitations of this port
@@ -2418,6 +2447,7 @@ short and reviewable, because every entry weakens the golden-file parity contrac
 | Reports v7 | A native `PublicationPolicy` and `DCCTrustPolicy.Disabled` are refused | A v7 report identifies its trust anchors and always states the certificate policy. The first cannot be serialised, the second has no counterpart upstream. `WhatAV7ReportCannotState_IsRefused`. §7b, native v7 |
 | Reason of a rejected WWCP proof | The check that failed, e.g. "trust-anchor" or "attestation-quorum" | Upstream summarises these as "trust-rejected" or "proof-rejected". Status and key trust are equal; only a package with a rejected proof is not replayed by the other side. §7b, native v7 |
 | https reference of an application check | A conservative subset of the WHATWG URL serialisation | .NET has no WHATWG URL parser. Every URL of upstream's tests is decided alike; an exotic URL that upstream would accept may be refused here, never the other way round. §7b, 0.24 |
+| JSON text with an unpaired surrogate | A signed document with one is not valid | The JSON reader makes U+FFFD of it, so the signed text is not known any more. RFC 8785 does not allow such a text, and ChargyCore.RS cannot read it. Upstream signs and accepts it. `AMessageWithAnUnpairedSurrogate_IsNotValid` |
 
 No golden file is affected.
 
