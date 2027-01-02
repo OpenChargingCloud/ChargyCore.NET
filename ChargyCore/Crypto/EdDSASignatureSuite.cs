@@ -17,6 +17,8 @@
 
 #region Usings
 
+using System.Numerics;
+
 using Org.BouncyCastle.Crypto;
 using Org.BouncyCastle.Crypto.Parameters;
 using Org.BouncyCastle.Crypto.Signers;
@@ -148,6 +150,54 @@ namespace cloud.charging.open.chargy.Crypto
             {
                 return false;
             }
+
+        }
+
+        #endregion
+
+
+        #region (internal) IsPoint(PublicKey)
+
+        /// <summary>
+        /// Whether the given bytes are the canonical encoding of a point of the
+        /// curve (RFC 8032, 5.1.3 and 5.2.3).
+        ///
+        /// BouncyCastle also refuses the few points of a small order. Those are
+        /// points nevertheless, so a signature under one of them is an invalid
+        /// signature and not an unusable key, as in ChargyCore.TS.
+        /// </summary>
+        /// <param name="PublicKey">A public key.</param>
+        internal Boolean IsPoint(ReadOnlySpan<Byte> PublicKey)
+        {
+
+            if (PublicKey.Length != PublicKeyLength)
+                return false;
+
+            var bytes     = PublicKey.ToArray();
+            var signOfX   = bytes[^1] >> 7;
+            bytes[^1]    &= 0x7F;
+
+            var p         = Is448
+                                ? (BigInteger.One << 448) - (BigInteger.One << 224) - 1
+                                : (BigInteger.One << 255) - 19;
+
+            var y         = new BigInteger(bytes, isUnsigned: true);
+
+            if (y >= p)
+                return false;
+
+            // x² = u / v, with v = d y² - 1 for Ed448. For Ed25519 d is
+            // -121665/121666 and v = d y² + 1, so both are taken times 121666.
+            var y2        = y * y % p;
+            var u         = Is448 ? y2 - 1              : 121666 * (y2 - 1);
+            var v         = Is448 ? -39081 * y2 - 1     : 121666 - 121665 * y2;
+
+            // A quotient is a square whenever the product is one.
+            var product   = ((u * v) % p + p) % p;
+
+            return product.IsZero
+                       ? signOfX == 0
+                       : BigInteger.ModPow(product, (p - 1) / 2, p).IsOne;
 
         }
 

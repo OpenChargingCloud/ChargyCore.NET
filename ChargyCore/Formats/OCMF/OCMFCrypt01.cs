@@ -22,9 +22,6 @@ using System.Globalization;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
-using Org.BouncyCastle.Asn1.X509;
-using Org.BouncyCastle.Asn1.X9;
-
 using org.GraphDefined.Vanaheimr.Illias;
 
 using cloud.charging.open.chargy.Crypto;
@@ -186,7 +183,8 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
             if (stored is null                                                        ||
                 Text(stored, "raw") is not String raw || raw.Length == 0              ||
-                IsAbsent(stored["publicKey"]))
+                IsAbsent(stored["publicKey"])                                         ||
+                stored["publicKey"] is JArray { Count: 0 })
             {
 
                 // Nothing was verified, whatever the record states about its document.
@@ -197,47 +195,15 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
             }
 
+            // The key is taken as it is stated, a text, an object or several of them,
+            // and what is wrong with it is said where it is used.
             var publicKeyEncoding  = Text(stored, "publicKeyEncoding");
-            var publicKey          = Text(stored, "publicKey");
-
-            // ChargyCore.TS writes the key together with its coordinates, and those
-            // are what it verifies the signature with. The text beside them is what is
-            // shown, so it must be the same key.
-            if (stored["publicKey"] is JObject key)
-            {
-
-                var x           = Text(key, "x");
-                var y           = Text(key, "y");
-                var coordinates = x + y;
-
-                if (coordinates.Length > 0 &&
-                   (String.IsNullOrEmpty(x) || String.IsNullOrEmpty(y) || !IsPublicKeyOf(key["value"], coordinates)))
-                {
-                    stored["validationStatus"] = VerificationResult.InvalidPublicKey.AsText();
-                    var invalidKey = new CryptoResult(VerificationResult.InvalidPublicKey);
-                    AddVerificationError(invalidKey, "Verification_PublicKeyDecodingFailed");
-                    return invalidKey;
-                }
-
-                publicKey = Text(key, "value");
-
-                if (String.IsNullOrEmpty(publicKey) && coordinates.Length > 0)
-                    (publicKey, publicKeyEncoding) = (SubjectPublicKeyInfoOf(Text(key, "algorithm"), coordinates), "hex");
-
-            }
-
-            // A key that is neither a text nor coordinates verifies nothing.
-            if (publicKey is null)
-            {
-                stored["validationStatus"] = VerificationResult.InvalidSignature.AsText();
-                return new CryptoResult(VerificationResult.InvalidSignature);
-            }
-
-            var cacheKey           = new JArray(raw, publicKey, publicKeyEncoding ?? "").ToString(Formatting.None);
+            var publicKey          = stored["publicKey"]!;
+            var cacheKey           = new JArray(raw, publicKey, new JValue(publicKeyEncoding)).ToString(Formatting.None);
 
             if (!rereadDocuments.TryGetValue(cacheKey, out var reread))
             {
-                reread = new OCMFFormat(I18N).TryParse([ raw ], publicKey, publicKeyEncoding, null);
+                reread = new OCMFFormat(I18N).Read([ raw ], publicKey, publicKeyEncoding, null);
                 rereadDocuments.Add(cacheKey, reread);
             }
 
@@ -314,80 +280,6 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                        (sameRegister.Length == 0 ||
                         sameRegister.Any(signed => IsText(measurement?["unit"], signed.Unit)))
                    );
-
-        }
-
-        #endregion
-
-        #region (private, static) SubjectPublicKeyInfoOf(CurveName, Coordinates)
-
-        /// <summary>
-        /// The form an OCMF public key is verified in, from the coordinates alone,
-        /// or null when they are none.
-        /// </summary>
-        /// <param name="CurveName">The name of the elliptic curve.</param>
-        /// <param name="Coordinates">The coordinates x and y, hexadecimal.</param>
-        private static String? SubjectPublicKeyInfoOf(String?  CurveName,
-                                                      String   Coordinates)
-        {
-
-            if (CurveName is null                                       ||
-                ECNamedCurveTable.GetOid(CurveName) is not { } curveOID ||
-                Coordinates.Length % 2 != 0                             ||
-                !Coordinates.All(Char.IsAsciiHexDigit))
-            {
-                return null;
-            }
-
-            return Convert.ToHexStringLower(
-                       new SubjectPublicKeyInfo(
-                           new AlgorithmIdentifier(X9ObjectIdentifiers.IdECPublicKey, curveOID),
-                           Convert.FromHexString("04" + Coordinates)
-                       ).GetDerEncoded()
-                   );
-
-        }
-
-        #endregion
-
-        #region (private, static) IsPublicKeyOf(PublicKey, Coordinates)
-
-        /// <summary>
-        /// Whether an encoded key — a SubjectPublicKeyInfo or a raw point — ends with
-        /// the coordinates beside it. A record may state the coordinates alone.
-        /// </summary>
-        /// <param name="PublicKey">The key shown.</param>
-        /// <param name="Coordinates">Its coordinates x and y, hexadecimal.</param>
-        private static Boolean IsPublicKeyOf(JToken? PublicKey, String Coordinates)
-        {
-
-            if (IsAbsent(PublicKey))
-                return true;
-
-            if (PublicKey is not JValue { Type: JTokenType.String })
-                return false;
-
-            var text = SignedReadings.WithoutWhitespace(PublicKey.Value<String>()!);
-
-            if (text.Length == 0)
-                return true;
-
-            var decoders = new Func<String, String>[] {
-                               hex    => hex.All(Char.IsAsciiHexDigit) ? hex : "",
-                               base32 => Convert.ToHexString(base32.FromBASE32()),
-                               base64 => Convert.ToHexString(Convert.FromBase64String(base64))
-                           };
-
-            return decoders.Any(decode => {
-                       try
-                       {
-                           return decode(text).EndsWith(Coordinates, StringComparison.OrdinalIgnoreCase);
-                       }
-                       catch (Exception)
-                       {
-                           return false;
-                       }
-                   });
 
         }
 

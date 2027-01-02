@@ -98,6 +98,34 @@ public static class OCMFKeyProfiles
         return new(spki, ec ? spki : raw, profile.SA);
     }
 
+    /// <summary>Whether both halves of a raw composite key are keys of their algorithms.</summary>
+    internal static Boolean IsValidPublicKey(String name, Byte[] raw)
+    {
+        var p = Profiles[name];
+        return raw.Length == Profile(name)!.Value.Size &&
+               (p.Traditional != "ECDSA-P384" || raw[p.KeyBytes] == 4) &&
+               IsKeyOf(SignatureSuites.TryGet(p.PQ),          raw.AsSpan(0, p.KeyBytes)) &&
+               IsKeyOf(SignatureSuites.TryGet(p.Traditional), raw.AsSpan(p.KeyBytes));
+    }
+
+    /// <summary>Whether raw bytes are a key of the algorithm. Without a suite nothing is known to be wrong with them.</summary>
+    internal static Boolean IsKeyOf(ISignatureSuite? suite, ReadOnlySpan<Byte> key)
+        => suite switch {
+               null                       => true,
+               EdDSASignatureSuite eddsa  => eddsa.IsPoint(key),
+               _                          => suite.IsValidPublicKey(key)
+           };
+
+    /// <summary>How many bytes a raw signature has, or null when the algorithm has no fixed length.</summary>
+    internal static Int32? SignatureLength(String name) => name switch {
+        "EdDSA-Ed25519" => 64,
+        "EdDSA-Ed448"   => 114,
+        "ML-DSA-44"     => 2420,
+        "ML-DSA-65"     => 3309,
+        "ML-DSA-87"     => 4627,
+        _               => null
+    };
+
     internal static CompositeResult Verify(String name, Byte[] message, Byte[] signature, Byte[] raw)
     {
         var p = Profiles[name];

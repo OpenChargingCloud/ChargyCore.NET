@@ -161,9 +161,9 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                                ContainerInfos?      ContainerInfos,
                                Boolean              ExactEnvelope = false)
 
-            => TryParse(
+            => Read(
                    OCMFDocuments,
-                   PublicKey is null ? null : new[] { PublicKey },
+                   PublicKey is null ? null : new JValue(PublicKey),
                    PublicKeyEncoding,
                    ContainerInfos,
                    ExactEnvelope
@@ -202,6 +202,34 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                                String?               PublicKeyEncoding,
                                ContainerInfos?       ContainerInfos,
                                Boolean               ExactEnvelope = false)
+
+            => Read(
+                   OCMFDocuments,
+                   PublicKeys?.ToArray() is { Length: > 0 } keys ? new JArray(keys) : null,
+                   PublicKeyEncoding,
+                   ContainerInfos,
+                   ExactEnvelope
+               );
+
+        #endregion
+
+        #region (internal) Read(OCMFDocuments, PublicKey, PublicKeyEncoding, ContainerInfos, ExactEnvelope = false)
+
+        /// <summary>
+        /// Parse one or more OCMF documents, and check them with the public key a
+        /// charge transparency record states: a text, an object with coordinates,
+        /// or an array of keys to try.
+        /// </summary>
+        /// <param name="OCMFDocuments">The OCMF documents.</param>
+        /// <param name="PublicKey">The public key, or an array of them.</param>
+        /// <param name="PublicKeyEncoding">How the public keys are encoded, when known.</param>
+        /// <param name="ContainerInfos">What the container these documents arrived in said about the session.</param>
+        /// <param name="ExactEnvelope">Whether the texts must be exactly one document each.</param>
+        internal Object Read(IEnumerable<String>  OCMFDocuments,
+                             JToken?              PublicKey,
+                             String?              PublicKeyEncoding,
+                             ContainerInfos?      ContainerInfos,
+                             Boolean              ExactEnvelope = false)
         {
 
             var texts   = OCMFDocuments.ToArray();
@@ -213,8 +241,6 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                            i18n.GetMultilanguageText(scanned.ErrorMessage ?? "UnknownOrInvalidChargingSessionFormat")
                        );
 
-            var publicKeys = PublicKeys?.ToArray() ?? [];
-
             // The signature is checked before anything is made of the payload, so
             // that what an EV driver is shown and whether it is trustworthy are
             // decided from the same reading of the document. A document the
@@ -223,7 +249,10 @@ namespace cloud.charging.open.chargy.Formats.OCMF
             // would only replace the reason with a vaguer one.
             foreach (var document in scanned.Documents)
                 if (document.ValidationStatus == VerificationResult.Unvalidated)
-                    validator.Validate(document, publicKeys, PublicKeyEncoding);
+                    if (PublicKey is JArray publicKeys)
+                        validator.Validate(document, publicKeys, PublicKeyEncoding);
+                    else
+                        validator.Validate(document, PublicKey,  PublicKeyEncoding);
 
             // Documents that disagree about who was charging, on which meter, are
             // not one charging session however they arrived, and neither are two

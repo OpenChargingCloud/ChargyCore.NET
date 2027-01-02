@@ -48,6 +48,16 @@ the port came about, phase by phase, is in [PORTING_PLAN.md](PORTING_PLAN.md).
 - **An OCMF record read as JSON keeps the reasons of an invalid signature or key.**
   Its readings had the right status, but the errors found when the document was
   verified again were lost.
+- **An unusable OCMF key is no longer reported as an invalid signature, and always has a
+  reason.** A key that can be read but is none of the signature algorithm, e.g. because of
+  its length or because it is no point of the curve, is an `InvalidPublicKey`, a text in no
+  known encoding an `UnknownPublicKeyFormat`. Both have the error
+  `Verification_PublicKeyDecodingFailed`. An empty key is `PublicKeyNotFound`. A raw
+  signature of the wrong length is `Verification_SignatureMalformed`.
+- **An OCMF key has to be in the encoding that is stated for it.** When it was not, the
+  encoding was guessed. That is now only done for an ECDSA key whose encoding is missing
+  or unknown. In return, Base64 keys without padding, with the URL alphabet or with line
+  breaks are read, and a record can state several keys.
 - **An OCMF session is no longer valid when a reading was not verified.** A
   reading without its signed document took over the result of the reading before,
   so a last value with an invented amount was accepted. The session is now

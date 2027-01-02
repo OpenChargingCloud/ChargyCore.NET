@@ -110,6 +110,12 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         public String?               PublicKey             { get; internal set; }
 
         /// <summary>
+        /// The public key as it was stated, when it is neither a text nor a pair
+        /// of coordinates. Nothing can be verified with it.
+        /// </summary>
+        internal JToken?             StatedPublicKey       { get; set; }
+
+        /// <summary>
         /// How the public key was encoded.
         /// </summary>
         public String?               PublicKeyEncoding     { get; internal set; }
@@ -162,6 +168,9 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
             if (PublicKey         is not null)
                 json.Add(new JProperty("publicKey",          PublicKey));
+
+            else if (StatedPublicKey is not null)
+                json.Add(new JProperty("publicKey",          StatedPublicKey.DeepClone()));
 
             if (PublicKeyEncoding is not null)
                 json.Add(new JProperty("publicKeyEncoding",  PublicKeyEncoding));

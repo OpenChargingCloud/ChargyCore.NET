@@ -192,6 +192,73 @@ namespace cloud.charging.open.chargy
 
         #endregion
 
+        #region FromLenientBase64(Base64)
+
+        /// <summary>
+        /// Decode a Base64 text the way "Buffer.from(text, 'base64')" of Node.js
+        /// does, which is how ChargyCore.TS reads public keys: the URL alphabet and
+        /// a missing padding are fine, any other character is skipped, and the
+        /// text ends at the first padding character.
+        /// </summary>
+        /// <param name="Base64">A Base64 text.</param>
+        public static Byte[] FromLenientBase64(String Base64)
+        {
+
+            var bytes   = new List<Byte>(Base64.Length * 3 / 4);
+            var buffer  = 0;
+            var bits    = 0;
+
+            foreach (var character in Base64)
+            {
+
+                if (character == '=')
+                    break;
+
+                var digit = character switch {
+                                >= 'A' and <= 'Z'  => character - 'A',
+                                >= 'a' and <= 'z'  => character - 'a' + 26,
+                                >= '0' and <= '9'  => character - '0' + 52,
+                                '+' or '-'         => 62,
+                                '/' or '_'         => 63,
+                                _                  => -1
+                            };
+
+                if (digit < 0)
+                    continue;
+
+                buffer  = (buffer << 6 | digit) & 0xFFFF;
+                bits   += 6;
+
+                if (bits >= 8)
+                {
+                    bits -= 8;
+                    bytes.Add((Byte) (buffer >> bits));
+                }
+
+            }
+
+            // The bits that are left over are less than a byte, and dropped.
+            return [.. bytes];
+
+        }
+
+        #endregion
+
+        #region IsJavaScriptWhiteSpace(Character)
+
+        /// <summary>
+        /// Whether "String.prototype.trim()" of ECMAScript removes the character:
+        /// its WhiteSpace and LineTerminator. Unlike .NET that has the byte order
+        /// mark and does not have U+0085.
+        /// </summary>
+        /// <param name="Character">A character.</param>
+        public static Boolean IsJavaScriptWhiteSpace(Char Character)
+
+            => Character is '\t' or '\n' or '\v' or '\f' or '\r' or ' ' or '\u00A0' or '\u1680'
+                         or (>= '\u2000' and <= '\u200A') or '\u2028' or '\u2029' or '\u202F' or '\u205F' or '\u3000' or '\uFEFF';
+
+        #endregion
+
         #region (private) ParseHexPair  (Pair)
 
         /// <summary>

@@ -33,10 +33,6 @@ public static class ApplicationIdentity
 
     #region Shared text rules (also used by the endorsement format)
 
-    // ECMAScript WhiteSpace and LineTerminator, what String.prototype.trim removes.
-    private static Boolean JSWhiteSpace(Char c) => c is '\t' or '\n' or '\v' or '\f' or '\r' or ' ' or '\u00A0' or '\u1680'
-        or (>= '\u2000' and <= '\u200A') or '\u2028' or '\u2029' or '\u202F' or '\u205F' or '\u3000' or '\uFEFF';
-
     /// <summary>No control characters and no unpaired surrogates.</summary>
     internal static Boolean HasForbiddenCharacters(String value)
     {
@@ -60,7 +56,7 @@ public static class ApplicationIdentity
         text = "";
         if (value is null || value.Type != JTokenType.String) return false;
         text = (String)value!;
-        return text.Length > 0 && text.Length <= max && !JSWhiteSpace(text[0]) && !JSWhiteSpace(text[^1]) && !HasForbiddenCharacters(text);
+        return text.Length > 0 && text.Length <= max && !ChargyLib.IsJavaScriptWhiteSpace(text[0]) && !ChargyLib.IsJavaScriptWhiteSpace(text[^1]) && !HasForbiddenCharacters(text);
     }
 
     internal static Int32 Ordinal(String a, String b) => String.CompareOrdinal(a, b);

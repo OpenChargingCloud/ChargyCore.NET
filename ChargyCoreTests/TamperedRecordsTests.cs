@@ -963,7 +963,8 @@ namespace cloud.charging.open.chargy.tests
         [TestCase("empty text",  SessionVerificationResult.ValidSignature)]
         [TestCase("no x",        SessionVerificationResult.InvalidPublicKey)]
         [TestCase("another x",   SessionVerificationResult.InvalidPublicKey)]
-        [TestCase("no curve",    SessionVerificationResult.InvalidSignature)]
+        // The signature algorithm of the document says which curve it is.
+        [TestCase("no curve",    SessionVerificationResult.ValidSignature)]
         public async Task VerifiesAnOCMFKeyThatStatesItsCoordinatesOnly(String Case, SessionVerificationResult Expected)
         {
 

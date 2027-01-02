@@ -20,6 +20,9 @@
 using System.Text;
 using System.Text.RegularExpressions;
 
+using Newtonsoft.Json.Linq;
+
+using Org.BouncyCastle.Asn1.X509;
 using Org.BouncyCastle.Asn1.X9;
 
 using org.GraphDefined.Vanaheimr.Illias;
@@ -83,16 +86,31 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         public VerificationResult Validate(OCMFDocument         Document,
                                            IEnumerable<String>  PublicKeys,
                                            String?              PublicKeyEncoding = null)
+
+            => Validate(
+                   Document,
+                   new JArray(PublicKeys),
+                   PublicKeyEncoding
+               );
+
+        /// <summary>
+        /// Check the signature of an OCMF document against several candidate
+        /// public keys, as texts or as a charge transparency record states them.
+        /// </summary>
+        /// <param name="Document">An OCMF document.</param>
+        /// <param name="PublicKeys">The candidate public keys.</param>
+        /// <param name="PublicKeyEncoding">How the public keys are encoded, when known.</param>
+        internal VerificationResult Validate(OCMFDocument  Document,
+                                             JArray        PublicKeys,
+                                             String?       PublicKeyEncoding)
         {
 
-            var candidates  = PublicKeys.Where(publicKey => publicKey.Length > 0).ToArray();
-
-            if (candidates.Length == 0)
-                return Validate(Document, (String?) null, PublicKeyEncoding);
+            if (PublicKeys.Count == 0)
+                return Validate(Document, null as JToken, PublicKeyEncoding);
 
             var lastResult  = VerificationResult.Unvalidated;
 
-            foreach (var publicKey in candidates)
+            foreach (var publicKey in PublicKeys)
             {
 
                 // A failed attempt must not leave its verdict, its errors or its
@@ -129,10 +147,31 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         public VerificationResult Validate(OCMFDocument  Document,
                                            String?       PublicKey,
                                            String?       PublicKeyEncoding = null)
+
+            => Validate(
+                   Document,
+                   PublicKey is null ? null : new JValue(PublicKey),
+                   PublicKeyEncoding
+               );
+
+        /// <summary>
+        /// Check the signature of an OCMF document against the given public key: a
+        /// text, or the object a charge transparency record states it as, together
+        /// with its coordinates.
+        /// </summary>
+        /// <param name="Document">An OCMF document.</param>
+        /// <param name="PublicKey">The public key of the energy meter.</param>
+        /// <param name="PublicKeyEncoding">How the public key is encoded, when known.</param>
+        internal VerificationResult Validate(OCMFDocument  Document,
+                                             JToken?       PublicKey,
+                                             String?       PublicKeyEncoding)
         {
 
-            Document.Composite = null;
-            if (PublicKey is null || PublicKey.Length == 0)
+            Document.Composite          = null;
+            Document.StatedPublicKey    = null;
+            Document.PublicKeyEncoding  = PublicKeyEncoding;
+
+            if (PublicKey is null)
             {
                 Document.ValidationStatus = VerificationResult.PublicKeyNotFound;
                 return Document.ValidationStatus;
@@ -145,11 +184,83 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                 return Document.ValidationStatus;
             }
 
-            Document.PublicKey = PublicKey;
-
             return algorithm.SignsMessageDirectly
                        ? ValidateDirectlySigned(Document, algorithm, PublicKey, PublicKeyEncoding)
                        : ValidateECDSA         (Document, algorithm, PublicKey, PublicKeyEncoding);
+
+        }
+
+        #endregion
+
+
+        #region (private) IsMissing  (Document, PublicKey)
+
+        /// <summary>
+        /// Whether the public key is stated, but empty. Without a key nothing was
+        /// verified, so this is not an invalid signature.
+        ///
+        /// Keeps the key as it was stated, too: whatever becomes of it, it is what
+        /// the document was checked with.
+        /// </summary>
+        /// <param name="Document">An OCMF document.</param>
+        /// <param name="PublicKey">A public key.</param>
+        private static Boolean IsMissing(OCMFDocument  Document,
+                                         JToken        PublicKey)
+        {
+
+            var text = TextOf(PublicKey) ??
+                       (HasCoordinates(PublicKey) ? null : TextOf((PublicKey as JObject)?["value"]));
+
+            Document.PublicKey        = TextOf(PublicKey);
+            Document.StatedPublicKey  = Document.PublicKey is null ? PublicKey : null;
+
+            if (text is null || !text.All(ChargyLib.IsJavaScriptWhiteSpace))
+                return false;
+
+            Document.ValidationStatus = VerificationResult.PublicKeyNotFound;
+            return true;
+
+        }
+
+        #endregion
+
+        #region (private) Unusable   (Document, Status, Detail = null)
+
+        /// <summary>
+        /// The public key, and not the signature, is what is wrong.
+        /// </summary>
+        /// <param name="Document">An OCMF document.</param>
+        /// <param name="Status">InvalidPublicKey, or UnknownPublicKeyFormat for a text in no known encoding.</param>
+        /// <param name="Detail">An optional technical detail.</param>
+        private VerificationResult Unusable(OCMFDocument        Document,
+                                            VerificationResult  Status,
+                                            Object?             Detail = null)
+        {
+
+            AddError(Document, "Verification_PublicKeyDecodingFailed", Detail);
+
+            Document.ValidationStatus = Status;
+            return Status;
+
+        }
+
+        #endregion
+
+        #region (private) Malformed  (Document, Detail = null)
+
+        /// <summary>
+        /// The signature itself cannot be read.
+        /// </summary>
+        /// <param name="Document">An OCMF document.</param>
+        /// <param name="Detail">An optional technical detail.</param>
+        private VerificationResult Malformed(OCMFDocument  Document,
+                                             Object?       Detail = null)
+        {
+
+            AddError(Document, "Verification_SignatureMalformed", Detail);
+
+            Document.ValidationStatus = VerificationResult.InvalidSignature;
+            return Document.ValidationStatus;
 
         }
 
@@ -166,37 +277,61 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         /// </summary>
         private VerificationResult ValidateDirectlySigned(OCMFDocument            Document,
                                                           OCMFSignatureAlgorithm  Algorithm,
-                                                          String                  PublicKey,
+                                                          JToken                  PublicKey,
                                                           String?                 PublicKeyEncoding)
         {
+
+            if (IsMissing(Document, PublicKey))
+                return Document.ValidationStatus;
+
+            #region The public key
+
+            if (TextOf(PublicKey) is not String publicKeyText)
+                return Unusable(Document, VerificationResult.InvalidPublicKey, "EdDSA and ML-DSA public keys must use a raw string encoding.");
+
+            var (publicKeyBytes, encoding) = DecodeRawPublicKey(publicKeyText, PublicKeyEncoding);
+
+            if (publicKeyBytes is null)
+                return Unusable(Document, VerificationResult.UnknownPublicKeyFormat);
+
+            Document.PublicKeyEncoding = encoding;
+
+            var isComposite = OCMFKeyProfiles.Names.Contains(Algorithm.Name);
+
+            if (isComposite && encoding == "base64" && Convert.ToBase64String(publicKeyBytes) != publicKeyText)
+                return Unusable(Document, VerificationResult.InvalidPublicKey, "Non-canonical composite public key encoding");
+
+            if (OCMFKeyProfiles.Resolve(Algorithm.Name, Convert.ToHexString(publicKeyBytes), []) is not { } profile)
+                return Unusable(Document, VerificationResult.InvalidPublicKey, "Invalid OCMF key length or algorithm");
+
+            var raw    = Convert.FromHexString(profile.VerificationHex);
+            var suite  = isComposite ? null : SignatureSuites.TryGet(Algorithm.SuiteName);
+
+            if (!isComposite && suite is null)
+                return Document.ValidationStatus = VerificationResult.UnknownSignatureFormat;
+
+            // Not every key of the right length is one: an Ed25519 or Ed448 key
+            // is a point of its curve.
+            if (!(isComposite ? OCMFKeyProfiles.IsValidPublicKey(Algorithm.Name, raw) : OCMFKeyProfiles.IsKeyOf(suite, raw)))
+                return Unusable(Document, VerificationResult.InvalidPublicKey, "Public key is invalid for the selected signature algorithm.");
+
+            #endregion
+
+            #region The signature itself
 
             try
             {
 
-                var (publicKeyBytes, encoding) = DecodePublicKey(PublicKey, PublicKeyEncoding);
-
-                if (publicKeyBytes is null)
-                {
-                    Document.ValidationStatus = VerificationResult.UnknownPublicKeyFormat;
-                    return Document.ValidationStatus;
-                }
-
-                Document.PublicKeyEncoding = encoding;
-
                 if (Document.SignatureBytes is not Byte[] signatureBytes)
-                {
-                    AddError(Document, "Verification_SignatureMalformed");
-                    Document.ValidationStatus = VerificationResult.InvalidSignature;
-                    return Document.ValidationStatus;
-                }
+                    return Malformed(Document);
 
-                var profile = OCMFKeyProfiles.Resolve(Algorithm.Name, Convert.ToHexString(publicKeyBytes), []);
-                if (profile is null)
-                    return Document.ValidationStatus = VerificationResult.InvalidPublicKey;
-                var raw = Convert.FromHexString(profile.VerificationHex);
+                if (OCMFKeyProfiles.SignatureLength(Algorithm.Name) is Int32 length && signatureBytes.Length != length)
+                    return Malformed(Document, $"Expected a signature of {length} bytes, but got {signatureBytes.Length}.");
+
                 var message = Encoding.UTF8.GetBytes(Document.RawPayload);
                 Boolean valid;
-                if (OCMFKeyProfiles.Names.Contains(Algorithm.Name))
+
+                if (suite is null)
                 {
                     Document.Composite = OCMFKeyProfiles.Verify(Algorithm.Name, message, signatureBytes, raw);
                     if (Document.Composite.PostQuantum is ComponentStatus.Unsupported or ComponentStatus.Error ||
@@ -204,10 +339,8 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                         return Document.ValidationStatus = VerificationResult.UnknownSignatureFormat;
                     valid = Document.Composite.Valid;
                 }
-                else if (SignatureSuites.TryGet(Algorithm.SuiteName) is { } suite)
-                    valid = suite.Verify(message, signatureBytes, raw);
                 else
-                    return Document.ValidationStatus = VerificationResult.UnknownSignatureFormat;
+                    valid = suite.Verify(message, signatureBytes, raw);
 
                 if (!valid)
                     AddError(Document, "Verification_SignatureMismatch");
@@ -221,10 +354,10 @@ namespace cloud.charging.open.chargy.Formats.OCMF
             }
             catch (Exception exception)
             {
-                AddError(Document, "Verification_SignatureMalformed", exception);
-                Document.ValidationStatus = VerificationResult.InvalidSignature;
-                return Document.ValidationStatus;
+                return Malformed(Document, exception);
             }
+
+            #endregion
 
         }
 
@@ -237,7 +370,7 @@ namespace cloud.charging.open.chargy.Formats.OCMF
         /// </summary>
         private VerificationResult ValidateECDSA(OCMFDocument            Document,
                                                  OCMFSignatureAlgorithm  Algorithm,
-                                                 String                  PublicKey,
+                                                 JToken                  PublicKey,
                                                  String?                 PublicKeyEncoding)
         {
 
@@ -259,6 +392,9 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
             #endregion
 
+            if (IsMissing(Document, PublicKey))
+                return Document.ValidationStatus;
+
             #region The public key
 
             ECVerificationKey? verificationKey;
@@ -266,13 +402,42 @@ namespace cloud.charging.open.chargy.Formats.OCMF
             try
             {
 
-                var (publicKeyBytes, encoding) = DecodePublicKey(PublicKey, PublicKeyEncoding);
+                if (TextOf(PublicKey) is not String publicKeyText)
+                {
+
+                    if (!HasCoordinates(PublicKey))
+                        return Unusable(Document, VerificationResult.InvalidPublicKey, "The public key has no coordinates.");
+
+                    var x = PublicKey["x"]!.Value<String>()!;
+                    var y = PublicKey["y"]!.Value<String>()!;
+
+                    // The coordinates verify the signature, but the text beside
+                    // them is what is shown, so it must be the same key.
+                    if (!ShowsCoordinates(PublicKey["value"], x + y))
+                        return Unusable(Document, VerificationResult.InvalidPublicKey, "The public key value differs from its coordinates.");
+
+                    verificationKey = curve.ParsePublicKey(x, y);
+
+                    if (verificationKey is null)
+                        return Unusable(Document, VerificationResult.InvalidPublicKey, "Public key is not a valid point on the selected curve.");
+
+                    var point = Convert.FromHexString("04" + x.PadLeft(2 * curve.CoordinateLength, '0') + y.PadLeft(2 * curve.CoordinateLength, '0'));
+
+                    Document.StatedPublicKey  = null;
+                    Document.PublicKey        = TextOf(PublicKey["value"]) is String { Length: > 0 } shown
+                                                    ? shown
+                                                    : SubjectPublicKeyInfoOf(curve.CurveName, point);
+
+                    SetPublicKeyCoordinates(Document, point, curve.CoordinateLength);
+
+                    return ValidateECDSASignature(Document, verificationKey);
+
+                }
+
+                var (publicKeyBytes, encoding) = DecodePublicKey(publicKeyText, PublicKeyEncoding);
 
                 if (publicKeyBytes is null)
-                {
-                    Document.ValidationStatus = VerificationResult.UnknownPublicKeyFormat;
-                    return Document.ValidationStatus;
-                }
+                    return Unusable(Document, VerificationResult.UnknownPublicKeyFormat);
 
                 Document.PublicKeyEncoding = encoding;
 
@@ -306,37 +471,40 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                 verificationKey = curve.ParsePublicKey(Convert.ToHexStringLower(rawPoint));
 
                 if (verificationKey is null)
-                {
-                    AddError(Document, "Verification_PublicKeyDecodingFailed");
-                    Document.ValidationStatus = VerificationResult.InvalidPublicKey;
-                    return Document.ValidationStatus;
-                }
+                    return Unusable(Document, VerificationResult.InvalidPublicKey);
 
                 SetPublicKeyCoordinates(Document, rawPoint, curve.CoordinateLength);
 
             }
             catch (Exception exception)
             {
-                AddError(Document, "Verification_PublicKeyDecodingFailed", exception);
-                Document.ValidationStatus = VerificationResult.InvalidPublicKey;
-                return Document.ValidationStatus;
+                return Unusable(Document, VerificationResult.InvalidPublicKey, exception);
             }
 
             #endregion
 
-            #region The signature itself
+            return ValidateECDSASignature(Document, verificationKey);
+
+        }
+
+        #endregion
+
+        #region (private) ValidateECDSASignature(Document, PublicKey)
+
+        /// <summary>
+        /// Check the ECDSA signature itself, once the public key is known to be one.
+        /// </summary>
+        private VerificationResult ValidateECDSASignature(OCMFDocument       Document,
+                                                          ECVerificationKey  PublicKey)
+        {
 
             try
             {
 
                 if (Document.SignatureRS is not SignatureRS signature)
-                {
-                    AddError(Document, "Verification_SignatureMalformed");
-                    Document.ValidationStatus = VerificationResult.InvalidSignature;
-                    return Document.ValidationStatus;
-                }
+                    return Malformed(Document);
 
-                var valid = verificationKey.Verify(
+                var valid = PublicKey.Verify(
                                 Document.HashValue,
                                 signature.R,
                                 signature.S
@@ -354,12 +522,8 @@ namespace cloud.charging.open.chargy.Formats.OCMF
             }
             catch (Exception exception)
             {
-                AddError(Document, "Verification_SignatureMalformed", exception);
-                Document.ValidationStatus = VerificationResult.InvalidSignature;
-                return Document.ValidationStatus;
+                return Malformed(Document, exception);
             }
-
-            #endregion
 
         }
 
@@ -383,46 +547,134 @@ namespace cloud.charging.open.chargy.Formats.OCMF
                                                                          String?  PublicKeyEncoding)
         {
 
-            #region The encoding the caller stated
+            var isHex  = PublicKey.All(Char.IsAsciiHexDigit);
 
-            if (PublicKeyEncoding is not null && PublicKeyEncoding.Length > 0)
-            {
+            var (bytes, encoding) = PublicKeyEncoding?.ToLowerInvariant() switch {
+                                        // Like ChargyCore.TS, a last half byte is dropped.
+                                        "hex"     => (isHex ? ChargyLib.ParseHexString(PublicKey) : null,    "hex"),
+                                        "base32"  => (PublicKey.Any(Char.IsAsciiLetterLower)
+                                                          ? null
+                                                          : TryDecode(() => PublicKey.FromBASE32()), "base32"),
+                                        "base64"  => (ChargyLib.FromLenientBase64(PublicKey),                "base64"),
+                                        _ when isHex                              => (ChargyLib.ParseHexString(PublicKey),     "hex"),
+                                        _ when Base32Regex().IsMatch(PublicKey)   => (TryDecode(() => PublicKey.FromBASE32()), "base32"),
+                                        _ when Base64Regex().IsMatch(PublicKey)   => (ChargyLib.FromLenientBase64(PublicKey),  "base64"),
+                                        _         => (null, null as String)
+                                    };
 
-                var stated = PublicKeyEncoding.ToLowerInvariant();
+            return bytes is { Length: > 0 }
+                       ? (bytes, encoding)
+                       : (null,  null);
 
-                var bytes = stated switch {
-                                "hex"     => TryDecode(() => Convert.FromHexString(PublicKey)),
-                                "base32"  => TryDecode(() => PublicKey.FromBASE32()),
-                                "base64"  => TryDecode(() => Convert.FromBase64String(PublicKey)),
+        }
+
+        #endregion
+
+        #region (private, static) DecodeRawPublicKey(PublicKey, PublicKeyEncoding)
+
+        /// <summary>
+        /// Decode an EdDSA, ML-DSA or composite public key. Those are stated as
+        /// hexadecimal or Base64 only, and whole bytes.
+        /// </summary>
+        /// <param name="PublicKey">The public key, as text.</param>
+        /// <param name="PublicKeyEncoding">How it is encoded, when known.</param>
+        private static (Byte[]? Bytes, String? Encoding) DecodeRawPublicKey(String   PublicKey,
+                                                                            String?  PublicKeyEncoding)
+        {
+
+            var isHex     = PublicKey.All(Char.IsAsciiHexDigit);
+            var encoding  = PublicKeyEncoding?.ToLowerInvariant() ?? (isHex ? "hex" : "base64");
+
+            var bytes     = encoding switch {
+                                "hex"     => isHex && PublicKey.Length % 2 == 0 ? Convert.FromHexString(PublicKey) : null,
+                                "base64"  => ChargyLib.FromLenientBase64(PublicKey),
                                 _         => null
                             };
 
-                if (bytes is not null)
-                    return (bytes, stated);
-
-            }
-
-            #endregion
-
-            #region ..., or the encoding the key looks like
-
-            if (HexRegex().IsMatch(PublicKey) &&
-                TryDecode(() => Convert.FromHexString(PublicKey)) is Byte[] fromHex)
-                return (fromHex, "hex");
-
-            if (Base32Regex().IsMatch(PublicKey) &&
-                TryDecode(() => PublicKey.FromBASE32()) is Byte[] fromBase32)
-                return (fromBase32, "base32");
-
-            if (Base64Regex().IsMatch(PublicKey) &&
-                TryDecode(() => Convert.FromBase64String(PublicKey)) is Byte[] fromBase64)
-                return (fromBase64, "base64");
-
-            #endregion
-
-            return (null, null);
+            return bytes is { Length: > 0 }
+                       ? (bytes, encoding)
+                       : (null,  null);
 
         }
+
+        #endregion
+
+        #region (private, static) TextOf / HasCoordinates / ShowsCoordinates
+
+        private static String? TextOf(JToken? JSON)
+
+            => SignedReadings.TextOf(JSON);
+
+        /// <summary>
+        /// Whether a public key is stated as an object with both of its coordinates,
+        /// and the other properties that describe it have the types they should have
+        /// ("IsAPublicKeyXY" of ChargyCore.TS).
+        /// </summary>
+        /// <param name="PublicKey">A public key.</param>
+        private static Boolean HasCoordinates(JToken PublicKey)
+        {
+
+            static Boolean IsTexts(JToken? JSON)
+                => TextOf(JSON) is not null || JSON is JArray texts && texts.All(text => TextOf(text) is not null);
+
+            static Boolean IsTextOrOID(JToken? JSON)
+                => TextOf(JSON) is not null || TextOf((JSON as JObject)?["oid"]) is not null && TextOf(JSON!["name"]) is not null;
+
+            return PublicKey is JObject key                                                            &&
+                   TextOf(key["x"]) is not null                                                        &&
+                   TextOf(key["y"]) is not null                                                        &&
+                   (key["value"]     is null || TextOf(key["value"]) is not null && IsTextOrOID(key["algorithm"])) &&
+                   (key["type"]      is null || IsTextOrOID(key["type"]))                              &&
+                   (key["encoding"]  is null || TextOf     (key["encoding"]) is not null)              &&
+                   (key["certainty"] is null || key["certainty"]!.Type is JTokenType.Integer or JTokenType.Float) &&
+                   (key["@context"]  is null || IsTexts    (key["@context"]))                          &&
+                   (key["subject"]   is null || IsTexts    (key["subject"]) ||
+                    key["subject"] is JObject subject && subject.PropertyValues().All(IsTexts));
+
+        }
+
+        /// <summary>
+        /// Whether an encoded key — a SubjectPublicKeyInfo or a raw point — ends with
+        /// the coordinates beside it. A record may state the coordinates alone.
+        /// </summary>
+        /// <param name="PublicKey">The key shown.</param>
+        /// <param name="Coordinates">Its coordinates x and y, hexadecimal.</param>
+        private static Boolean ShowsCoordinates(JToken?  PublicKey,
+                                                String   Coordinates)
+        {
+
+            if (TextOf(PublicKey) is not String { Length: > 0 } value)
+                return true;
+
+            var text = SignedReadings.WithoutWhitespace(value);
+
+            return new[] {
+                       text.All(Char.IsAsciiHexDigit) ? text : "",
+                       Convert.ToHexString(TryDecode(() => text.FromBASE32()) ?? []),
+                       Convert.ToHexString(ChargyLib.FromLenientBase64(text))
+                   }.Any(hex => hex.EndsWith(Coordinates, StringComparison.OrdinalIgnoreCase));
+
+        }
+
+        #endregion
+
+        #region (private, static) SubjectPublicKeyInfoOf(CurveName, Point)
+
+        /// <summary>
+        /// The form an OCMF public key is stated in, for a record that has its
+        /// coordinates alone.
+        /// </summary>
+        /// <param name="CurveName">The name of the elliptic curve.</param>
+        /// <param name="Point">The uncompressed point.</param>
+        private static String SubjectPublicKeyInfoOf(String  CurveName,
+                                                     Byte[]  Point)
+
+            => Convert.ToHexStringLower(
+                   new SubjectPublicKeyInfo(
+                       new AlgorithmIdentifier(X9ObjectIdentifiers.IdECPublicKey, ECNamedCurveTable.GetOid(CurveName)),
+                       Point
+                   ).GetDerEncoded()
+               );
 
         #endregion
 
@@ -507,13 +759,10 @@ namespace cloud.charging.open.chargy.Formats.OCMF
 
         #region (private) Regular expressions
 
-        [GeneratedRegex("^[0-9A-Fa-f]+$")]
-        private static partial Regex HexRegex();
-
-        [GeneratedRegex("^(?:[A-Z2-7]{8})*(?:[A-Z2-7]{2}={6}|[A-Z2-7]{4}={4}|[A-Z2-7]{5}={3}|[A-Z2-7]{7}=)?$")]
+        [GeneratedRegex("^(?:[A-Z2-7]{8})*(?:[A-Z2-7]{2}={6}|[A-Z2-7]{4}={4}|[A-Z2-7]{5}={3}|[A-Z2-7]{7}=)?\\z")]
         private static partial Regex Base32Regex();
 
-        [GeneratedRegex("^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$")]
+        [GeneratedRegex("^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?\\z")]
         private static partial Regex Base64Regex();
 
         #endregion
